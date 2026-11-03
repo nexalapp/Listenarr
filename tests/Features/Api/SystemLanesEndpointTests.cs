@@ -72,8 +72,47 @@ namespace Listenarr.Tests.Features.Api
         }
 
         [Fact]
-        public async Task EveryTaskSaysWhatItQueuesBehind()
+        public async Task EveryJobTheBuildOrdersSaysWhatItQueuesBehind()
         {
+            // Asserted against the order endpoint rather than the task list, because the
+            // task list is built from workers that have registered and the test host runs
+            // with the loops disabled - it is empty here. An Assert.All over it passed
+            // whatever the API returned, including no lanes field at all, which is the
+            // same unfalsifiable shape as a Times.Never with too narrow an argument list.
+            using var client = factory.CreateClient();
+            var response = await client.GetAsync("/api/v1/system/tasks/order");
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+            using var stream = await response.Content.ReadAsStreamAsync();
+            using var document = await JsonDocument.ParseAsync(stream);
+            var jobs = document.RootElement.GetProperty("jobs").EnumerateArray().ToList();
+
+            // The order is the build's own, so this has content whatever has registered.
+            Assert.NotEmpty(jobs);
+            Assert.All(jobs, job =>
+            {
+                Assert.False(string.IsNullOrWhiteSpace(job.GetProperty("label").GetString()));
+                Assert.Equal(JsonValueKind.Array, job.GetProperty("lanes").ValueKind);
+                Assert.True(job.GetProperty("position").GetInt32() > 0);
+            });
+
+            // And the positions are a dense run from one, which is what the page numbers.
+            Assert.Equal(
+                Enumerable.Range(1, jobs.Count),
+                jobs.Select(job => job.GetProperty("position").GetInt32()));
+
+            // At least one of them contends for something, or the lanes array being
+            // present would say nothing about its being populated.
+            Assert.Contains(jobs, job => job.GetProperty("lanes").GetArrayLength() > 0);
+        }
+
+        [Fact]
+        public async Task TheTaskListIsServedEvenWithEveryLoopDisabled()
+        {
+            // All this host can honestly claim about the task list: the endpoint answers
+            // and answers with an array. Nothing has registered, so there is nothing to
+            // say about the rows - and a universal claim over no rows is not a test.
             using var client = factory.CreateClient();
             var response = await client.GetAsync("/api/v1/system/tasks");
 
@@ -82,9 +121,7 @@ namespace Listenarr.Tests.Features.Api
             using var stream = await response.Content.ReadAsStreamAsync();
             using var document = await JsonDocument.ParseAsync(stream);
 
-            Assert.All(
-                document.RootElement.EnumerateArray(),
-                task => Assert.Equal(JsonValueKind.Array, task.GetProperty("lanes").ValueKind));
+            Assert.Equal(JsonValueKind.Array, document.RootElement.ValueKind);
         }
     }
 }
