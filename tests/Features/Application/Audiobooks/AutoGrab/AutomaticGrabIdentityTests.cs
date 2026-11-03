@@ -139,6 +139,70 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
             Assert.Equal(1, report.Skipped);
         }
 
+        [Fact]
+        public async Task AReleaseAlreadyInHandGoesBeforeOneNobodyHasResolvedYet()
+        {
+            // Found says abook.link holds a post, not that the Usenet articles it points
+            // at still exist. Measured over the first two cycles: 29 attempted, one sent.
+            // Walking the library in order spent every cycle on long-owned series whose
+            // posts have aged out, so the ones an NZB is in hand for go first.
+            var sent = new List<int>();
+            var backfill = Build(
+                waiting: [Item(1, "Aged out"), Item(2, "Aged out too"), Item(3, "Ready to send")],
+                inFlight: [],
+                onGrab: book => Also(sent, book.Id),
+                preparation: Prepared((3, ReleasePreparationState.Ready)));
+
+            await backfill.RunAsync(1);
+
+            Assert.Equal([3], sent);
+        }
+
+        [Fact]
+        public async Task ABookThatNeedsAnNzbByHandIsNotAttempted()
+        {
+            var sent = new List<int>();
+            var backfill = Build(
+                waiting: [Item(1, "Needs a file by hand"), Item(2, "Worth a try")],
+                inFlight: [],
+                onGrab: book => Also(sent, book.Id),
+                preparation: Prepared((1, ReleasePreparationState.Unresolvable)));
+
+            var report = await backfill.RunAsync(10);
+
+            Assert.Equal([2], sent);
+            Assert.Equal(1, report.Considered);
+        }
+
+        [Fact]
+        public async Task OneTheFreeIndexesLackIsStillAttempted()
+        {
+            // NeedsMeteredIndex means the free indexes had nothing and preparation was
+            // not allowed to spend NZBKing. A grab is allowed to, so it is worth trying.
+            var sent = new List<int>();
+            var backfill = Build(
+                waiting: [Item(1, "Maybe on the metered index")],
+                inFlight: [],
+                onGrab: book => Also(sent, book.Id),
+                preparation: Prepared((1, ReleasePreparationState.NeedsMeteredIndex)));
+
+            await backfill.RunAsync(10);
+
+            Assert.Equal([1], sent);
+        }
+
+        private static Dictionary<string, SuggestionRelease> Prepared(
+            params (int Id, ReleasePreparationState State)[] states) =>
+            states.ToDictionary(
+                state => $"B{state.Id:D9}",
+                state => new SuggestionRelease
+                {
+                    Asin = $"B{state.Id:D9}",
+                    Status = SuggestionReleaseStatus.Found,
+                    Preparation = state.State
+                },
+                StringComparer.OrdinalIgnoreCase);
+
         private static bool Also(List<int> sent, int id)
         {
             sent.Add(id);
@@ -151,7 +215,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
         private static IAutoGrabBackfillService Build(
             IReadOnlyList<LibraryAudiobookListItem> waiting,
             IReadOnlyList<int> inFlight,
-            Func<Audiobook, bool> onGrab)
+            Func<Audiobook, bool> onGrab,
+            IReadOnlyDictionary<string, SuggestionRelease>? preparation = null)
         {
             var library = new Mock<ILibraryListService>();
             library.Setup(l => l.GetAllAsync()).ReturnsAsync(waiting);
@@ -164,6 +229,10 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
             downloads.Setup(r => r.GetActiveAudiobookIdsAsync(It.IsAny<IEnumerable<DownloadStatus>>()))
                 .ReturnsAsync([.. inFlight]);
 
+            var checks = new Mock<ISuggestionReleaseRepository>();
+            checks.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(preparation ?? new Dictionary<string, SuggestionRelease>());
+
             var releases = new Mock<ISuggestionReleaseService>();
             releases.Setup(r => r.GrabStoredAsync(It.IsAny<Audiobook>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Audiobook book, CancellationToken _) => onGrab(book));
@@ -172,6 +241,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
                 library.Object,
                 books.Object,
                 downloads.Object,
+                checks.Object,
                 releases.Object,
                 NullLogger<AutoGrabBackfillService>.Instance);
         }

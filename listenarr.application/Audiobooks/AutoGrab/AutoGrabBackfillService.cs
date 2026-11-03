@@ -56,6 +56,7 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
         ILibraryListService library,
         IAudiobookRepository audiobooks,
         IDownloadRepository downloads,
+        ISuggestionReleaseRepository checks,
         ISuggestionReleaseService releases,
         ILogger<AutoGrabBackfillService> logger) : IAutoGrabBackfillService
     {
@@ -76,14 +77,37 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
             DownloadStatus.ImportPending
         };
 
+        private static ReleasePreparationState PreparationOf(
+            IReadOnlyDictionary<string, SuggestionRelease> prepared, string asin) =>
+            prepared.TryGetValue(asin.Trim(), out var check)
+                ? check.Preparation
+                : ReleasePreparationState.NotPrepared;
+
         public async Task<AutoGrabBackfillReport> RunAsync(
             int limit, CancellationToken cancellationToken = default)
         {
             var inFlight = (await downloads.GetActiveAudiobookIdsAsync(AlreadyAnswering)).ToHashSet();
+            var prepared = await checks.GetAllAsync(cancellationToken);
+
+            // Found does not mean obtainable. A Found verdict says abook.link holds a post
+            // for the book; whether the Usenet articles it points at are still carried by
+            // any index is a separate question, and for an old post they usually are not.
+            // Measured 2026-11-03 over the first two cycles: 29 attempted, one sent, the
+            // rest "no index holds this release". Walking the library in order spent every
+            // cycle on long-owned series whose posts have aged out.
+            //
+            // So the ones an NZB is already in hand for go first, and the ones known to
+            // need an NZB supplied by hand are not attempted at all. Everything else -
+            // not yet prepared - follows in library order, which is what preparation is
+            // working through at about eighty an hour.
             var waiting = (await library.GetAllAsync())
                 .Where(item => item.Wanted
                     && !string.IsNullOrWhiteSpace(item.Asin)
                     && !inFlight.Contains(item.Id))
+                .Select(item => (Item: item, Preparation: PreparationOf(prepared, item.Asin!)))
+                .Where(pair => pair.Preparation != ReleasePreparationState.Unresolvable)
+                .OrderBy(pair => pair.Preparation == ReleasePreparationState.Ready ? 0 : 1)
+                .Select(pair => pair.Item)
                 .ToList();
 
             var sent = new List<string>();

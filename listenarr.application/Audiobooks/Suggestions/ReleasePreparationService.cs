@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Application.Audiobooks.Contracts;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -54,6 +55,7 @@ namespace Listenarr.Application.Audiobooks.Suggestions
 
     public sealed class ReleasePreparationService(
         ISuggestionReleaseRepository store,
+        ILibraryListService library,
         IAbookGrabResolver grabs,
         IConfigurationService configuration,
         ISecretProtector secrets,
@@ -68,10 +70,23 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                 return null;
             }
 
+            // Books the library is actually waiting on first, then the newest check.
+            //
+            // Newest-first alone meant the Discover backlog, which is thousands of books
+            // nobody has asked for, and the six hundred the library is waiting on were
+            // last in a queue that moves at about fifty an hour - days away. Preparation
+            // is what tells the backfill which of those can be fetched at all, so until
+            // they are prepared the backfill is guessing.
+            var wanted = (await library.GetAllAsync())
+                .Where(item => item.Wanted && !string.IsNullOrWhiteSpace(item.Asin))
+                .Select(item => item.Asin!.Trim())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
             var pending = (await store.GetAllAsync(cancellationToken)).Values
                 .Where(release => release.Status == SuggestionReleaseStatus.Found
                     && release.Preparation == ReleasePreparationState.NotPrepared)
-                .OrderByDescending(release => release.CheckedAt)
+                .OrderBy(release => wanted.Contains(release.Asin.Trim()) ? 0 : 1)
+                .ThenByDescending(release => release.CheckedAt)
                 .FirstOrDefault();
 
             if (pending is null)

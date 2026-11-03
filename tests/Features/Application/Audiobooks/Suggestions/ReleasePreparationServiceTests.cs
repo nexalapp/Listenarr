@@ -15,6 +15,8 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Application.Audiobooks.Catalog;
+using Listenarr.Application.Audiobooks.Contracts;
 using System.Text.Json;
 using Listenarr.Application.Audiobooks.Suggestions;
 using Listenarr.Application.Search.AbookLink;
@@ -42,6 +44,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
         private static readonly DateTime Now = new(2026, 10, 25, 12, 0, 0, DateTimeKind.Utc);
 
         private readonly Mock<ISuggestionReleaseRepository> _store = new();
+
+        private readonly Mock<ILibraryListService> _library = new();
         private readonly Mock<IAbookGrabResolver> _grabs = new();
         private readonly Mock<IConfigurationService> _configuration = new();
         private readonly Mock<ISecretProtector> _secrets = new();
@@ -54,6 +58,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
             _secrets.Setup(s => s.Protect(It.IsAny<string>())).Returns<string>(value => $"enc:{value}");
             _secrets.Setup(s => s.Unprotect(It.IsAny<string>()))
                 .Returns<string>(value => value.StartsWith("enc:", StringComparison.Ordinal) ? value[4..] : value);
+            _library.Setup(l => l.GetAllAsync()).ReturnsAsync([]);
             _store.Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => _releases);
             _store.Setup(s => s.GetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -65,11 +70,36 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
 
             return new ReleasePreparationService(
                 _store.Object,
+                _library.Object,
                 _grabs.Object,
                 _configuration.Object,
                 _secrets.Object,
                 new FixedClock(Now),
                 NullLogger<ReleasePreparationService>.Instance);
+        }
+
+        [Fact]
+        public async Task PrepareNext_TakesABookTheLibraryIsWaitingOnBeforeANewerCheck()
+        {
+            // Newest-first alone meant the Discover backlog - thousands of books nobody
+            // has asked for - and the ones the library is waiting on were last in a queue
+            // that moves at about fifty an hour. Preparation is what tells the backfill
+            // which of those can be fetched at all, so until they are prepared it guesses.
+            Found("B-discover", new IndexerSearchResult { Title = "Newly charted", NzbUrl = "https://geek/new.nzb", Source = "NZBgeek" });
+            Found("B-wanted", new IndexerSearchResult { Title = "Been waiting", NzbUrl = "https://geek/old.nzb", Source = "NZBgeek" });
+            _releases["B-discover"].CheckedAt = Now.AddMinutes(-1);
+            _releases["B-wanted"].CheckedAt = Now.AddDays(-30);
+            // Built first: BuildService registers a catch-all empty library that would
+            // otherwise overwrite this.
+            var service = BuildService();
+            _library.Setup(l => l.GetAllAsync()).ReturnsAsync(
+                [new LibraryAudiobookListItem { Id = 1, Asin = "B-wanted", Wanted = true }]);
+
+            var prepared = await service.PrepareNextAsync();
+
+            Assert.Contains("Been waiting", prepared);
+            Assert.Equal(ReleasePreparationState.Ready, _releases["B-wanted"].Preparation);
+            Assert.Equal(ReleasePreparationState.NotPrepared, _releases["B-discover"].Preparation);
         }
 
         [Fact]
