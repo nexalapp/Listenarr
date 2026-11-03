@@ -25,6 +25,7 @@
       <div class="header-actions">
         <Checkbox v-model="searchOnAdd" class="search-on-add">Search for downloads on add</Checkbox>
         <AutoGrabPanel :labels="{ authors: 'From your authors', series: 'From your series' }" />
+        <JobPriorityButton />
         <span v-if="refreshStatus?.running && !isDiscoveryTab" class="refresh-progress">
           Fetching catalogs… {{ refreshStatus.completed }} / {{ refreshStatus.total }}
           <template v-if="refreshStatus.current"> · {{ refreshStatus.current }}</template>
@@ -287,6 +288,7 @@ import SuggestedBookCard from '@/components/domain/audiobook/SuggestedBookCard.v
 import FoundBooksTab from '@/components/domain/audiobook/FoundBooksTab.vue'
 import DiscoverTab from '@/components/domain/audiobook/DiscoverTab.vue'
 import AutoGrabPanel from '@/components/domain/audiobook/AutoGrabPanel.vue'
+import JobPriorityButton from '@/components/domain/audiobook/JobPriorityButton.vue'
 import { useAutoGrabStore } from '@/stores/autoGrab'
 import { useFoundBooksStore } from '@/stores/foundBooks'
 import { apiService } from '@/services/api'

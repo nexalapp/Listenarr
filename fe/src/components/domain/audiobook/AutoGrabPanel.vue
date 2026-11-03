@@ -96,10 +96,6 @@
 
         <AutoGrabOrder :labels="props.labels" hint />
 
-        <button type="button" class="link-btn autograb-joborder" @click="jobOrderOpen = true">
-          Auto-grab versus the other jobs…
-        </button>
-
         <div class="autograb-preview">
           <button type="button" class="link-btn" :disabled="store.loading" @click="store.preview()">
             What would it grab?
@@ -137,22 +133,6 @@
         </div>
       </template>
     </div>
-    <div
-      v-if="jobOrderOpen"
-      class="joborder-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label="The order jobs are offered a contended place"
-      @click.self="jobOrderOpen = false"
-    >
-      <div class="joborder-card">
-        <header>
-          <h2>Which job goes first</h2>
-          <button type="button" aria-label="Close" @click="jobOrderOpen = false">×</button>
-        </header>
-        <JobPriorityOrder />
-      </div>
-    </div>
   </div>
 </template>
 
@@ -165,7 +145,6 @@ import { useToast } from '@/services/toastService'
 import { describeApiError } from '@/utils/apiError'
 import { useAutoGrabStore } from '@/stores/autoGrab'
 import AutoGrabOrder from './AutoGrabOrder.vue'
-import JobPriorityOrder from './JobPriorityOrder.vue'
 import type {
   AbookThankBudget,
   ApplicationSettings,
@@ -185,7 +164,6 @@ const store = useAutoGrabStore()
 const toast = useToast()
 
 const open = ref(false)
-const jobOrderOpen = ref(false)
 const running = ref(false)
 const ran = ref<string | null>(null)
 const trigger = ref<HTMLButtonElement | null>(null)
@@ -516,51 +494,11 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
   font-size: 0.82rem;
   padding: 0;
 }
-.autograb-joborder {
-  margin-top: 0.6rem;
-  font-size: 0.82rem;
-}
 
-.joborder-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.55);
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: 2rem 1rem;
-  overflow: auto;
-  z-index: 200;
-}
 
-.joborder-card {
-  background: var(--color-background, #1b1b1b);
-  border: 1px solid rgba(128, 128, 128, 0.35);
-  border-radius: 0.6rem;
-  padding: 1.25rem;
-  width: min(44rem, 100%);
-}
 
-.joborder-card header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-bottom: 0.75rem;
-}
 
-.joborder-card h2 {
-  margin: 0;
-  font-size: 1.1rem;
-}
 
-.joborder-card header button {
-  background: none;
-  border: none;
-  color: inherit;
-  font-size: 1.3rem;
-  line-height: 1;
-  cursor: pointer;
-  opacity: 0.7;
-}
+
+
 </style>
