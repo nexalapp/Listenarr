@@ -48,6 +48,22 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
                 existing.ProtectedResult = release.ProtectedResult;
                 existing.Detail = release.Detail;
                 existing.CheckedAt = release.CheckedAt;
+
+                // And everything preparation decides. Left out, this method did the one
+                // thing worse than failing: it reported success and dropped the answer.
+                // ReleasePreparationService resolved an NZB every forty-five seconds for
+                // weeks - Ready, Unresolvable or NeedsMeteredIndex, with the URL and the
+                // payload fingerprint - handed it here and had it thrown away, so all
+                // 7,875 rows read NotPrepared with a null PreparedAt and every grab
+                // resolved the forum again from scratch. A field added to the entity and
+                // not to this list is invisible in exactly the same way, which is what
+                // SuggestionReleaseRepositoryRoundTripTests is for.
+                existing.Preparation = release.Preparation;
+                existing.PreparationDetail = release.PreparationDetail;
+                existing.ProtectedNzbUrl = release.ProtectedNzbUrl;
+                existing.ResolvedVia = release.ResolvedVia;
+                existing.PayloadFingerprint = release.PayloadFingerprint;
+                existing.PreparedAt = release.PreparedAt;
             }
 
             await db.SaveChangesAsync(cancellationToken);
