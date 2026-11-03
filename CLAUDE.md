@@ -72,6 +72,21 @@ Issues set to read/write (labels are issue-scoped, hence Issues).
 
 ## Key decisions
 
+**Jobs are not parallel or serial; they contend for things, and a place goes to
+whoever is finishing something.** A lane is one contended thing — two reads of
+abook.link, four indexer queries, two Audible requests, the GPU, the local CPU, one
+job per book. `ILaneRegistry` holds the limit where nothing else did and watches where
+something already does (the GPU by `IEnhancerWorkerBroker`, thanks by their hourly
+budget, NZBKing by its token ledger), each observed lane lending a probe so
+`GET /system/tasks/lanes` can say what is in it. Places are *not* first-come-first-served:
+a monitored book whose download failed and needs another source was queuing behind two
+thousand availability checks for books nobody has asked for, so `PriorityGate` serves
+`LanePriority.Finishing` before `Exploring`, and the six workers that go looking for new
+books declare themselves `Exploring` through `RunPeriodicAsync`. The priority is ambient
+(`LaneWork`) because it is known only at the top and needed only at the bottom, with
+`ISearchService`, the abook browser and the metadata clients in between, none of which
+has any business carrying it.
+
 **Descriptions must be embedded in the file, not written to Plex's database.**
 The original problem was audiobook descriptions not appearing in Plex or
 Prologue. Plex populates an album summary *only* from the MP4 `desc` atom — it
