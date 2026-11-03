@@ -159,16 +159,14 @@
       </table>
     </template>
 
-    <p class="tasks-note">
-      <strong>Goes first</strong> is not a setting — it follows from what a job is for, and
-      is fixed in the build. A job that finishes a book already started takes a contended
-      place ahead of one looking for new books, whatever order they asked in. Auto-grab,
-      the search for monitored books, downloading, importing, converting and tagging all go
-      first; checking what is available, refreshing Discover, rebuilding the suggestion
-      lists, preparing releases ahead of time and the author and series monitors all wait.
-      The order <em>within</em> auto-grab — whose list its allowance is spent on — is on the
-      Suggested page, behind the button beside the auto-grab switch.
-    </p>
+    <section class="tasks-order">
+      <h2>Which job goes first</h2>
+      <JobPriorityOrder />
+      <p class="tasks-note">
+        The order <em>within</em> auto-grab — whose list its allowance is spent on — is a
+        different question, and lives on the Suggested page behind the auto-grab button.
+      </p>
+    </section>
 
     <p class="tasks-note">
       Run now wakes a sleeping loop; it does not overrule a task that keeps an interval of
@@ -182,6 +180,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { LoadingState } from '@/components/base'
+import JobPriorityOrder from '@/components/domain/audiobook/JobPriorityOrder.vue'
 import { apiService } from '@/services/api'
 import { useToast } from '@/services/toastService'
 import { describeApiError } from '@/utils/apiError'
@@ -541,6 +540,17 @@ onBeforeUnmount(() => {
 
 .tasks-run {
   text-align: right;
+}
+
+.tasks-order {
+  margin-top: 2rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid rgba(128, 128, 128, 0.25);
+}
+
+.tasks-order h2 {
+  margin: 0 0 0.6rem;
+  font-size: 1.05rem;
 }
 
 .tasks-note {

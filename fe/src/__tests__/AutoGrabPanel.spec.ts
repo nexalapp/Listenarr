@@ -103,7 +103,9 @@ describe('AutoGrabPanel', () => {
   it('lists the followed lists in the order a run draws from them', async () => {
     const wrapper = await openPanel()
 
-    const labels = wrapper.findAll('.autograb-label').map((row) => row.text())
+    // The rows live in the shared ReorderableList now, which both this order and the
+    // job-priority order render; the behaviour asserted below is unchanged.
+    const labels = wrapper.findAll('.reorder-label').map((row) => row.text())
     expect(labels).toEqual(['From your series', 'Science Fiction & Fantasy', 'From your authors'])
   })
 
@@ -127,7 +129,7 @@ describe('AutoGrabPanel', () => {
     const wrapper = await openPanel()
 
     // Second row's "up" arrow: each row has up then down.
-    await wrapper.findAll('.autograb-move')[2]!.trigger('click')
+    await wrapper.findAll('.reorder-move')[2]!.trigger('click')
     await flushPromises()
 
     const saved = api.saveAutoGrabSettings.mock.calls.at(-1)![0] as AutoGrabSettings
@@ -137,7 +139,7 @@ describe('AutoGrabPanel', () => {
   it('unticks a list without disturbing the others', async () => {
     const wrapper = await openPanel()
 
-    await wrapper.findAll('.autograb-list input[type="checkbox"]')[0]!.trigger('change')
+    await wrapper.findAll('.reorder input[type="checkbox"]')[0]!.trigger('change')
     await flushPromises()
 
     const saved = api.saveAutoGrabSettings.mock.calls.at(-1)![0] as AutoGrabSettings

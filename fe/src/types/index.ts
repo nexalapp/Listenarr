@@ -1114,6 +1114,24 @@ export interface BackgroundTask {
   running: boolean
 }
 
+export interface JobPriorityEntry {
+  name: string
+  label: string
+  description: string
+  /** What this job contends for; two jobs race only where these overlap. */
+  lanes: string[]
+  position: number
+  /** False for a job this build has that has not started its loop yet. */
+  registered: boolean
+  running: boolean
+}
+
+export interface JobPriorityOrder {
+  /** True once somebody has saved an order of their own. */
+  customised: boolean
+  jobs: JobPriorityEntry[]
+}
+
 export interface WorkLane {
   key: string
   label: string

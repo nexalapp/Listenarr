@@ -2581,6 +2581,12 @@ namespace Listenarr.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("JobPriorityOrderJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("[]");
+
                     b.Property<string>("LibraryCustomFiltersJson")
                         .IsRequired()
                         .ValueGeneratedOnAdd()

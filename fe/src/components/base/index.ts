@@ -17,6 +17,8 @@
  */
 // Base components barrel export
 export { default as FormField } from './FormField.vue'
+export { default as ReorderableList } from './ReorderableList.vue'
+export type { ReorderableItem } from './ReorderableList.vue'
 export { default as EmptyState } from './EmptyState.vue'
 export { default as LoadingState } from './LoadingState.vue'
 export { default as StatusBadge } from './StatusBadge.vue'

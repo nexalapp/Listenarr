@@ -36,8 +36,72 @@ namespace Listenarr.Api.Features.SystemDiagnostics
     [Tags("System")]
     public sealed class SystemTasksController(
         IWorkerScheduleRegistry schedules,
-        ILaneRegistry lanes) : ControllerBase
+        ILaneRegistry lanes,
+        IConfigurationService configuration) : ControllerBase
     {
+        /// <summary>
+        /// The jobs in the order a contended place is offered to them, most important
+        /// first, with what each one contends for beside it.
+        ///
+        /// <para>
+        /// The lanes matter as much as the position: two jobs race only where they want
+        /// the same thing, so moving one above another that shares no lane with it changes
+        /// nothing, and the page says so rather than letting someone believe otherwise.
+        /// </para>
+        /// </summary>
+        [HttpGet("order")]
+        public async Task<ActionResult<object>> Order(CancellationToken cancellationToken)
+        {
+            var settings = await configuration.GetApplicationSettingsAsync();
+            var order = JobPriorityOrder.Resolve(settings.JobPriorityOrderJson);
+            var known = schedules.Snapshot().ToDictionary(task => task.Name, StringComparer.OrdinalIgnoreCase);
+
+            return Ok(new
+            {
+                customised = JobPriorityOrder.Read(settings.JobPriorityOrderJson).Count > 0,
+                jobs = order.Select((name, index) =>
+                {
+                    var described = WorkerTaskCatalogue.Describe(name);
+                    return new
+                    {
+                        name,
+                        label = described.Label,
+                        description = described.Description,
+                        lanes = described.LaneKeys,
+                        position = index + 1,
+                        // A job in the order that has not registered this run is still
+                        // shown: it is a job this build has, merely not one that has
+                        // started its loop yet, and hiding it would lose its place.
+                        registered = known.ContainsKey(name),
+                        running = known.TryGetValue(name, out var task) && task.Running
+                    };
+                })
+            });
+        }
+
+        /// <summary>Stores a new order. An empty list restores the one the build ships.</summary>
+        [HttpPut("order")]
+        public async Task<ActionResult<object>> SetOrder(
+            [FromBody] SystemTaskOrderRequest request,
+            CancellationToken cancellationToken)
+        {
+            if (request?.Jobs is null)
+            {
+                return BadRequest(new { message = "A list of job names is required." });
+            }
+
+            var settings = await configuration.GetApplicationSettingsAsync();
+            settings.JobPriorityOrderJson = JobPriorityOrder.Write(request.Jobs);
+            await configuration.SaveApplicationSettingsAsync(settings);
+
+            return Ok(new
+            {
+                saved = true,
+                // Every loop reads its place at the start of each cycle, so there is
+                // nothing to restart and nothing to wake.
+                jobs = JobPriorityOrder.Resolve(settings.JobPriorityOrderJson)
+            });
+        }
         [HttpGet]
         public ActionResult<object> Get() =>
             Ok(schedules.Snapshot().Select(task =>

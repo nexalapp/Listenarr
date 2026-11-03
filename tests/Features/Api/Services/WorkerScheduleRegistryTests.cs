@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Microsoft.Extensions.DependencyInjection;
 using Listenarr.Infrastructure.HostedServices;
 using Listenarr.Tests.Common;
 
@@ -108,6 +109,7 @@ namespace Listenarr.Tests.Features.Api.Services
                 TimeProvider.System,
                 Mock.Of<IAppMetricsService>(),
                 registry,
+                Mock.Of<IServiceScopeFactory>(),
                 Mock.Of<ILogger<WorkerCycleRunner>>());
 
             using var cts = new CancellationTokenSource();
@@ -157,6 +159,7 @@ namespace Listenarr.Tests.Features.Api.Services
                 TimeProvider.System,
                 Mock.Of<IAppMetricsService>(),
                 registry,
+                Mock.Of<IServiceScopeFactory>(),
                 Mock.Of<ILogger<WorkerCycleRunner>>());
 
             using var cts = new CancellationTokenSource();
@@ -200,6 +203,7 @@ namespace Listenarr.Tests.Features.Api.Services
                 TimeProvider.System,
                 Mock.Of<IAppMetricsService>(),
                 registry,
+                Mock.Of<IServiceScopeFactory>(),
                 Mock.Of<ILogger<WorkerCycleRunner>>());
 
             using var cts = new CancellationTokenSource();

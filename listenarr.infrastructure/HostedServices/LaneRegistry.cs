@@ -35,6 +35,9 @@ namespace Listenarr.Infrastructure.HostedServices
             public required LaneDefinition Definition;
             public PriorityGate? Gate;
             public int Running;
+
+            /// <summary>The rank of the last work to take a place, for "is the wrong work in front".</summary>
+            public int RankInLane = LaneWork.Foremost;
             public Func<CancellationToken, Task<LaneOccupancy>>? Probe;
         }
 
@@ -58,11 +61,10 @@ namespace Listenarr.Infrastructure.HostedServices
         private sealed class PriorityGate(int limit)
         {
             private readonly object _sync = new();
-            private readonly LinkedList<Waiter> _finishing = new();
-            private readonly LinkedList<Waiter> _exploring = new();
+            private readonly LinkedList<Waiter> _waiting = new();
             private int _free = limit;
 
-            private sealed record Waiter(TaskCompletionSource<bool> Taken);
+            private sealed record Waiter(TaskCompletionSource<bool> Taken, int Rank);
 
             public int Waiting
             {
@@ -70,26 +72,22 @@ namespace Listenarr.Infrastructure.HostedServices
                 {
                     lock (_sync)
                     {
-                        return _finishing.Count + _exploring.Count;
+                        return _waiting.Count;
                     }
                 }
             }
 
-            public int WaitingToFinish
+            /// <summary>How many waiters outrank what is already in the lane.</summary>
+            public int WaitingAhead(int rankInLane)
             {
-                get
+                lock (_sync)
                 {
-                    lock (_sync)
-                    {
-                        return _finishing.Count;
-                    }
+                    return _waiting.Count(waiter => waiter.Rank < rankInLane);
                 }
             }
 
-            public async Task<bool> TakeAsync(
-                LanePriority priority, TimeSpan wait, CancellationToken cancellationToken)
+            public async Task<bool> TakeAsync(int rank, TimeSpan wait, CancellationToken cancellationToken)
             {
-                LinkedList<Waiter> queue;
                 LinkedListNode<Waiter> node;
                 lock (_sync)
                 {
@@ -99,9 +97,20 @@ namespace Listenarr.Infrastructure.HostedServices
                         return true;
                     }
 
-                    queue = priority == LanePriority.Finishing ? _finishing : _exploring;
-                    node = queue.AddLast(new Waiter(
-                        new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously)));
+                    // Inserted in rank order and after its equals, so Give can take the
+                    // front and the queue stays first-come-first-served among equals.
+                    var waiter = new Waiter(
+                        new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously),
+                        rank);
+                    var before = _waiting.First;
+                    while (before is not null && before.Value.Rank <= rank)
+                    {
+                        before = before.Next;
+                    }
+
+                    node = before is null
+                        ? _waiting.AddLast(waiter)
+                        : _waiting.AddBefore(before, waiter);
                 }
 
                 try
@@ -129,7 +138,7 @@ namespace Listenarr.Infrastructure.HostedServices
                     {
                         if (node.List is not null)
                         {
-                            queue.Remove(node);
+                            _waiting.Remove(node);
                         }
                     }
                 }
@@ -139,18 +148,14 @@ namespace Listenarr.Infrastructure.HostedServices
             {
                 lock (_sync)
                 {
-                    // Finishing work first, whatever order it arrived in. A waiter that has
-                    // already given up is skipped rather than handed the place, which would
-                    // lose it: nothing would be left to hand it back.
-                    foreach (var queue in new[] { _finishing, _exploring })
+                    // A waiter that has already given up is skipped rather than handed the
+                    // place, which would lose it: nothing would be left to hand it back.
+                    while (_waiting.First is { } first)
                     {
-                        while (queue.First is { } first)
+                        _waiting.Remove(first);
+                        if (first.Value.Taken.TrySetResult(true))
                         {
-                            queue.Remove(first);
-                            if (first.Value.Taken.TrySetResult(true))
-                            {
-                                return;
-                            }
+                            return;
                         }
                     }
 
@@ -242,12 +247,14 @@ namespace Listenarr.Infrastructure.HostedServices
                 return new Watched(key);
             }
 
-            if (!await lane.Gate.TakeAsync(LaneWork.Priority, wait, cancellationToken))
+            var rank = LaneWork.Rank;
+            if (!await lane.Gate.TakeAsync(rank, wait, cancellationToken))
             {
                 return null;
             }
 
             Interlocked.Increment(ref lane.Running);
+            Interlocked.Exchange(ref lane.RankInLane, rank);
             return new Lease(this, lane);
         }
 
@@ -279,7 +286,7 @@ namespace Listenarr.Infrastructure.HostedServices
                     Volatile.Read(ref lane.Running),
                     lane.Gate?.Waiting ?? 0,
                     null,
-                    lane.Gate?.WaitingToFinish ?? 0);
+                    lane.Gate?.WaitingAhead(Volatile.Read(ref lane.RankInLane)) ?? 0);
             }
 
             try

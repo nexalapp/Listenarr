@@ -209,19 +209,32 @@ namespace Listenarr.Tests.Features.Infrastructure.HostedServices
         }
 
         [Fact]
-        public async Task TheLaneSaysHowManyOfItsWaitersAreFinishingSomething()
+        public async Task TheLaneSaysWhenTheWrongWorkIsInFrontOfTheRight()
         {
+            // The number worth seeing: not how many are waiting, but how many of them
+            // outrank what is already in the lane. A sweep holding both places while a
+            // person's grab waits is the case this exists to make visible.
             var lanes = new LaneRegistry();
-            using var first = await lanes.TryAcquireAsync("abook:read", NoWait);
-            using var second = await lanes.TryAcquireAsync("abook:read", NoWait);
-
-            Task<ILaneLease?> exploring;
-            using (LaneWork.Exploring())
+            ILaneLease? first;
+            ILaneLease? second;
+            using (LaneWork.At(90))
             {
-                exploring = lanes.TryAcquireAsync("abook:read", TimeSpan.FromSeconds(10));
+                first = await lanes.TryAcquireAsync("abook:read", NoWait);
+                second = await lanes.TryAcquireAsync("abook:read", NoWait);
             }
 
-            var finishing = lanes.TryAcquireAsync("abook:read", TimeSpan.FromSeconds(10));
+            Task<ILaneLease?> alsoExploring;
+            using (LaneWork.At(95))
+            {
+                alsoExploring = lanes.TryAcquireAsync("abook:read", TimeSpan.FromSeconds(10));
+            }
+
+            Task<ILaneLease?> outranking;
+            using (LaneWork.At(10))
+            {
+                outranking = lanes.TryAcquireAsync("abook:read", TimeSpan.FromSeconds(10));
+            }
+
             await WaitUntilBlocked(lanes, "abook:read", 2);
 
             var state = (await lanes.SnapshotAsync())
@@ -230,10 +243,10 @@ namespace Listenarr.Tests.Features.Infrastructure.HostedServices
             Assert.Equal(2, state.Waiting);
             Assert.Equal(1, state.WaitingToFinish);
 
-            first.Dispose();
-            second.Dispose();
-            (await finishing)?.Dispose();
-            (await exploring)?.Dispose();
+            first!.Dispose();
+            second!.Dispose();
+            (await outranking)?.Dispose();
+            (await alsoExploring)?.Dispose();
         }
 
         [Fact]
@@ -268,16 +281,84 @@ namespace Listenarr.Tests.Features.Infrastructure.HostedServices
         }
 
         [Fact]
-        public void WorkIsFinishingUnlessItSaysOtherwise()
+        public void WorkNobodyHasRankedGoesAheadOfWorkThatRankedItselfLow()
         {
-            Assert.Equal(LanePriority.Finishing, LaneWork.Priority);
+            // An unmarked caller is a person clicking something; it must never be the one
+            // that waits behind a sweep that declared itself unimportant.
+            Assert.Equal(LaneWork.Foremost, LaneWork.Rank);
 
             using (LaneWork.Exploring())
             {
-                Assert.Equal(LanePriority.Exploring, LaneWork.Priority);
+                Assert.True(LaneWork.Rank > LaneWork.Foremost);
             }
 
-            Assert.Equal(LanePriority.Finishing, LaneWork.Priority);
+            Assert.Equal(LaneWork.Foremost, LaneWork.Rank);
+        }
+
+        [Fact]
+        public void ARankScopeRestoresWhateverItReplaced()
+        {
+            using (LaneWork.At(5))
+            {
+                Assert.Equal(5, LaneWork.Rank);
+                using (LaneWork.At(9))
+                {
+                    Assert.Equal(9, LaneWork.Rank);
+                }
+
+                Assert.Equal(5, LaneWork.Rank);
+            }
+
+            Assert.Equal(LaneWork.Foremost, LaneWork.Rank);
+        }
+
+        [Fact]
+        public async Task TheLowestRankedWaiterIsServedFirstWhateverOrderTheyAsked()
+        {
+            var lanes = new LaneRegistry();
+            var held = await lanes.TryAcquireAsync("prowlarr", NoWait);
+            var fill = new List<ILaneLease?>();
+            for (var i = 1; i < 4; i++)
+            {
+                fill.Add(await lanes.TryAcquireAsync("prowlarr", NoWait));
+            }
+
+            Task<ILaneLease?> last;
+            using (LaneWork.At(90))
+            {
+                last = lanes.TryAcquireAsync("prowlarr", TimeSpan.FromSeconds(10));
+            }
+
+            await WaitUntilBlocked(lanes, "prowlarr", 1);
+
+            Task<ILaneLease?> middle;
+            using (LaneWork.At(50))
+            {
+                middle = lanes.TryAcquireAsync("prowlarr", TimeSpan.FromSeconds(10));
+            }
+
+            await WaitUntilBlocked(lanes, "prowlarr", 2);
+
+            Task<ILaneLease?> first;
+            using (LaneWork.At(10))
+            {
+                first = lanes.TryAcquireAsync("prowlarr", TimeSpan.FromSeconds(10));
+            }
+
+            await WaitUntilBlocked(lanes, "prowlarr", 3);
+
+            held!.Dispose();
+            Assert.Same(first, await Task.WhenAny(first, middle, last));
+
+            (await first)!.Dispose();
+            Assert.Same(middle, await Task.WhenAny(middle, last));
+
+            (await middle)!.Dispose();
+            Assert.NotNull(await last);
+            foreach (var lease in fill)
+            {
+                lease?.Dispose();
+            }
         }
 
         private static async Task WaitUntilBlocked(ILaneRegistry lanes, string key, int waiters)

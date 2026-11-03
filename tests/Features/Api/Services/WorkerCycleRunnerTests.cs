@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Listenarr.Infrastructure.HostedServices;
 
 namespace Listenarr.Tests.Features.Api.Services
@@ -97,6 +98,7 @@ namespace Listenarr.Tests.Features.Api.Services
                 TimeProvider.System,
                 metrics.Object,
                 schedules ?? new WorkerScheduleRegistry(TimeProvider.System),
+                Mock.Of<IServiceScopeFactory>(),
                 Mock.Of<ILogger<WorkerCycleRunner>>());
     }
 }

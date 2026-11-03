@@ -22,46 +22,20 @@
       rows, so use the arrows.
     </p>
 
-    <ul class="autograb-list">
-      <li v-for="(source, index) in rows" :key="source.key">
-        <input
-          type="checkbox"
-          :checked="source.enabled"
-          :aria-label="`Include ${source.label}`"
-          @change="store.toggle(source.kind, source.sectionId)"
-        />
-        <span class="autograb-label">{{ source.label }}</span>
-        <span v-if="source.count != null" class="autograb-count">{{ source.count }} ready</span>
-        <button
-          type="button"
-          class="autograb-move"
-          :disabled="index === 0"
-          aria-label="Move up"
-          @click="move(index, -1)"
-        >
-          ↑
-        </button>
-        <button
-          type="button"
-          class="autograb-move"
-          :disabled="index === rows.length - 1"
-          aria-label="Move down"
-          @click="move(index, 1)"
-        >
-          ↓
-        </button>
-      </li>
-      <li v-if="rows.length === 0" class="autograb-empty">
-        No list is ticked. Tick one here, or on the list itself.
-      </li>
-    </ul>
+    <ReorderableList
+      :items="rows"
+      empty="No list is ticked. Tick one here, or on the list itself."
+      @move="move"
+      @toggle="toggle"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { ReorderableList } from '@/components/base'
+import type { ReorderableItem } from '@/components/base'
 import { useAutoGrabStore } from '@/stores/autoGrab'
-import type { AutoGrabKind } from '@/types'
 
 const props = defineProps<{
   /**
@@ -81,19 +55,25 @@ function planned(key: string) {
   )
 }
 
-const rows = computed(() =>
+const rows = computed<ReorderableItem[]>(() =>
   store.sources.map((source) => {
     const key = source.sectionId ? `${source.kind}:${source.sectionId}` : source.kind
     return {
       key,
-      kind: source.kind as AutoGrabKind,
-      sectionId: source.sectionId ?? null,
       enabled: source.enabled,
       label: planned(key)?.label ?? props.labels?.[key] ?? key,
-      count: planned(key)?.available,
+      aside: planned(key)?.available != null ? `${planned(key)!.available} ready` : undefined,
     }
   }),
 )
+
+function toggle(key: string) {
+  const source = store.sources.find(
+    (candidate) =>
+      (candidate.sectionId ? `${candidate.kind}:${candidate.sectionId}` : candidate.kind) === key,
+  )
+  if (source) store.toggle(source.kind, source.sectionId)
+}
 
 async function move(index: number, by: number) {
   const current = store.settings ?? { enabled: false, intervalMinutes: 60, sources: [] }
@@ -113,49 +93,12 @@ async function move(index: number, by: number) {
   opacity: 0.7;
 }
 
-.autograb-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-}
 
-.autograb-list li {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.9rem;
-}
 
-.autograb-label {
-  flex: 1;
-}
 
-.autograb-count {
-  font-size: 0.8rem;
-  opacity: 0.65;
-}
 
-.autograb-move {
-  background: none;
-  border: 1px solid rgba(128, 128, 128, 0.4);
-  border-radius: 4px;
-  color: inherit;
-  width: 1.5rem;
-  height: 1.5rem;
-  line-height: 1;
-  cursor: pointer;
-}
 
-.autograb-move:disabled {
-  opacity: 0.3;
-  cursor: default;
-}
 
-.autograb-empty {
-  opacity: 0.6;
-  font-size: 0.85rem;
-}
+
+
 </style>

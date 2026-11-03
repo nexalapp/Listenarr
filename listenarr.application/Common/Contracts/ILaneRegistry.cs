@@ -31,20 +31,24 @@ namespace Listenarr.Application.Common.Contracts
         Observed
     }
 
-    /// <summary>Why work is happening, which is what decides who gets a place first.</summary>
+    /// <summary>
+    /// What a worker's cycles are for. Two named places in an order that now has many:
+    /// the shipped default is every job that finishes a book before every job that goes
+    /// looking for new ones, and <see cref="JobPriorityOrder"/> is where that order
+    /// lives once somebody has changed it.
+    /// </summary>
     public enum LanePriority
     {
         /// <summary>
-        /// Finishing something already started: a monitored book whose download failed and
-        /// needs another source, an import, a conversion, anything a person is waiting on.
-        /// This is the default, so work that does not declare itself is never starved.
+        /// Finishing something already started: a monitored book whose download failed
+        /// and needs another source, an import, a conversion, anything a person waits on.
         /// </summary>
         Finishing,
 
         /// <summary>
         /// Looking for something new: checking whether a suggested book can be found,
         /// reading another page of the charts, rebuilding the suggestion lists. Valuable,
-        /// and there are thousands of them, which is exactly why they go second.
+        /// and there are thousands of them, which is why they go second by default.
         /// </summary>
         Exploring
     }
@@ -67,26 +71,36 @@ namespace Listenarr.Application.Common.Contracts
     /// </summary>
     public static class LaneWork
     {
-        private static readonly AsyncLocal<LanePriority?> Declared = new();
-
-        /// <summary>What the work running here is; <see cref="LanePriority.Finishing"/> unless it said otherwise.</summary>
-        public static LanePriority Priority => Declared.Value ?? LanePriority.Finishing;
+        private static readonly AsyncLocal<int?> Declared = new();
 
         /// <summary>
-        /// Marks everything run inside the returned scope as speculative. A worker wraps
-        /// its cycle in this; the scope ends when it is disposed.
+        /// Where the work running here stands, lower first. Work that has not said
+        /// anything ranks ahead of work that has declared itself unimportant, so an
+        /// unmarked caller - a person clicking something - is never the one that waits.
         /// </summary>
-        public static IDisposable Exploring() => new Scope(LanePriority.Exploring);
+        public const int Foremost = -1;
+
+        /// <summary>The rank of the work running here.</summary>
+        public static int Rank => Declared.Value ?? Foremost;
+
+        /// <summary>
+        /// Marks everything run inside the returned scope as being of this rank. A worker
+        /// wraps its cycle in this; the scope ends when it is disposed.
+        /// </summary>
+        public static IDisposable At(int rank) => new Scope(rank);
+
+        /// <summary>Kept for callers that only know the two named places.</summary>
+        public static IDisposable Exploring() => At(int.MaxValue / 2);
 
         private sealed class Scope : IDisposable
         {
-            private readonly LanePriority? _previous;
+            private readonly int? _previous;
             private int _ended;
 
-            public Scope(LanePriority priority)
+            public Scope(int rank)
             {
                 _previous = Declared.Value;
-                Declared.Value = priority;
+                Declared.Value = rank;
             }
 
             public void Dispose()
@@ -121,9 +135,8 @@ namespace Listenarr.Application.Common.Contracts
     /// <param name="Waiting">How many are blocked on the lane, of any priority.</param>
     /// <param name="Note">What else is worth saying - a budget's remainder, a closed breaker.</param>
     /// <param name="WaitingToFinish">
-    /// How many of those waiting are finishing something. A number above zero here while
-    /// the lane is full of exploring work is the thing worth seeing: it says the wrong
-    /// work is in front.
+    /// How many of those waiting outrank what is in the lane - the thing worth seeing,
+    /// because it says the wrong work is in front.
     /// </param>
     public sealed record LaneState(
         LaneDefinition Definition,
@@ -160,9 +173,9 @@ namespace Listenarr.Application.Common.Contracts
         /// null when the lane is still full.
         ///
         /// <para>
-        /// A freed place goes to whoever is finishing something before it goes to anything
-        /// exploring, whatever order they arrived in - see <see cref="LaneWork"/>. Within
-        /// one priority it is first come, first served.
+        /// A freed place goes to the waiter of the lowest rank, whatever order they
+        /// arrived in - see <see cref="LaneWork"/> and <see cref="JobPriorityOrder"/>.
+        /// Among equals it is first come, first served.
         /// </para>
         /// </summary>
         Task<ILaneLease?> TryAcquireAsync(

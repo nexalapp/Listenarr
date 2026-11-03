@@ -70,6 +70,7 @@ import type {
   AbookThankBudget,
   BackgroundTask,
   WorkLane,
+  JobPriorityOrder,
   AutoGrabReport,
   AuthorLookupResponse,
   AuthorMonitoringStatusResponse,
@@ -527,6 +528,17 @@ class ApiService {
 
   async getBackgroundTasks(): Promise<BackgroundTask[]> {
     return this.request<BackgroundTask[]>('/system/tasks')
+  }
+
+  async getJobPriorityOrder(): Promise<JobPriorityOrder> {
+    return this.request<JobPriorityOrder>('/system/tasks/order')
+  }
+
+  async setJobPriorityOrder(jobs: string[]): Promise<{ saved: boolean; jobs: string[] }> {
+    return this.request<{ saved: boolean; jobs: string[] }>('/system/tasks/order', {
+      method: 'PUT',
+      body: JSON.stringify({ jobs }),
+    })
   }
 
   async getWorkLanes(): Promise<WorkLane[]> {

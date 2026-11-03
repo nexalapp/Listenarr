@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Infrastructure.HostedServices
@@ -24,8 +25,34 @@ namespace Listenarr.Infrastructure.HostedServices
         TimeProvider timeProvider,
         IAppMetricsService metrics,
         IWorkerScheduleRegistry schedules,
+        IServiceScopeFactory scopes,
         ILogger<WorkerCycleRunner> logger) : IWorkerCycleRunner
     {
+        /// <summary>
+        /// This worker's place in the configured order, read fresh for each cycle so a
+        /// change on the page takes effect at the next one rather than at a restart. The
+        /// declared default stands in when the setting cannot be read - a loop must not
+        /// stop because a settings row is briefly unavailable.
+        /// </summary>
+        private async Task<int> RankAsync(string workerName, LanePriority declared)
+        {
+            try
+            {
+                using var scope = scopes.CreateScope();
+                var settings = await scope.ServiceProvider
+                    .GetRequiredService<IConfigurationService>()
+                    .GetApplicationSettingsAsync();
+                return JobPriorityOrder.RankOf(workerName, settings.JobPriorityOrderJson);
+            }
+            catch (Exception exception) when (WorkerExceptionClassifier.IsNonFatal(exception))
+            {
+                logger.LogDebug(
+                    exception,
+                    "Could not read the job order for {WorkerName}; using its declared place", workerName);
+                return declared == LanePriority.Exploring ? int.MaxValue / 2 : LaneWork.Foremost;
+            }
+        }
+
         public async Task RunPeriodicAsync(
             string workerName,
             TimeSpan? initialDelay,
@@ -84,9 +111,9 @@ namespace Listenarr.Infrastructure.HostedServices
 
                     // Declared around the cycle rather than inside it, so every lane the
                     // cycle reaches - through the search service, the abook browser, a
-                    // metadata client - knows why the work is happening without being
-                    // told. See LaneWork.
-                    using (priority == LanePriority.Exploring ? LaneWork.Exploring() : null)
+                    // metadata client - knows where the work stands without being told.
+                    // See LaneWork and JobPriorityOrder.
+                    using (LaneWork.At(await RankAsync(workerName, priority)))
                     {
                         await runCycle(cancellationToken);
                     }

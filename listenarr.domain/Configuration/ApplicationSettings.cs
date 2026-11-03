@@ -226,6 +226,15 @@ namespace Listenarr.Domain.Configuration
         // See AutoGrabSettingsJson for the document.
         public string AutoGrabSettingsJson { get; set; } = "{}";
 
+        // The background jobs in the order a contended place is offered to them, most
+        // important first, as a JSON array of worker names. Empty means the order the
+        // build ships, which is every job that finishes a book before every job that goes
+        // looking for new ones. See JobPriorityOrder for the document and the defaults.
+        //
+        // Only jobs that contend for the same thing ever race, so ordering two that share
+        // no lane changes nothing - which the page says rather than pretending otherwise.
+        public string JobPriorityOrderJson { get; set; } = "[]";
+
         // Whether the background check carries on past "a release exists" and does the
         // rest of the work a download needs — thank the post, read its payload, resolve
         // an NZB — so that adding the book is a send and nothing more.
