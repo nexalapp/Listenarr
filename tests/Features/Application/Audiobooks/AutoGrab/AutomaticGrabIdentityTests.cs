@@ -1,0 +1,179 @@
+/*
+ * Listenarr - Audiobook Management System
+ * Copyright (C) 2024-2026 Listenarr Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+using Listenarr.Application.Audiobooks.AutoGrab;
+using Listenarr.Application.Audiobooks.Contracts;
+using Listenarr.Application.Audiobooks.Suggestions;
+using Listenarr.Tests.Common;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+
+namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
+{
+    /// <summary>
+    /// What the automatic path is allowed to grab, and what it is allowed to grab twice.
+    ///
+    /// <para>
+    /// The quality scorer rates format, language, size, seeders and age and starts every
+    /// release at 100. Nothing in it compares a title or an author, so the automatic
+    /// search grabbed the best-scoring release of whatever its loose query returned.
+    /// Measured 2026-10-30 over five grabs: one right, four wrong, one of which imported
+    /// and had to be unpicked by hand. The identity gate is the rule below, applied as a
+    /// rejection rather than a penalty - a release that is a different book does not
+    /// become this one by being the only thing left, which is exactly the position a
+    /// retry after a failure is in.
+    /// </para>
+    /// <para>
+    /// The gate itself is private to <c>DownloadService.SearchAndDownloadAsync</c>, which
+    /// takes eighteen dependencies; what is asserted here is the rule it applies, against
+    /// the real release titles that were measured. If the gate is ever rewired to another
+    /// rule, these keep passing and the wrong books come back - so change them together.
+    /// </para>
+    /// </summary>
+    [Trait("Name", "AutomaticGrabIdentityTests")]
+    [Trait("Category", "Application")]
+    public sealed class AutomaticGrabIdentityTests : BaseTests
+    {
+        [Theory]
+        // The four that were grabbed wrongly, as the indexer titled them.
+        [InlineData("A Little History of Poetry", "His Illegal Self", "Peter Carey", false)]
+        [InlineData("Mana Runners", "Fringe Runner", "Rachel Aukes", false)]
+        [InlineData("Tales of Light and Life", "Stories of Light and Dark", "Various", false)]
+        [InlineData("John Carey - A Little History of Poetry", "His Illegal Self", "Peter Carey", false)]
+        // A shared surname is not an identification: Carey is in both, the title is not.
+        [InlineData("Peter Carey - A Little History of Poetry", "His Illegal Self", "Peter Carey", false)]
+        // And the ordinary right answer still passes, however the poster wrote it.
+        [InlineData("Peter Carey - His Illegal Self (2008) [MP3]", "His Illegal Self", "Peter Carey", true)]
+        [InlineData("His Illegal Self by Peter Carey", "His Illegal Self", "Peter Carey", true)]
+        public void OnlyAReleaseThatNamesTheBookAndItsAuthorIsGrabbed(
+            string releaseTitle, string bookTitle, string author, bool expected) =>
+            Assert.Equal(
+                expected,
+                SuggestionReleaseMatch.TitleAndAuthorMatch(releaseTitle, bookTitle, [author]));
+
+        [Fact]
+        public void AnEbookPostedUnderTheBooksNameIsNotTheRecording()
+        {
+            // 34.8 MB against ten and a half hours is under one kbps.
+            Assert.False(SuggestionReleaseMatch.CouldBeTheRecording(36_490_000, 630));
+            Assert.True(SuggestionReleaseMatch.CouldBeTheRecording(300_000_000, 630));
+        }
+
+        [Fact]
+        public async Task TheBackfillSendsTheStoredReleaseForEveryBookWaiting()
+        {
+            var sent = new List<int>();
+            var backfill = Build(
+                waiting: [Item(1, "Red Winter"), Item(2, "Drive")],
+                inFlight: [],
+                onGrab: book => { sent.Add(book.Id); return true; });
+
+            var report = await backfill.RunAsync(10);
+
+            Assert.Equal(2, report.Considered);
+            Assert.Equal(2, report.Sent);
+            Assert.Equal([1, 2], sent);
+        }
+
+        [Fact]
+        public async Task ABookWhoseDownloadIsAlreadyRunningIsNotSentAgain()
+        {
+            // Wanted stays true for the whole life of the download - monitored, fileless
+            // and obtainable are all still true while it runs - so without this guard a
+            // backfill on a timer sends every book again on every cycle.
+            var sent = new List<int>();
+            var backfill = Build(
+                waiting: [Item(1, "Red Winter"), Item(2, "Drive")],
+                inFlight: [2],
+                onGrab: book => { sent.Add(book.Id); return true; });
+
+            var report = await backfill.RunAsync(10);
+
+            Assert.Equal(1, report.Considered);
+            Assert.Equal([1], sent);
+        }
+
+        [Fact]
+        public async Task OnlyTheCapGoesPerRun()
+        {
+            var sent = new List<int>();
+            var backfill = Build(
+                waiting: [.. Enumerable.Range(1, 40).Select(id => Item(id, $"Book {id}"))],
+                inFlight: [],
+                onGrab: book => { sent.Add(book.Id); return true; });
+
+            await backfill.RunAsync(15);
+
+            Assert.Equal(15, sent.Count);
+        }
+
+        [Fact]
+        public async Task OneBookThatWillNotSendDoesNotAbandonTheRest()
+        {
+            var sent = new List<int>();
+            var backfill = Build(
+                waiting: [Item(1, "One"), Item(2, "Two"), Item(3, "Three")],
+                inFlight: [],
+                onGrab: book => book.Id == 2
+                    ? throw new InvalidOperationException("the forum said no")
+                    : Also(sent, book.Id));
+
+            var report = await backfill.RunAsync(10);
+
+            Assert.Equal([1, 3], sent);
+            Assert.Equal(2, report.Sent);
+            Assert.Equal(1, report.Skipped);
+        }
+
+        private static bool Also(List<int> sent, int id)
+        {
+            sent.Add(id);
+            return true;
+        }
+
+        private static LibraryAudiobookListItem Item(int id, string title) =>
+            new() { Id = id, Title = title, Asin = $"B{id:D9}", Wanted = true };
+
+        private static IAutoGrabBackfillService Build(
+            IReadOnlyList<LibraryAudiobookListItem> waiting,
+            IReadOnlyList<int> inFlight,
+            Func<Audiobook, bool> onGrab)
+        {
+            var library = new Mock<ILibraryListService>();
+            library.Setup(l => l.GetAllAsync()).ReturnsAsync(waiting);
+
+            var books = new Mock<IAudiobookRepository>();
+            books.Setup(r => r.GetByIdAsync(It.IsAny<int>()))
+                .ReturnsAsync((int id) => new Audiobook { Id = id, Title = $"Book {id}", Asin = $"B{id:D9}" });
+
+            var downloads = new Mock<IDownloadRepository>();
+            downloads.Setup(r => r.GetActiveAudiobookIdsAsync(It.IsAny<IEnumerable<DownloadStatus>>()))
+                .ReturnsAsync([.. inFlight]);
+
+            var releases = new Mock<ISuggestionReleaseService>();
+            releases.Setup(r => r.GrabStoredAsync(It.IsAny<Audiobook>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((Audiobook book, CancellationToken _) => onGrab(book));
+
+            return new AutoGrabBackfillService(
+                library.Object,
+                books.Object,
+                downloads.Object,
+                releases.Object,
+                NullLogger<AutoGrabBackfillService>.Instance);
+        }
+    }
+}

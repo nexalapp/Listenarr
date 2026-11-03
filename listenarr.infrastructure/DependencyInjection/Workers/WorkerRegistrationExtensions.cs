@@ -128,6 +128,13 @@ internal static class WorkerRegistrationExtensions
             IAutoGrabProcessor,
             AutoGrabBackgroundService>(services);
 
+        // And the books the library is already waiting on: monitored, no file, a release
+        // found. Separate from auto-grab because that stops when no list is followed.
+        AddHostedProcessor<
+            WantedBookBackfillProcessor,
+            IWantedBookBackfillProcessor,
+            WantedBookBackfillBackgroundService>(services);
+
         // Everything a download needs except the sending, done when the book is found
         // rather than when somebody is waiting for it.
         AddHostedProcessor<

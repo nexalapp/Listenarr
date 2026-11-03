@@ -112,6 +112,13 @@ namespace Listenarr.Application.Common
                     "Touches each NZBKing key occasionally so it is not deleted for inactivity. "
                     + "Costs one token per key.",
                     ["nzbking"]),
+                ["WantedBookBackfillBackgroundService"] = new(
+                    "Download books already found",
+                    "For every book you are waiting on that a release has already been found "
+                    + "for, sends that release to your download client - a handful at a time. "
+                    + "It never searches again: it uses the release the availability check "
+                    + "already identified as that book.",
+                    ["abook:read", "abook:thank", "nzbking"]),
                 ["quality-sweep"] = new(
                     "Check audio quality",
                     "Listens to a little of each book to work out its real bitrate and spot "

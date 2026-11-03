@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+using Listenarr.Application.Audiobooks.Suggestions;
 using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Application.Downloads.Submission
@@ -89,10 +90,63 @@ namespace Listenarr.Application.Downloads.Submission
             }
 
             // Only consider non-rejected, score > 0 results
-            var acceptable = scoredResults
+            var scored = scoredResults
                 .Where(s => !s.IsRejected && s.TotalScore > 0)
                 .OrderByDescending(s => s.TotalScore)
                 .ToList();
+
+            // Then the one question the scorer never asked: is this release the book?
+            //
+            // The scorer rates quality - format, language, size, seeders, age - and starts
+            // every release at 100. Nothing in it compares a title or an author, so with a
+            // permissive profile the best-scoring release of whatever the loose query
+            // returned won, and the import renamed it into this book's folder. Measured
+            // 2026-10-30 over five grabs through this path: one right, four wrong. "His
+            // Illegal Self" by Peter Carey grabbed John Carey's "A Little History of
+            // Poetry"; "Fringe Runner" by Rachel Aukes grabbed Rachel Aaron's "Mana
+            // Runners"; "Stories of Light and Dark" grabbed "Tales of Light and Life",
+            // which imported and had to be unpicked by hand.
+            //
+            // A rejection, not a penalty. A release that is a different book does not
+            // become this one by being the only thing left, which is exactly the situation
+            // a retry after a failure walks into.
+            var misidentified = new List<QualityScore>();
+            var acceptable = new List<QualityScore>();
+            foreach (var release in scored)
+            {
+                if (IsTheBook(release.SearchResult, audiobook))
+                {
+                    acceptable.Add(release);
+                }
+                else
+                {
+                    misidentified.Add(release);
+                }
+            }
+
+            foreach (var wrong in misidentified)
+            {
+                logger.LogInformation(
+                    "  [NOT THIS BOOK] Score: {Score} | Title: {Title} | Source: {Source}",
+                    wrong.TotalScore,
+                    LogRedaction.SanitizeText(wrong.SearchResult.Title),
+                    LogRedaction.SanitizeText(wrong.SearchResult.Source));
+            }
+
+            if (acceptable.Count == 0 && misidentified.Count > 0)
+            {
+                logger.LogWarning(
+                    "None of the {Count} release(s) found for '{Title}' is that book; nothing grabbed",
+                    misidentified.Count,
+                    LogRedaction.SanitizeText(audiobook.Title));
+                return new SearchAndDownloadResult
+                {
+                    Success = false,
+                    Message = misidentified.Count == 1
+                        ? "The only release found is a different book"
+                        : $"None of the {misidentified.Count} releases found is this book"
+                };
+            }
 
             // Releases that already failed for this book are out, however well they
             // score. Without this the search is deterministic in the worst way: the same
@@ -169,5 +223,31 @@ namespace Listenarr.Application.Downloads.Submission
                 SearchResult = topResult.SearchResult
             };
         }
+
+        /// <summary>
+        /// Whether a release is identifiably the book that was asked for.
+        ///
+        /// <para>
+        /// The same rule the availability check uses, read out of a release's free text:
+        /// a Newznab indexer gives nothing but a title, so the book's distinctive title
+        /// and its first author's surname both have to be in it, and a release that names
+        /// a different book of the same series is turned away even when they are. A size
+        /// that could not be the recording at all - an ebook posted under the book's name
+        /// - is turned away too.
+        /// </para>
+        /// <para>
+        /// Deliberately the strict reading. A release this rejects wrongly costs one
+        /// automatic grab that a person can still make by hand from the interactive
+        /// search; a release it accepts wrongly files the wrong audio into the library
+        /// under the right name, which is found weeks later, if ever.
+        /// </para>
+        /// </summary>
+        private static bool IsTheBook(SearchResult release, Audiobook audiobook) =>
+            SuggestionReleaseMatch.TitleAndAuthorMatch(
+                release.Title,
+                audiobook.Title,
+                audiobook.Authors,
+                audiobook.SeriesNumber)
+            && SuggestionReleaseMatch.CouldBeTheRecording(release.Size, audiobook.Runtime);
     }
 }

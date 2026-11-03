@@ -148,7 +148,7 @@ namespace Listenarr.Tests.Features.Api.Services
 
             Assert.Equal(2, cycles);
         }
-    
+
         [Fact]
         public async Task AWorkerStillSittingOutItsStartupDelayIsOnTheList()
         {
@@ -190,7 +190,7 @@ namespace Listenarr.Tests.Features.Api.Services
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await loop.WaitAsync(TimeSpan.FromSeconds(5));
         }
-    
+
         [Fact]
         public async Task EveryWorkerStillWaitingIsReleasedTogether()
         {

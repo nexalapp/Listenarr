@@ -15,8 +15,6 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-using Listenarr.Application.Audiobooks.Contracts;
-using Listenarr.Application.Audiobooks.Contracts.Repositories;
 using Listenarr.Application.Audiobooks.Suggestions;
 using Microsoft.Extensions.Logging;
 
@@ -25,6 +23,7 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
     /// <param name="Considered">Books wanted with a release already found for them.</param>
     /// <param name="Sent">How many went to the download client.</param>
     /// <param name="Skipped">How many could not be sent, with the reason in the log.</param>
+    /// <param name="SentTitles">What went, for the page that asked.</param>
     public sealed record AutoGrabBackfillReport(
         int Considered,
         int Sent,
@@ -56,14 +55,35 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
     public sealed class AutoGrabBackfillService(
         ILibraryListService library,
         IAudiobookRepository audiobooks,
+        IDownloadRepository downloads,
         ISuggestionReleaseService releases,
         ILogger<AutoGrabBackfillService> logger) : IAutoGrabBackfillService
     {
+        /// <summary>
+        /// A download in any of these is already answering the book, so the book is not
+        /// waiting for anything. Wanted does not say this - it is monitored, fileless and
+        /// obtainable, all of which stay true while the download runs - so run on a timer
+        /// without this the backfill sends every book again on every cycle.
+        /// </summary>
+        private static readonly DownloadStatus[] AlreadyAnswering =
+        {
+            DownloadStatus.Queued,
+            DownloadStatus.Downloading,
+            DownloadStatus.Paused,
+            DownloadStatus.Processing,
+            DownloadStatus.Completed,
+            DownloadStatus.Ready,
+            DownloadStatus.ImportPending
+        };
+
         public async Task<AutoGrabBackfillReport> RunAsync(
             int limit, CancellationToken cancellationToken = default)
         {
+            var inFlight = (await downloads.GetActiveAudiobookIdsAsync(AlreadyAnswering)).ToHashSet();
             var waiting = (await library.GetAllAsync())
-                .Where(item => item.Wanted && !string.IsNullOrWhiteSpace(item.Asin))
+                .Where(item => item.Wanted
+                    && !string.IsNullOrWhiteSpace(item.Asin)
+                    && !inFlight.Contains(item.Id))
                 .ToList();
 
             var sent = new List<string>();

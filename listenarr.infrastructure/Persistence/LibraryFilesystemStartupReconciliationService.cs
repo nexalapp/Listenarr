@@ -95,17 +95,17 @@ internal sealed class LibraryFilesystemStartupReconciliationService(
                 fileIdentityResult?.Unavailable ?? 0);
 
 
-        // The staggered startup delays - two to fifteen minutes, chosen as round
-        // numbers - exist to keep twenty-three loops off the database while this runs.
-        // This is the thing they were waiting for, so none of them needs to sit out the
-        // rest of its guess: a worker that is still in its initial delay starts now.
-        var woken = schedules.WakeAll();
-        if (woken > 0)
-        {
-            logger.LogInformation(
-                "Startup reconciliation finished; releasing {Count} worker(s) from their startup delay",
-                woken);
-        }
+            // The staggered startup delays - two to fifteen minutes, chosen as round
+            // numbers - exist to keep twenty-three loops off the database while this runs.
+            // This is the thing they were waiting for, so none of them needs to sit out the
+            // rest of its guess: a worker that is still in its initial delay starts now.
+            var woken = schedules.WakeAll();
+            if (woken > 0)
+            {
+                logger.LogInformation(
+                    "Startup reconciliation finished; releasing {Count} worker(s) from their startup delay",
+                    woken);
+            }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
