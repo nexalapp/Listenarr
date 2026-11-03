@@ -148,7 +148,6 @@ import AutoGrabOrder from './AutoGrabOrder.vue'
 import type {
   AbookThankBudget,
   ApplicationSettings,
-  AutoGrabKind,
   AutoGrabSettings,
 } from '@/types'
 

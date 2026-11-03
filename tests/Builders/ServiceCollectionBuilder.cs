@@ -141,6 +141,7 @@ namespace Listenarr.Tests.Builders
             services.AddMemoryCache();
             services.TryAddSingleton(TimeProvider.System);
             services.AddSingleton<IWorkerScheduleRegistry, WorkerScheduleRegistry>();
+            services.AddSingleton<ILaneRegistry, LaneRegistry>();
             services.AddSingleton<IWorkerCycleRunner, WorkerCycleRunner>();
             services.AddListenarrAppServices(configuration);
             services.AddListenarrAdapters(configuration);

@@ -69,6 +69,7 @@ import type {
   AutoGrabPlan,
   AbookThankBudget,
   BackgroundTask,
+  WorkLane,
   AutoGrabReport,
   AuthorLookupResponse,
   AuthorMonitoringStatusResponse,
@@ -526,6 +527,10 @@ class ApiService {
 
   async getBackgroundTasks(): Promise<BackgroundTask[]> {
     return this.request<BackgroundTask[]>('/system/tasks')
+  }
+
+  async getWorkLanes(): Promise<WorkLane[]> {
+    return this.request<WorkLane[]>('/system/tasks/lanes')
   }
 
   async runBackgroundTask(name: string): Promise<{ woken: boolean; name: string }> {

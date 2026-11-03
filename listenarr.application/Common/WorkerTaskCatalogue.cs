@@ -19,8 +19,21 @@ using System.Text.RegularExpressions;
 
 namespace Listenarr.Application.Common
 {
-    /// <summary>What a worker is called on the tasks page, and what it does.</summary>
-    public sealed record WorkerTaskDescription(string Label, string Description);
+    /// <summary>
+    /// What a worker is called on the tasks page, what it does, and what it contends for.
+    ///
+    /// <para>
+    /// <paramref name="Lanes"/> is why a task can be running and still appear to do
+    /// nothing: it is waiting for a place. A task that waits for nothing lists none.
+    /// </para>
+    /// </summary>
+    public sealed record WorkerTaskDescription(
+        string Label,
+        string Description,
+        IReadOnlyList<string>? Lanes = null)
+    {
+        public IReadOnlyList<string> LaneKeys => Lanes ?? [];
+    }
 
     /// <summary>
     /// Plain names for the background workers.
@@ -42,19 +55,23 @@ namespace Listenarr.Application.Common
                 ["AuthorMonitoringBackgroundService"] = new(
                     "Check monitored authors",
                     "Looks through the authors you follow for books the library does not have, "
-                    + "and adds them when you have asked for that."),
+                    + "and adds them when you have asked for that.",
+                    ["audible"]),
                 ["AutoGrabBackgroundService"] = new(
                     "Auto-grab from suggestions",
                     "Adds books from the suggestion lists you have ticked and sends them to your "
                     + "download client. It adds at most the configured number per run, however "
-                    + "many are waiting."),
+                    + "many are waiting.",
+                    ["abook:read", "abook:thank", "prowlarr", "nzbking"]),
                 ["AutomaticSearchService"] = new(
                     "Search for monitored books",
-                    "Looks for a release for every monitored book that still has no file."),
+                    "Looks for a release for every monitored book that still has no file.",
+                    ["prowlarr", "nzbking"]),
                 ["conversion"] = new(
                     "Convert books to M4B",
                     "Works through the conversion queue, turning books made of many MP3s into a "
-                    + "single M4B with chapters, cover art and a description."),
+                    + "single M4B with chapters, cover art and a description.",
+                    ["cpu", "book"]),
                 ["DirectDownloadService"] = new(
                     "Fetch direct downloads",
                     "Downloads releases that arrive as a plain file rather than through a "
@@ -62,7 +79,8 @@ namespace Listenarr.Application.Common
                 ["DiscoverBackgroundService"] = new(
                     "Refresh Discover and Newly posted",
                     "Reads another page of the Audible charts and the abook.link boards you "
-                    + "follow, a page at a time so neither site is hammered."),
+                    + "follow, a page at a time so neither site is hammered.",
+                    ["audible", "abook:read"]),
                 ["DownloadMonitorService"] = new(
                     "Watch the download client",
                     "Asks the download client how each download is getting on, and notices when "
@@ -80,7 +98,8 @@ namespace Listenarr.Application.Common
                 ["MetadataRescanService"] = new(
                     "Refresh book details",
                     "Re-reads titles, narrators, series and descriptions from Audible for books "
-                    + "whose information has gone stale."),
+                    + "whose information has gone stale.",
+                    ["audible"]),
                 ["move.scan.handoff.recovery"] = new(
                     "Recover interrupted moves",
                     "Finishes any file move that a restart or a crash cut short, so no book is "
@@ -91,39 +110,56 @@ namespace Listenarr.Application.Common
                 ["NzbKingKeepaliveBackgroundService"] = new(
                     "Keep NZBKing keys alive",
                     "Touches each NZBKing key occasionally so it is not deleted for inactivity. "
-                    + "Costs one token per key."),
+                    + "Costs one token per key.",
+                    ["nzbking"]),
                 ["quality-sweep"] = new(
                     "Check audio quality",
                     "Listens to a little of each book to work out its real bitrate and spot "
-                    + "recordings that are poorer than their file claims."),
+                    + "recordings that are poorer than their file claims.",
+                    ["cpu"]),
                 ["ReleasePreparationBackgroundService"] = new(
                     "Prepare releases ahead of time",
                     "For a book already known to be available, works out in advance exactly what "
-                    + "would be downloaded, so that pressing Add only has to send it."),
+                    + "would be downloaded, so that pressing Add only has to send it.",
+                    ["abook:read", "prowlarr", "nzbking"]),
                 ["repair"] = new(
                     "Repair audio and chapters",
                     "Works through the repair queue, cleaning up hiss and bandwidth problems and "
-                    + "rebuilding chapter marks."),
+                    + "rebuilding chapter marks.",
+                    ["gpu", "cpu", "book"]),
                 ["repair-2"] = new(
                     "Repair audio (second lane)",
                     "A second book from the repair queue, so one can be encoding while the next "
-                    + "is being cleaned up."),
+                    + "is being cleaned up.",
+                    ["gpu", "cpu", "book"]),
                 ["SeriesMonitoringBackgroundService"] = new(
                     "Check monitored series",
-                    "Looks through the series you follow for books the library does not have."),
+                    "Looks through the series you follow for books the library does not have.",
+                    ["audible"]),
                 ["SuggestionCatalogBackgroundService"] = new(
                     "Refresh suggestions",
-                    "Rebuilds the suggestion lists from the authors and series in your library."),
+                    "Rebuilds the suggestion lists from the authors and series in your library.",
+                    ["audible"]),
                 ["SuggestionReleaseCheckBackgroundService"] = new(
                     "Check what is available",
                     "Asks your indexers whether each suggested or wanted book can be found "
                     + "anywhere, one book at a time. This is what decides whether a book shows "
-                    + "as available or as nobody having it."),
+                    + "as available or as nobody having it.",
+                    ["prowlarr", "abook:read", "nzbking"]),
                 ["tagging"] = new(
                     "Write tags to files",
                     "Works through the tagging queue, writing titles, series, narrators and "
-                    + "descriptions into the audio files themselves."),
+                    + "descriptions into the audio files themselves.",
+                    ["cpu", "book"]),
             };
+
+        /// <summary>
+        /// Every lane key any task claims to queue behind. Only a test needs this, and it
+        /// needs it badly: the annotations are hand-written and a mistyped key would show
+        /// a lane on the page that nothing ever enters.
+        /// </summary>
+        public static IReadOnlyList<string> EveryLaneNamed() =>
+            [.. Known.Values.SelectMany(described => described.LaneKeys).Distinct(StringComparer.Ordinal)];
 
         public static WorkerTaskDescription Describe(string workerName) =>
             Known.TryGetValue(workerName, out var known)

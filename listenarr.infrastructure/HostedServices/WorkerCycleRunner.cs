@@ -31,7 +31,8 @@ namespace Listenarr.Infrastructure.HostedServices
             TimeSpan? initialDelay,
             Func<TimeSpan> intervalProvider,
             Func<CancellationToken, Task> runCycle,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            LanePriority priority = LanePriority.Finishing)
         {
             // Register before the delay, not after the first cycle. A worker sitting out
             // a staggered startup delay is exactly the one someone is looking for when
@@ -79,7 +80,16 @@ namespace Listenarr.Infrastructure.HostedServices
                 try
                 {
                     metrics.Increment(BuildMetricName(workerName, "cycle.started"));
-                    await runCycle(cancellationToken);
+
+                    // Declared around the cycle rather than inside it, so every lane the
+                    // cycle reaches - through the search service, the abook browser, a
+                    // metadata client - knows why the work is happening without being
+                    // told. See LaneWork.
+                    using (priority == LanePriority.Exploring ? LaneWork.Exploring() : null)
+                    {
+                        await runCycle(cancellationToken);
+                    }
+
                     metrics.Increment(BuildMetricName(workerName, "cycle.completed"));
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

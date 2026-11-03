@@ -44,7 +44,9 @@ namespace Listenarr.Infrastructure.Library.Discover.Workers
                 initialDelay: TimeSpan.FromMinutes(3),
                 intervalProvider: () => Tick,
                 runCycle: processor.RunCycleAsync,
-                stoppingToken);
+                stoppingToken,
+                // Reading another page of the charts can always happen later.
+                LanePriority.Exploring);
 
             logger.LogInformation("DiscoverBackgroundService stopped");
         }

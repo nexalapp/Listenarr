@@ -44,7 +44,9 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 initialDelay: TimeSpan.FromMinutes(2),
                 intervalProvider: () => Tick,
                 runCycle: processor.RunCycleAsync,
-                stoppingToken);
+                stoppingToken,
+                // Rebuilding the lists is work about books the library does not have.
+                LanePriority.Exploring);
 
             logger.LogInformation("SuggestionCatalogBackgroundService stopped");
         }

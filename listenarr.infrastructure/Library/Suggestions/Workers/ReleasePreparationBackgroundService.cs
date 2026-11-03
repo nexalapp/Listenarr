@@ -44,7 +44,9 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 initialDelay: TimeSpan.FromMinutes(4),
                 intervalProvider: () => Tick,
                 runCycle: processor.RunCycleAsync,
-                stoppingToken);
+                stoppingToken,
+                // Work done ahead of time by definition; it gives up its place by definition too.
+                LanePriority.Exploring);
 
             logger.LogInformation("ReleasePreparationBackgroundService stopped");
         }

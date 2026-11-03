@@ -9,6 +9,7 @@
  */
 using System.Net;
 using Listenarr.Infrastructure.DependencyInjection.Platform;
+using Listenarr.Infrastructure.HostedServices;
 using Listenarr.Infrastructure.Metadata.Providers.OverDrive;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,9 +32,11 @@ internal static class MetadataRegistrationExtensions
         var retryPolicy = CreateExternalMetadataRetryPolicy();
         services.AddHttpClient<AudibleService>()
             .ConfigurePrimaryHttpMessageHandler(PlatformRegistrationExtensions.CreateExternalHandler)
+            .AddHttpMessageHandler(provider => InLane(provider, "audible"))
             .AddPolicyHandler(retryPolicy);
         services.AddHttpClient<IAudnexusService, AudnexusService>()
             .ConfigurePrimaryHttpMessageHandler(PlatformRegistrationExtensions.CreateExternalHandler)
+            .AddHttpMessageHandler(provider => InLane(provider, "audible"))
             .AddPolicyHandler(retryPolicy);
         services.AddHttpClient<IOverDriveService, OverDriveService>(client =>
             {
@@ -44,6 +47,16 @@ internal static class MetadataRegistrationExtensions
             .AddPolicyHandler(retryPolicy);
         return services;
     }
+
+    /// <summary>
+    /// How long a metadata request waits for a place. A refresh of an author's catalogue
+    /// is dozens of these in a row and the page the user is looking at is waiting on
+    /// them, so it waits rather than failing, but not forever.
+    /// </summary>
+    private static readonly TimeSpan MetadataLaneWait = TimeSpan.FromSeconds(30);
+
+    private static DelegatingHandler InLane(IServiceProvider provider, string key) =>
+        new LaneHttpHandler(provider.GetRequiredService<ILaneRegistry>(), key, MetadataLaneWait);
 
     public static IServiceCollection AddMetadataServices(this IServiceCollection services)
     {

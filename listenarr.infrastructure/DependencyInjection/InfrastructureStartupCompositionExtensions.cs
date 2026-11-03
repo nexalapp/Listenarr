@@ -24,6 +24,8 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Listenarr.Infrastructure.HostedServices;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Serilog;
 
@@ -117,6 +119,15 @@ public static class InfrastructureStartupCompositionExtensions
         }
 
         services.AddSingleton<IUnmatchedScanQueueService, UnmatchedScanQueueService>();
+
+        // Outside the switch, because the two registries are read by things that run
+        // whether or not the background loops do. The reconciliation below is one: it
+        // announces that the library has been read, which is what releases the loops'
+        // startup wait, and it is registered unconditionally. Registered inside
+        // AddFeatureWorkers alone, it could not be constructed with the loops turned off
+        // and the host threw on every request - which is what the API tests were doing.
+        services.TryAddSingleton<IWorkerScheduleRegistry, WorkerScheduleRegistry>();
+        services.TryAddSingleton<ILaneRegistry, LaneRegistry>();
         services.AddHostedService<LibraryFilesystemStartupReconciliationService>();
 
         if (!disableHostedServices)

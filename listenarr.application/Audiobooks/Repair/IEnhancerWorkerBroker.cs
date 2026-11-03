@@ -55,6 +55,13 @@ namespace Listenarr.Application.Audiobooks.Repair
         IReadOnlyList<EnhancerWorkerStatus> Workers { get; }
 
         /// <summary>
+        /// Chunks on a card now, and chunks offered but not yet claimed. This is the only
+        /// honest answer to "what is the GPU doing": the broker holds the chunks, so
+        /// nothing else can count them.
+        /// </summary>
+        (int OnACard, int Offered) Occupancy { get; }
+
+        /// <summary>
         /// Enhance one chunk on a worker. False when no worker is there to do it, or it
         /// failed the chunk three times; the caller then runs the local model. While a
         /// live worker is merely busy, this waits rather than falling back — the card

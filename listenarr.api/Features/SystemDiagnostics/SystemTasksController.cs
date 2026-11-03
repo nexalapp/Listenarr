@@ -16,7 +16,6 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using Listenarr.Application.Common;
-using Listenarr.Application.Common.Contracts;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Listenarr.Api.Features.SystemDiagnostics
@@ -35,22 +34,69 @@ namespace Listenarr.Api.Features.SystemDiagnostics
     [ApiController]
     [Route("api/v{version:apiVersion}/system/tasks")]
     [Tags("System")]
-    public sealed class SystemTasksController(IWorkerScheduleRegistry schedules) : ControllerBase
+    public sealed class SystemTasksController(
+        IWorkerScheduleRegistry schedules,
+        ILaneRegistry lanes) : ControllerBase
     {
         [HttpGet]
         public ActionResult<object> Get() =>
-            Ok(schedules.Snapshot().Select(task => new
+            Ok(schedules.Snapshot().Select(task =>
             {
-                name = task.Name,
-                label = WorkerTaskCatalogue.Describe(task.Name).Label,
-                description = WorkerTaskCatalogue.Describe(task.Name).Description,
-                intervalSeconds = (int)task.Interval.TotalSeconds,
-                lastStartedAt = task.LastStartedAt,
-                lastDurationSeconds = task.LastDuration?.TotalSeconds,
-                lastOutcome = task.LastOutcome.ToString(),
-                nextDueAt = task.NextDueAt,
-                running = task.Running
+                var described = WorkerTaskCatalogue.Describe(task.Name);
+                return new
+                {
+                    name = task.Name,
+                    label = described.Label,
+                    description = described.Description,
+                    lanes = described.LaneKeys,
+                    intervalSeconds = (int)task.Interval.TotalSeconds,
+                    lastStartedAt = task.LastStartedAt,
+                    lastDurationSeconds = task.LastDuration?.TotalSeconds,
+                    lastOutcome = task.LastOutcome.ToString(),
+                    nextDueAt = task.NextDueAt,
+                    running = task.Running
+                };
             }));
+
+        /// <summary>
+        /// What the background work is queuing behind.
+        ///
+        /// <para>
+        /// A task can be running and still appear to do nothing, because it is waiting for
+        /// a place: for one of two reads of abook.link, for one of four indexer queries,
+        /// for the card the repair wants. Until this existed there was no way to see that
+        /// from outside - the task said "running" and the log said nothing.
+        /// </para>
+        /// </summary>
+        [HttpGet("lanes")]
+        public async Task<ActionResult<object>> Lanes(CancellationToken cancellationToken)
+        {
+            var tasks = schedules.Snapshot();
+            var states = await lanes.SnapshotAsync(cancellationToken);
+
+            return Ok(states.Select(state => new
+            {
+                key = state.Definition.Key,
+                label = state.Definition.Label,
+                limit = state.Definition.Limit,
+                control = state.Definition.Control.ToString().ToLowerInvariant(),
+                detail = state.Definition.Detail,
+                running = state.Running,
+                waiting = state.Waiting,
+                waitingToFinish = state.WaitingToFinish,
+                note = state.Note,
+                tasks = tasks
+                    .Where(task => WorkerTaskCatalogue.Describe(task.Name).LaneKeys
+                        .Contains(state.Definition.Key, StringComparer.OrdinalIgnoreCase))
+                    .Select(task => new
+                    {
+                        name = task.Name,
+                        label = WorkerTaskCatalogue.Describe(task.Name).Label,
+                        running = task.Running
+                    })
+                    .OrderBy(task => task.label, StringComparer.OrdinalIgnoreCase)
+            }));
+        }
 
         /// <summary>
         /// Wakes a sleeping worker so its next cycle starts now.

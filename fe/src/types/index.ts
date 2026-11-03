@@ -1099,12 +1099,30 @@ export interface BackgroundTask {
   name: string
   label: string
   description: string
+  /** Lane keys this task queues behind, e.g. ['abook:read', 'prowlarr']. */
+  lanes: string[]
   intervalSeconds: number
   lastStartedAt: string | null
   lastDurationSeconds: number | null
   lastOutcome: 'NotYetRun' | 'Completed' | 'Failed' | 'Stopped'
   nextDueAt: string | null
   running: boolean
+}
+
+export interface WorkLane {
+  key: string
+  label: string
+  /** How many may run at once; null when only a rate or another component limits it. */
+  limit: number | null
+  /** 'enforced' - the lane holds the limit. 'observed' - something else does. */
+  control: 'enforced' | 'observed'
+  detail: string
+  running: number
+  waiting: number
+  /** Of those waiting, how many are finishing something rather than exploring. */
+  waitingToFinish: number
+  note: string | null
+  tasks: Array<{ name: string; label: string; running: boolean }>
 }
 
 export interface AbookThankBudget {

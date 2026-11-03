@@ -26,16 +26,26 @@ namespace Listenarr.Infrastructure.Search.Providers.Torznab;
 /// </summary>
 public partial class TorznabNewznabSearchProvider : IIndexerSearchProvider
 {
+    /// <summary>
+    /// How long a search waits for a place in the indexer lane. An availability sweep
+    /// asks for thousands of these; waiting a minute for the one in front is cheap, and
+    /// giving up is not - the book goes back in the queue for another hour.
+    /// </summary>
+    private static readonly TimeSpan LaneWait = TimeSpan.FromMinutes(1);
+
     private readonly HttpClient _httpClient;
+    private readonly ILaneRegistry _lanes;
     private readonly ILogger<TorznabNewznabSearchProvider> _logger;
 
     public string IndexerType => "Torznab"; // Handles both Torznab and Newznab
 
     public TorznabNewznabSearchProvider(
         HttpClient httpClient,
+        ILaneRegistry lanes,
         ILogger<TorznabNewznabSearchProvider> logger)
     {
         _httpClient = httpClient;
+        _lanes = lanes;
         _logger = logger;
     }
 
@@ -45,6 +55,16 @@ public partial class TorznabNewznabSearchProvider : IIndexerSearchProvider
         string? category = null,
         SearchRequest? request = null)
     {
+        // Every indexer query comes through here. Nothing limited them: a sweep went
+        // out as fast as the loop asked, which is how one of these answers with a 429.
+        using var lane = await _lanes.TryAcquireAsync("prowlarr", LaneWait);
+        if (lane is null)
+        {
+            _logger.LogWarning(
+                "Indexer {Name} was not asked: the indexer lane stayed full for {Wait}", indexer.Name, LaneWait);
+            return new List<IndexerSearchResult>();
+        }
+
         try
         {
             // Build Torznab/Newznab API URL (redact api keys before logging)

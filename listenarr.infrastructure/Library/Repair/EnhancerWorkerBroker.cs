@@ -83,6 +83,18 @@ namespace Listenarr.Infrastructure.Library.Repair
             }
         }
 
+        public (int OnACard, int Offered) Occupancy
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    var onACard = _chunks.Count(chunk => chunk.ClaimedBy is not null);
+                    return (onACard, _chunks.Count - onACard);
+                }
+            }
+        }
+
         public IReadOnlyList<EnhancerWorkerStatus> Workers
         {
             get

@@ -46,6 +46,9 @@ namespace Listenarr.Infrastructure.Search.AbookLink
     {
         private const string BaseUrl = "https://abook.link/book/";
 
+        /// <summary>How long a read waits for a place before giving up for this cycle.</summary>
+        private static readonly TimeSpan LaneWait = TimeSpan.FromSeconds(30);
+
         // The forum answers a request without a browser user-agent with its logged-out
         // page, session cookie or not - so omitting this reads exactly like an expired
         // session. The MyAnonamouse provider sets one for the same reason.
@@ -59,9 +62,12 @@ namespace Listenarr.Infrastructure.Search.AbookLink
         private readonly HttpClient _httpClient;
         private readonly ILogger<AbookLinkClient> _logger;
 
-        public AbookLinkClient(HttpClient httpClient, ILogger<AbookLinkClient> logger)
+        private readonly ILaneRegistry _lanes;
+
+        public AbookLinkClient(HttpClient httpClient, ILaneRegistry lanes, ILogger<AbookLinkClient> logger)
         {
             _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
+            _lanes = lanes ?? throw new ArgumentNullException(nameof(lanes));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         }
 
@@ -146,6 +152,16 @@ namespace Listenarr.Infrastructure.Search.AbookLink
 
         private async Task<AbookResponse> GetAsync(string sessionCookie, Uri uri, CancellationToken ct)
         {
+            // Every read of the forum comes through here, which is the only place a
+            // limit on them can be honest. Nothing limited these before: a sweep of the
+            // boards went out as fast as the loop asked.
+            using var lane = await _lanes.TryAcquireAsync("abook:read", LaneWait, ct);
+            if (lane is null)
+            {
+                return new AbookResponse(false, null, false,
+                    "abook.link is busy with other reads; try again shortly.");
+            }
+
             if (string.IsNullOrWhiteSpace(sessionCookie))
             {
                 return new AbookResponse(false, null, false,

@@ -230,7 +230,8 @@ public sealed class ScanBackgroundServiceTests : BaseTests
             TimeSpan? initialDelay,
             Func<TimeSpan> intervalProvider,
             Func<CancellationToken, Task> runCycle,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            LanePriority priority = LanePriority.Finishing)
         {
             await runCycle(cancellationToken);
             try

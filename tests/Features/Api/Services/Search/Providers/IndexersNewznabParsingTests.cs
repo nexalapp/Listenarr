@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Infrastructure.HostedServices;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Net;
 using Microsoft.EntityFrameworkCore;
@@ -237,7 +238,7 @@ namespace Listenarr.Tests.Features.Api.Services.Search.Providers
             using var httpClient = new HttpClient(handler) { BaseAddress = new System.Uri("https://api.althub.co.za") };
 
             // Call the provider's URL builder directly (private) to assert it includes extended=1
-            var provider = new TorznabNewznabSearchProvider(httpClient, NullLogger<TorznabNewznabSearchProvider>.Instance);
+            var provider = new TorznabNewznabSearchProvider(httpClient, new LaneRegistry(), NullLogger<TorznabNewznabSearchProvider>.Instance);
             var mi = typeof(TorznabNewznabSearchProvider).GetMethod("BuildTorznabUrl", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
             Assert.NotNull(mi);
             var idx1 = db.Indexers.First(i => i.Implementation == "newznab");

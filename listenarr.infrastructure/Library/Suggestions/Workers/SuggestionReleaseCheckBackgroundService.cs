@@ -49,7 +49,10 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 initialDelay: TimeSpan.FromMinutes(3),
                 intervalProvider: () => Tick,
                 runCycle: processor.RunCycleAsync,
-                stoppingToken);
+                stoppingToken,
+                // Two thousand books nobody has asked for yet. A monitored book whose download
+                // failed and needs another source must not queue behind the lot.
+                LanePriority.Exploring);
 
             logger.LogInformation("SuggestionReleaseCheckBackgroundService stopped");
         }

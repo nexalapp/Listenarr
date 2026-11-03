@@ -20,11 +20,25 @@ namespace Listenarr.Application.Common.Contracts
 {
     public interface IWorkerCycleRunner
     {
+        /// <param name="workerName">The worker's registered name, as the tasks page keys it.</param>
+        /// <param name="initialDelay">How long to wait before the first cycle, if at all.</param>
+        /// <param name="intervalProvider">Read before each wait, so a setting change takes effect.</param>
+        /// <param name="runCycle">One cycle of the worker's work.</param>
+        /// <param name="cancellationToken">Stops the loop.</param>
+        /// <param name="priority">
+        /// Why this worker's cycles happen, which decides who gets a contended place
+        /// first. <see cref="LanePriority.Finishing"/> is the default and is right for
+        /// anything that completes work already started; a worker that goes looking for
+        /// books nobody has asked for yet declares itself
+        /// <see cref="LanePriority.Exploring"/> so it queues behind that work. The runner
+        /// applies it around the cycle, so everything the cycle calls inherits it.
+        /// </param>
         Task RunPeriodicAsync(
             string workerName,
             TimeSpan? initialDelay,
             Func<TimeSpan> intervalProvider,
             Func<CancellationToken, Task> runCycle,
-            CancellationToken cancellationToken);
+            CancellationToken cancellationToken,
+            LanePriority priority = LanePriority.Finishing);
     }
 }

@@ -38,7 +38,9 @@ namespace Listenarr.Infrastructure.Library.Monitoring
                 initialDelay: TimeSpan.FromMinutes(10),
                 intervalProvider: () => SyncInterval,
                 runCycle: processor.RunCycleAsync,
-                stoppingToken);
+                stoppingToken,
+                // Looking for books in a series the library does not have yet.
+                LanePriority.Exploring);
 
             logger.LogInformation("SeriesMonitoringBackgroundService stopped");
         }

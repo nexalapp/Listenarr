@@ -18,6 +18,7 @@ using Listenarr.Infrastructure.HostedServices;
 using Listenarr.Infrastructure.Search.NzbKing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Listenarr.Infrastructure.DependencyInjection.Workers;
 
@@ -27,7 +28,11 @@ internal static class WorkerRegistrationExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.AddSingleton<IWorkerScheduleRegistry, WorkerScheduleRegistry>();
+        // TryAdd: both are registered before the hosted-service switch as well, because
+        // things that run with the loops turned off read them.
+        services.TryAddSingleton<IWorkerScheduleRegistry, WorkerScheduleRegistry>();
+        services.TryAddSingleton<ILaneRegistry, LaneRegistry>();
+        services.AddHostedService<LaneObservers>();
         services.AddSingleton<IWorkerCycleRunner, WorkerCycleRunner>();
 
         services.AddSingleton<IScanQueueService, ScanQueueService>();
