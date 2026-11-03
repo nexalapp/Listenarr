@@ -190,5 +190,51 @@ namespace Listenarr.Tests.Features.Api.Services
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await loop.WaitAsync(TimeSpan.FromSeconds(5));
         }
+    
+        [Fact]
+        public async Task EveryWorkerStillWaitingIsReleasedTogether()
+        {
+            // The staggered delays are there to keep the loops off the database while
+            // startup reconciliation runs. When that finishes, the rest of each delay is
+            // a guess nobody needs to sit out.
+            var registry = new WorkerScheduleRegistry(TimeProvider.System);
+            var runner = new WorkerCycleRunner(
+                TimeProvider.System,
+                Mock.Of<IAppMetricsService>(),
+                registry,
+                Mock.Of<ILogger<WorkerCycleRunner>>());
+
+            using var cts = new CancellationTokenSource();
+            var started = new List<string>();
+            var all = new[] { "First", "Second", "Third" };
+            var loops = all.Select(name => runner.RunPeriodicAsync(
+                name,
+                initialDelay: TimeSpan.FromHours(1),
+                intervalProvider: () => TimeSpan.FromHours(1),
+                runCycle: _ =>
+                {
+                    lock (started)
+                    {
+                        started.Add(name);
+                        if (started.Count == all.Length)
+                        {
+                            cts.Cancel();
+                        }
+                    }
+
+                    return Task.CompletedTask;
+                },
+                cts.Token)).ToArray();
+
+            while (registry.Snapshot().Count < all.Length)
+            {
+                await Task.Delay(10);
+            }
+
+            Assert.Equal(all.Length, registry.WakeAll());
+            await Task.WhenAll(loops).WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.Equal(all.OrderBy(x => x), started.OrderBy(x => x));
+        }
     }
 }

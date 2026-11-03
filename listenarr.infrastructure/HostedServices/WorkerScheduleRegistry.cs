@@ -98,6 +98,20 @@ namespace Listenarr.Infrastructure.HostedServices
             return true;
         }
 
+        public int WakeAll()
+        {
+            var woken = 0;
+            foreach (var name in _entries.Keys)
+            {
+                if (Wake(name))
+                {
+                    woken++;
+                }
+            }
+
+            return woken;
+        }
+
         public CancellationToken WakeToken(string workerName)
         {
             var entry = _entries.GetOrAdd(workerName, _ => new Entry());

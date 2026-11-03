@@ -1,3 +1,4 @@
+using Listenarr.Infrastructure.HostedServices;
 using Listenarr.Tests.Common;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -88,6 +89,7 @@ public sealed class LibraryFilesystemStartupReconciliationServiceTests : BaseTes
         var service = new LibraryFilesystemStartupReconciliationService(
             provider.GetRequiredService<IServiceScopeFactory>(),
             readiness,
+            new WorkerScheduleRegistry(TimeProvider.System),
             NullLogger<LibraryFilesystemStartupReconciliationService>.Instance);
 
         await service.StartAsync(CancellationToken.None);
@@ -137,6 +139,7 @@ public sealed class LibraryFilesystemStartupReconciliationServiceTests : BaseTes
         var service = new LibraryFilesystemStartupReconciliationService(
             provider.GetRequiredService<IServiceScopeFactory>(),
             readiness,
+            new WorkerScheduleRegistry(TimeProvider.System),
             NullLogger<LibraryFilesystemStartupReconciliationService>.Instance);
 
         await service.StartAsync(CancellationToken.None);
@@ -166,6 +169,7 @@ public sealed class LibraryFilesystemStartupReconciliationServiceTests : BaseTes
         var service = new LibraryFilesystemStartupReconciliationService(
             provider.GetRequiredService<IServiceScopeFactory>(),
             readiness,
+            new WorkerScheduleRegistry(TimeProvider.System),
             NullLogger<LibraryFilesystemStartupReconciliationService>.Instance);
 
         await service.StartAsync(CancellationToken.None);
@@ -200,6 +204,7 @@ public sealed class LibraryFilesystemStartupReconciliationServiceTests : BaseTes
         var service = new LibraryFilesystemStartupReconciliationService(
             provider.GetRequiredService<IServiceScopeFactory>(),
             readiness,
+            new WorkerScheduleRegistry(TimeProvider.System),
             NullLogger<LibraryFilesystemStartupReconciliationService>.Instance);
 
         await service.StartAsync(CancellationToken.None);

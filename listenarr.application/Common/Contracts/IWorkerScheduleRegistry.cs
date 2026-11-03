@@ -81,6 +81,13 @@ namespace Listenarr.Application.Common.Contracts
         bool Wake(string workerName);
 
         /// <summary>
+        /// Wakes every worker that has registered. Used when the thing their startup
+        /// delays were waiting for has finished, so none of them has to sit out the
+        /// rest of a guess.
+        /// </summary>
+        int WakeAll();
+
+        /// <summary>
         /// A token that is cancelled when someone asks this worker to wake. The runner
         /// takes a fresh one for each wait.
         /// </summary>
