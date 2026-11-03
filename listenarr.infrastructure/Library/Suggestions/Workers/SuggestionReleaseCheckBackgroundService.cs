@@ -16,6 +16,8 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+using Listenarr.Domain.Audiobooks.Discover;
+using Listenarr.Application.Audiobooks.Discover;
 using Listenarr.Application.Audiobooks.Suggestions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -132,14 +134,29 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 var library = await scope.ServiceProvider
                     .GetRequiredService<ILibraryListService>()
                     .GetAllAsync();
+                var discover = scope.ServiceProvider.GetRequiredService<IDiscoverService>();
+                var discovered = new List<SuggestedBook>();
+                foreach (var source in new[] { DiscoverSources.AudibleCharts, DiscoverSources.AbookLink })
+                {
+                    var feed = await discover.GetFeedAsync(source, cancellationToken);
+                    discovered.AddRange(feed.Sections.SelectMany(section =>
+                        section.Books.Select(entry => entry.Book)));
+                }
 
                 _work.Clear();
                 // The library's own missing books lead: there are far fewer of them than
                 // there are suggestions, and their answer decides whether a book stands in
                 // the Wanted list or sits in the collapsed group beneath it.
                 var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                // Discover and Newly posted come last. They are the longest lists and the
+                // least urgent - nobody is waiting on a chart entry the way they wait on a
+                // gap in a series they have started - but they were in no list at all, so
+                // a book that appeared only there was never asked about and sat on
+                // "Checking indexers" for as long as it was offered. Measured 2026-11-03:
+                // 2,444 of 2,633 discovered books had never been checked.
                 foreach (var target in DueInLibrary(library, checks, now, notFoundRecheck)
-                    .Concat(Due(snapshot, checks, now, notFoundRecheck)))
+                    .Concat(Due(snapshot, checks, now, notFoundRecheck))
+                    .Concat(DueInDiscover(discovered, checks, now, notFoundRecheck)))
                 {
                     if (seen.Add(target.Asin))
                     {
@@ -222,6 +239,25 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                     item.SeriesNumber,
                     item.Runtime,
                     item.Id));
+        }
+
+        /// <summary>
+        /// The books the discovery tabs offer. They are asked about on the same terms as
+        /// anything else; what kept them out was simply that nothing put them in the
+        /// queue.
+        /// </summary>
+        internal static IEnumerable<AvailabilityCheckTarget> DueInDiscover(
+            IEnumerable<SuggestedBook> discovered,
+            IReadOnlyDictionary<string, SuggestionRelease> checks,
+            DateTime now,
+            TimeSpan notFoundRecheck)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            return discovered
+                .Where(book => !string.IsNullOrWhiteSpace(book.Asin) && seen.Add(book.Asin!.Trim()))
+                .Where(book => IsDue(book.Asin!.Trim(), checks, now, notFoundRecheck))
+                .Select(book => new AvailabilityCheckTarget(
+                    book.Asin!.Trim(), book.Title, book.Authors, book.SeriesNumber, book.Runtime));
         }
 
         /// <summary>The recheck window for a book nothing held, as the settings ask for it.</summary>

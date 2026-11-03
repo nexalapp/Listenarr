@@ -64,6 +64,18 @@
                 option.count.toLocaleString()
               }}</span>
             </label>
+            <label
+              v-if="isChosen(option.id)"
+              class="picker-grab"
+              :title="`Add books from ${option.name} without being asked each time`"
+            >
+              <input
+                type="checkbox"
+                :checked="autoGrab.includes(grabKind, option.id)"
+                @change="autoGrab.toggle(grabKind, option.id)"
+              />
+              auto-grab
+            </label>
           </li>
           <li v-if="visibleOptions.length === 0" class="picker-empty">
             Nothing matches "{{ filter }}".
@@ -100,7 +112,13 @@ import { LoadingState } from '@/components/base'
 import { apiService } from '@/services/api'
 import { useToast } from '@/services/toastService'
 import { describeApiError } from '@/utils/apiError'
-import type { DiscoverSectionOption, DiscoverSelectedSection, DiscoverSource } from '@/types'
+import { useAutoGrabStore } from '@/stores/autoGrab'
+import type {
+  AutoGrabKind,
+  DiscoverSectionOption,
+  DiscoverSelectedSection,
+  DiscoverSource,
+} from '@/types'
 
 const props = defineProps<{
   source: DiscoverSource
@@ -115,10 +133,19 @@ const props = defineProps<{
 
 const emit = defineEmits<{ saved: [] }>()
 
+/**
+ * Auto-grab is ticked here as well as on the section itself. On the page a section
+ * header sits above however many hundred books the section holds, so reaching the
+ * second one means scrolling past all of them; this list is every section at once.
+ */
+const autoGrab = useAutoGrabStore()
+const grabKind = computed<AutoGrabKind>(() => (props.source === 'charts' ? 'discover' : 'abook'))
+
 const toast = useToast()
 const uid = `picker-${Math.random().toString(36).slice(2, 8)}`
 
 const open = ref(false)
+void autoGrab.load()
 const loading = ref(false)
 const saving = ref(false)
 const error = ref<string | null>(null)
@@ -210,6 +237,20 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
 </script>
 
 <style scoped>
+.picker-grab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0 0 0.25rem 1.6rem;
+  font-size: 0.78rem;
+  opacity: 0.75;
+  cursor: pointer;
+}
+
+.picker-grab input {
+  margin: 0;
+}
+
 .picker {
   position: relative;
   display: inline-block;

@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Application.Common.Contracts;
 using Listenarr.Application.Audiobooks.Suggestions;
 using Listenarr.Application.Audiobooks.AutoGrab;
 using Microsoft.AspNetCore.Mvc;
@@ -38,6 +39,8 @@ namespace Listenarr.Api.Features.Library
         IAutoGrabService autoGrab,
         IAutoGrabBackfillService backfill,
         IAbookThankBudget thanks,
+        IAutoGrabTrigger trigger,
+        IWorkerScheduleRegistry schedules,
         ISearchService search,
         IIndexerRepository indexers,
         IConfigurationService configuration) : ControllerBase
@@ -59,6 +62,15 @@ namespace Listenarr.Api.Features.Library
             var settings = await configuration.GetApplicationSettingsAsync();
             settings.AutoGrabSettingsJson = AutoGrabSettingsJson.Write(clean);
             await configuration.SaveApplicationSettingsAsync(settings);
+
+            // Changing what is followed is a person asking for something to happen.
+            // Wake the checker so a newly followed list is asked about, and let the next
+            // auto-grab tick run without waiting out its hour.
+            trigger.RunNow();
+            schedules.Wake("AutoGrabBackgroundService");
+            schedules.Wake("SuggestionReleaseCheckBackgroundService");
+            schedules.Wake("DiscoverBackgroundService");
+
             return Ok(clean);
         }
 

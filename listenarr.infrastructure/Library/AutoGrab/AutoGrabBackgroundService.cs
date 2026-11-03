@@ -56,6 +56,7 @@ namespace Listenarr.Infrastructure.Library.AutoGrab
     public class AutoGrabProcessor(
         ILogger<AutoGrabProcessor> logger,
         IServiceScopeFactory serviceScopeFactory,
+        IAutoGrabTrigger trigger,
         TimeProvider timeProvider) : IAutoGrabProcessor
     {
         private DateTime? _lastRunStartedAt;
@@ -79,7 +80,13 @@ namespace Listenarr.Infrastructure.Library.AutoGrab
             }
 
             var now = timeProvider.GetUtcNow().UtcDateTime;
-            if (_lastRunStartedAt.HasValue
+
+            // Somebody has just changed what is followed; the interval is for the
+            // unattended case, not for making a person wait an hour to see their tick
+            // do something.
+            var askedFor = trigger.Consume();
+            if (!askedFor
+                && _lastRunStartedAt.HasValue
                 && now - _lastRunStartedAt.Value < TimeSpan.FromMinutes(settings.IntervalMinutes))
             {
                 return;
