@@ -72,13 +72,22 @@ namespace Listenarr.Tests.Features.Domain.Downloads
         }
 
         /// <summary>
-        /// The measured case the tolerance was widened for. NZBgeek listed The Corps Bk 9
-        /// at 1,127,219,200 bytes and abook.link the same posting at 1,250,982,000 - 11%
-        /// apart, past the tenth the tolerance used to allow. The block missed and the
-        /// wanted-book backfill grabbed it again every ten minutes, eight times over.
+        /// The measured case the tolerance was widened for: a block holding 1,127,219,200
+        /// bytes against the 1,250,982,000 offered to the next grab, 11% apart and so past
+        /// the tenth that used to be allowed. The block missed and the wanted-book backfill
+        /// grabbed it again every ten minutes, eight times over.
+        ///
+        /// <para>
+        /// The provenance was not what this first assumed - the block had recorded the
+        /// client's overwritten TotalSize rather than a second indexer's listing, which
+        /// <c>BlockedRelease.For</c> now avoids by recording ExpectedFileSize. The
+        /// tolerance is still right for genuine cross-indexer disagreement; this case is
+        /// kept because an 11% gap must not be read as a different release whatever
+        /// produced it.
+        /// </para>
         /// </summary>
         [Fact]
-        public void TheSamePostingListedByTwoIndexersAtElevenPercentApartIsRecognised()
+        public void ABlockElevenPercentFromTheSizeOfferedToTheNextGrabStillMatches()
         {
             const string underFire = "WEB Griffin - The Corps, Bk 9 - Under Fire (NMR";
 

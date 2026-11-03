@@ -158,11 +158,20 @@ namespace Listenarr.Domain.Downloads
         ///
         /// <para>
         /// A tenth was not wide enough. Measured 2026-11-03 on The Corps Bk 9, Under
-        /// Fire: NZBgeek listed 1,127,219,200 bytes and abook.link 1,250,982,000 for the
-        /// same posting - 11.0% apart, so the block missed by a hair and the backfill
-        /// grabbed it again every ten minutes, eight times. Par2 redundancy is commonly
-        /// a tenth and reaches a fifth, which is exactly the disagreement this has to
-        /// survive, so a quarter it is.
+        /// Fire: the block held 1,127,219,200 bytes and the release offered to the next
+        /// grab was 1,250,982,000 - 11.0% apart, so the block missed by a hair and the
+        /// backfill grabbed it again every ten minutes, eight times over. Par2 redundancy
+        /// is commonly a tenth and reaches a fifth, which is the size of disagreement
+        /// this has to survive, so a quarter it is.
+        /// </para>
+        /// <para>
+        /// That particular pair turned out not to be two indexers disagreeing, which is
+        /// what this first assumed: the block had recorded <c>Download.TotalSize</c> after
+        /// the client overwrote it, so it was a different *kind* of number from the
+        /// advertised size a search returns. <c>BlockedRelease.For</c> records
+        /// <c>ExpectedFileSize</c> now and that is the real fix for it. The widening
+        /// stands on its own anyway - two indexers listing one posting do disagree by
+        /// more than a tenth - but do not cite Under Fire as the evidence for it.
         /// </para>
         /// <para>
         /// The widening is safe because the fingerprint is the whole normalised title -
