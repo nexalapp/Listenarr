@@ -90,6 +90,28 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
         }
 
         [Fact]
+        public async Task TheBackfillSaysATimerAskedForTheBook()
+        {
+            // The retirement rule only retires a failure a timer caused; a book a person
+            // added keeps its failure visible. The backfill is a timer, and when this flag
+            // was missing it was the dominant grab path, so nothing retired at all.
+            var asked = new List<bool>();
+            var releases = new Mock<ISuggestionReleaseService>();
+            releases
+                .Setup(r => r.GrabStoredAsync(
+                    It.IsAny<Audiobook>(), It.IsAny<CancellationToken>(), It.IsAny<bool>()))
+                .ReturnsAsync((Audiobook _, CancellationToken _, bool automatic) =>
+                {
+                    asked.Add(automatic);
+                    return true;
+                });
+
+            await BuildWith(releases, [Item(1, "Red Winter")]).RunAsync(10);
+
+            Assert.Equal([true], asked);
+        }
+
+        [Fact]
         public async Task ABookWhoseDownloadIsAlreadyRunningIsNotSentAgain()
         {
             // Wanted stays true for the whole life of the download - monitored, fileless
@@ -246,6 +268,37 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
         private static LibraryAudiobookListItem Item(int id, string title) =>
             new() { Id = id, Title = title, Asin = $"B{id:D9}", Wanted = true };
 
+        private static IAutoGrabBackfillService BuildWith(
+            Mock<ISuggestionReleaseService> releases,
+            IReadOnlyList<LibraryAudiobookListItem> waiting)
+        {
+            var library = new Mock<ILibraryListService>();
+            library.Setup(l => l.GetAllAsync()).ReturnsAsync(waiting);
+
+            var books = new Mock<IAudiobookRepository>();
+            books.Setup(r => r.GetByIdAsync(It.IsAny<int>()))
+                .ReturnsAsync((int id) => new Audiobook { Id = id, Title = $"Book {id}", Asin = $"B{id:D9}" });
+
+            var downloads = new Mock<IDownloadRepository>();
+            downloads.Setup(r => r.GetActiveAudiobookIdsAsync(It.IsAny<IEnumerable<DownloadStatus>>()))
+                .ReturnsAsync([]);
+            downloads.Setup(r => r.GetByAudiobookIdAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
+
+            var checks = new Mock<ISuggestionReleaseRepository>();
+            checks.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Dictionary<string, SuggestionRelease>());
+
+            return new AutoGrabBackfillService(
+                library.Object,
+                books.Object,
+                downloads.Object,
+                checks.Object,
+                releases.Object,
+                TimeProvider.System,
+                NullLogger<AutoGrabBackfillService>.Instance);
+        }
+
         private static IAutoGrabBackfillService Build(
             IReadOnlyList<LibraryAudiobookListItem> waiting,
             IReadOnlyList<int> inFlight,
@@ -277,8 +330,10 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
                 .ReturnsAsync(preparation ?? new Dictionary<string, SuggestionRelease>());
 
             var releases = new Mock<ISuggestionReleaseService>();
-            releases.Setup(r => r.GrabStoredAsync(It.IsAny<Audiobook>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Audiobook book, CancellationToken _) => onGrab(book));
+            releases
+                .Setup(r => r.GrabStoredAsync(
+                    It.IsAny<Audiobook>(), It.IsAny<CancellationToken>(), It.IsAny<bool>()))
+                .ReturnsAsync((Audiobook book, CancellationToken _, bool _) => onGrab(book));
 
             return new AutoGrabBackfillService(
                 library.Object,
