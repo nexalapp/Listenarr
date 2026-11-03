@@ -72,7 +72,10 @@
               <li
                 v-for="task in lane.tasks"
                 :key="task.name"
-                :class="{ running: task.running }"
+                :class="{ running: task.running, exploring: task.priority === 'exploring' }"
+                :title="task.priority === 'exploring'
+                  ? `${task.label} waits here while anything finishing a book is queued`
+                  : `${task.label} takes a place here before anything exploring`"
               >
                 {{ task.label }}
               </li>
@@ -87,6 +90,7 @@
         <thead>
           <tr>
             <th>Name</th>
+            <th>Goes first?</th>
             <th>Queues behind</th>
             <th>Interval</th>
             <th>Last run</th>
@@ -113,6 +117,15 @@
               </span>
               <span class="tasks-key">{{ task.name }}</span>
               <span v-if="task.lastOutcome === 'Failed'" class="tasks-failed">last run failed</span>
+            </td>
+            <td>
+              <span
+                class="tasks-priority"
+                :class="task.priority"
+                :title="task.priority === 'finishing'
+                  ? 'Finishes a book already started. Takes a contended place ahead of anything exploring, whatever order they asked in.'
+                  : 'Goes looking for books nobody has asked for yet. Waits while anything finishing a book is queued.'"
+              >{{ task.priority === 'finishing' ? 'first' : 'waits' }}</span>
             </td>
             <td class="tasks-lanes">
               <span v-if="!task.lanes.length" class="tasks-lane-none">nothing</span>
@@ -145,6 +158,17 @@
         </tbody>
       </table>
     </template>
+
+    <p class="tasks-note">
+      <strong>Goes first</strong> is not a setting — it follows from what a job is for, and
+      is fixed in the build. A job that finishes a book already started takes a contended
+      place ahead of one looking for new books, whatever order they asked in. Auto-grab,
+      the search for monitored books, downloading, importing, converting and tagging all go
+      first; checking what is available, refreshing Discover, rebuilding the suggestion
+      lists, preparing releases ahead of time and the author and series monitors all wait.
+      The order <em>within</em> auto-grab — whose list its allowance is spent on — is on the
+      Suggested page, behind the button beside the auto-grab switch.
+    </p>
 
     <p class="tasks-note">
       Run now wakes a sleeping loop; it does not overrule a task that keeps an interval of
@@ -405,6 +429,27 @@ onBeforeUnmount(() => {
   margin: 0.55rem 0 0;
   font-size: 0.74rem;
   opacity: 0.45;
+}
+
+.tasks-priority {
+  font-size: 0.72rem;
+  padding: 0.08rem 0.4rem;
+  border-radius: 0.75rem;
+  cursor: help;
+  white-space: nowrap;
+}
+
+.tasks-priority.finishing {
+  background: rgba(120, 180, 140, 0.28);
+}
+
+.tasks-priority.exploring {
+  background: rgba(128, 128, 128, 0.18);
+  opacity: 0.8;
+}
+
+.lane-tasks li.exploring {
+  opacity: 0.62;
 }
 
 .tasks-lanes {

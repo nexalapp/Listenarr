@@ -49,6 +49,7 @@ namespace Listenarr.Api.Features.SystemDiagnostics
                     label = described.Label,
                     description = described.Description,
                     lanes = described.LaneKeys,
+                    priority = task.Priority.ToString().ToLowerInvariant(),
                     intervalSeconds = (int)task.Interval.TotalSeconds,
                     lastStartedAt = task.LastStartedAt,
                     lastDurationSeconds = task.LastDuration?.TotalSeconds,
@@ -92,7 +93,8 @@ namespace Listenarr.Api.Features.SystemDiagnostics
                     {
                         name = task.Name,
                         label = WorkerTaskCatalogue.Describe(task.Name).Label,
-                        running = task.Running
+                        running = task.Running,
+                        priority = task.Priority.ToString().ToLowerInvariant()
                     })
                     .OrderBy(task => task.label, StringComparer.OrdinalIgnoreCase)
             }));

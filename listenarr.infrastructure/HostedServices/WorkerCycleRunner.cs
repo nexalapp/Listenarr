@@ -38,6 +38,7 @@ namespace Listenarr.Infrastructure.HostedServices
             // a staggered startup delay is exactly the one someone is looking for when
             // they ask why nothing has happened, and it used to be absent from the list
             // entirely until its first cycle began.
+            schedules.Declare(workerName, priority);
             schedules.Waiting(
                 workerName,
                 intervalProvider(),

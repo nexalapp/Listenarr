@@ -1101,6 +1101,11 @@ export interface BackgroundTask {
   description: string
   /** Lane keys this task queues behind, e.g. ['abook:read', 'prowlarr']. */
   lanes: string[]
+  /**
+   * 'finishing' - completes work already started, and takes a contended place first.
+   * 'exploring' - goes looking for books nobody has asked for yet, and waits.
+   */
+  priority: 'finishing' | 'exploring'
   intervalSeconds: number
   lastStartedAt: string | null
   lastDurationSeconds: number | null
@@ -1122,7 +1127,12 @@ export interface WorkLane {
   /** Of those waiting, how many are finishing something rather than exploring. */
   waitingToFinish: number
   note: string | null
-  tasks: Array<{ name: string; label: string; running: boolean }>
+  tasks: Array<{
+    name: string
+    label: string
+    running: boolean
+    priority: 'finishing' | 'exploring'
+  }>
 }
 
 export interface AbookThankBudget {

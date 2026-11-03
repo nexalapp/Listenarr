@@ -37,6 +37,12 @@ namespace Listenarr.Application.Common.Contracts
     /// <param name="LastOutcome">How it ended.</param>
     /// <param name="NextDueAt">When the next cycle is expected; null while one is running.</param>
     /// <param name="Running">True while a cycle is in progress.</param>
+    /// <param name="Priority">
+    /// Whether this worker's cycles finish something or go looking for something new,
+    /// which decides who gets a contended place first. Declared by the worker at the
+    /// call that starts its loop, recorded here because the page has no other way to
+    /// show it - and "why is auto-grab waiting" is exactly the question it answers.
+    /// </param>
     public sealed record WorkerSchedule(
         string Name,
         TimeSpan Interval,
@@ -44,7 +50,8 @@ namespace Listenarr.Application.Common.Contracts
         TimeSpan? LastDuration,
         WorkerCycleOutcome LastOutcome,
         DateTime? NextDueAt,
-        bool Running);
+        bool Running,
+        LanePriority Priority = LanePriority.Finishing);
 
     /// <summary>
     /// What every background worker is doing and when it will next do it.
@@ -69,6 +76,9 @@ namespace Listenarr.Application.Common.Contracts
 
         /// <summary>Records that the worker is now waiting, and until when.</summary>
         void Waiting(string workerName, TimeSpan interval, DateTime nextDueAt);
+
+        /// <summary>What this worker's cycles are for, recorded once when its loop starts.</summary>
+        void Declare(string workerName, LanePriority priority);
 
         /// <summary>
         /// Cuts short the wait of a worker that is sleeping, so its next cycle starts

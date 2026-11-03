@@ -34,6 +34,7 @@ namespace Listenarr.Infrastructure.HostedServices
             public WorkerCycleOutcome LastOutcome = WorkerCycleOutcome.NotYetRun;
             public DateTime? NextDueAt;
             public bool Running;
+            public LanePriority Priority = LanePriority.Finishing;
             public CancellationTokenSource Wake = new();
         }
 
@@ -49,7 +50,8 @@ namespace Listenarr.Infrastructure.HostedServices
                     pair.Value.LastDuration,
                     pair.Value.LastOutcome,
                     pair.Value.Running ? null : pair.Value.NextDueAt,
-                    pair.Value.Running))
+                    pair.Value.Running,
+                    pair.Value.Priority))
                 .OrderBy(schedule => schedule.Name, StringComparer.OrdinalIgnoreCase)];
 
         public void CycleStarting(string workerName, TimeSpan interval)
@@ -75,6 +77,12 @@ namespace Listenarr.Infrastructure.HostedServices
             entry.Interval = interval;
             entry.NextDueAt = nextDueAt;
             entry.Running = false;
+        }
+
+        public void Declare(string workerName, LanePriority priority)
+        {
+            var entry = _entries.GetOrAdd(workerName, _ => new Entry());
+            entry.Priority = priority;
         }
 
         public bool Wake(string workerName)
