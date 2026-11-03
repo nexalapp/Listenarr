@@ -191,6 +191,40 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
             Assert.Equal([1], sent);
         }
 
+        [Fact]
+        public async Task ABookThatHasLostItsAttemptsForTodayIsLeftAlone()
+        {
+            // Under Fire was grabbed eight times in ninety minutes: its block was recorded
+            // from NZBgeek's size and the stored release carries abook.link's, 11% apart,
+            // so the blocklist missed it and the timer sent it again every cycle. The cap
+            // holds whether or not the next size disagreement fits the tolerance.
+            var sent = new List<int>();
+            var backfill = Build(
+                waiting: [Item(1, "Under Fire"), Item(2, "Worth a try")],
+                inFlight: [],
+                onGrab: book => Also(sent, book.Id),
+                failuresToday: new Dictionary<int, int> { [1] = 5 });
+
+            await backfill.RunAsync(10);
+
+            Assert.Equal([2], sent);
+        }
+
+        [Fact]
+        public async Task AFewFailuresTodayDoNotStopABookBeingTriedAgain()
+        {
+            var sent = new List<int>();
+            var backfill = Build(
+                waiting: [Item(1, "Two strikes")],
+                inFlight: [],
+                onGrab: book => Also(sent, book.Id),
+                failuresToday: new Dictionary<int, int> { [1] = 2 });
+
+            await backfill.RunAsync(10);
+
+            Assert.Equal([1], sent);
+        }
+
         private static Dictionary<string, SuggestionRelease> Prepared(
             params (int Id, ReleasePreparationState State)[] states) =>
             states.ToDictionary(
@@ -216,7 +250,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
             IReadOnlyList<LibraryAudiobookListItem> waiting,
             IReadOnlyList<int> inFlight,
             Func<Audiobook, bool> onGrab,
-            IReadOnlyDictionary<string, SuggestionRelease>? preparation = null)
+            IReadOnlyDictionary<string, SuggestionRelease>? preparation = null,
+            IReadOnlyDictionary<int, int>? failuresToday = null)
         {
             var library = new Mock<ILibraryListService>();
             library.Setup(l => l.GetAllAsync()).ReturnsAsync(waiting);
@@ -228,6 +263,14 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
             var downloads = new Mock<IDownloadRepository>();
             downloads.Setup(r => r.GetActiveAudiobookIdsAsync(It.IsAny<IEnumerable<DownloadStatus>>()))
                 .ReturnsAsync([.. inFlight]);
+            downloads.Setup(r => r.GetByAudiobookIdAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((int id, CancellationToken _) =>
+                    [.. Enumerable.Range(0, failuresToday?.GetValueOrDefault(id) ?? 0)
+                        .Select(_ => new Download
+                        {
+                            Status = DownloadStatus.Failed,
+                            StartedAt = DateTime.UtcNow.AddHours(-1)
+                        })]);
 
             var checks = new Mock<ISuggestionReleaseRepository>();
             checks.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
@@ -243,6 +286,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
                 downloads.Object,
                 checks.Object,
                 releases.Object,
+                TimeProvider.System,
                 NullLogger<AutoGrabBackfillService>.Instance);
         }
     }

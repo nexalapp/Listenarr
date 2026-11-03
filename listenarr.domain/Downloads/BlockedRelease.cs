@@ -146,12 +146,26 @@ namespace Listenarr.Domain.Downloads
     public static class BlockedReleaseMatch
     {
         /// <summary>
-        /// Sizes reported for one posting differ a little between indexers - some count
-        /// the par2 volumes, some round. A tenth is wide enough to survive that and
-        /// narrow enough that two different releases sharing a title are still told
-        /// apart.
+        /// Sizes reported for one posting differ between indexers - some count the par2
+        /// volumes, some report what the poster stated, some round.
+        ///
+        /// <para>
+        /// A tenth was not wide enough. Measured 2026-11-03 on The Corps Bk 9, Under
+        /// Fire: NZBgeek listed 1,127,219,200 bytes and abook.link 1,250,982,000 for the
+        /// same posting - 11.0% apart, so the block missed by a hair and the backfill
+        /// grabbed it again every ten minutes, eight times. Par2 redundancy is commonly
+        /// a tenth and reaches a fifth, which is exactly the disagreement this has to
+        /// survive, so a quarter it is.
+        /// </para>
+        /// <para>
+        /// The widening is safe because the fingerprint is the whole normalised title -
+        /// year, format and bitrate included - so two postings that share one are near
+        /// enough the same release that a quarter does not confuse them. What it must
+        /// still tell apart is a title shared by an abridgement or one part of a split,
+        /// and those differ by multiples, not a quarter.
+        /// </para>
         /// </summary>
-        private const double SizeTolerance = 0.1;
+        private const double SizeTolerance = 0.25;
 
         /// <summary>
         /// The release title reduced to letters and digits, lowercased: the separators,

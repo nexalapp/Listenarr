@@ -58,6 +58,7 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
         IDownloadRepository downloads,
         ISuggestionReleaseRepository checks,
         ISuggestionReleaseService releases,
+        TimeProvider time,
         ILogger<AutoGrabBackfillService> logger) : IAutoGrabBackfillService
     {
         /// <summary>
@@ -76,6 +77,16 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
             DownloadStatus.Ready,
             DownloadStatus.ImportPending
         };
+
+        private async Task<bool> HasExhaustedDailyAttemptsAsync(
+            int audiobookId, CancellationToken cancellationToken)
+        {
+            var since = time.GetUtcNow().UtcDateTime.AddDays(-1);
+            var recent = await downloads.GetByAudiobookIdAsync(audiobookId, cancellationToken);
+            return recent.Count(entry =>
+                entry.Status == DownloadStatus.Failed
+                && entry.StartedAt >= since) >= DownloadFailurePolicy.MaxAutomaticAttemptsPerDay;
+        }
 
         private static ReleasePreparationState PreparationOf(
             IReadOnlyDictionary<string, SuggestionRelease> prepared, string asin) =>
@@ -120,6 +131,22 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
                 var audiobook = await audiobooks.GetByIdAsync(item.Id);
                 if (audiobook is null)
                 {
+                    skipped++;
+                    continue;
+                }
+
+                // The same cap the failure path keeps. Running on a timer, this is what
+                // stops a loop whatever the blocklist makes of a release: Under Fire was
+                // grabbed eight times in ninety minutes because its block was recorded
+                // from NZBgeek's size and the stored release carries abook.link's, 11%
+                // apart. The tolerance is wider now, and this holds whether or not the
+                // next disagreement fits inside it.
+                if (await HasExhaustedDailyAttemptsAsync(item.Id, cancellationToken))
+                {
+                    logger.LogInformation(
+                        "Not grabbing '{Title}' again: {Limit} automatic grabs have already failed for it today",
+                        item.Title,
+                        DownloadFailurePolicy.MaxAutomaticAttemptsPerDay);
                     skipped++;
                     continue;
                 }

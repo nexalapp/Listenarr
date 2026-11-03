@@ -72,6 +72,24 @@ namespace Listenarr.Tests.Features.Domain.Downloads
         }
 
         /// <summary>
+        /// The measured case the tolerance was widened for. NZBgeek listed The Corps Bk 9
+        /// at 1,127,219,200 bytes and abook.link the same posting at 1,250,982,000 - 11%
+        /// apart, past the tenth the tolerance used to allow. The block missed and the
+        /// wanted-book backfill grabbed it again every ten minutes, eight times over.
+        /// </summary>
+        [Fact]
+        public void TheSamePostingListedByTwoIndexersAtElevenPercentApartIsRecognised()
+        {
+            const string underFire = "WEB Griffin - The Corps, Bk 9 - Under Fire (NMR";
+
+            Assert.True(BlockedReleaseMatch.Matches(
+                Blocked(title: underFire, size: 1_127_219_200),
+                underFire,
+                null,
+                1_250_982_000));
+        }
+
+        /// <summary>
         /// Another release of the same book is the thing the search is supposed to reach.
         /// </summary>
         [Fact]
