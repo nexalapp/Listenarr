@@ -27,12 +27,41 @@ import type { AutoGrabKind, AutoGrabPlan, AutoGrabSettings, AutoGrabSource } fro
  * ticks live on the lists themselves, and both edit the same stored document. Keeping
  * two copies of it in sync through props is how one of them ends up wrong.
  */
+const NamesKey = 'listenarr.autograb.sectionNames'
+const NamesCheckedKey = 'listenarr.autograb.sectionNamesCheckedAt'
+
+function readCachedNames(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(NamesKey)
+    return raw ? (JSON.parse(raw) as Record<string, string>) : {}
+  } catch {
+    // A cache that cannot be read is a cache that is empty, not an error worth showing.
+    return {}
+  }
+}
+
 export const useAutoGrabStore = defineStore('autoGrab', () => {
   const settings = ref<AutoGrabSettings | null>(null)
   const plan = ref<AutoGrabPlan | null>(null)
   const loading = ref(false)
   const saving = ref(false)
   const error = ref<string | null>(null)
+
+  /**
+   * What each followed list is called, keyed "kind" or "kind:sectionId".
+   *
+   * Kept apart from the preview on purpose. Names used to come only from the plan, and
+   * saving the order throws the plan away - so every arrow press turned the rows into
+   * "abook:43" and "discover:18574597011" until a preview came back. A category's name
+   * does not change when the order does.
+   *
+   * Cached across sessions because the chart categories and the forum's boards change
+   * about never, and two catalogue requests on every visit is two requests for an
+   * answer already known. "Recheck categories" is the way to ask again.
+   */
+  const sectionNames = ref<Record<string, string>>(readCachedNames())
+  const sectionsCheckedAt = ref<string | null>(localStorage.getItem(NamesCheckedKey))
+  const checkingSections = ref(false)
 
   const sources = computed<AutoGrabSource[]>(() => settings.value?.sources ?? [])
   const enabled = computed(() => settings.value?.enabled ?? false)
@@ -135,7 +164,53 @@ export const useAutoGrabStore = defineStore('autoGrab', () => {
     panelRequested.value = false
   }
 
+  /** What this list is called, as well as can be known without a preview. */
+  function nameFor(key: string): string | undefined {
+    return sectionNames.value[key]
+  }
+
+  /**
+   * Reads the chart categories and the forum's boards. Cached: only fetched when
+   * nothing is known yet, or when asked again.
+   */
+  async function loadSections(force = false): Promise<void> {
+    if (!force && Object.keys(sectionNames.value).length > 0) {
+      return
+    }
+
+    checkingSections.value = true
+    try {
+      const [charts, boards] = await Promise.all([
+        apiService.getDiscoverSections('charts').catch(() => ({ options: [] })),
+        apiService.getDiscoverSections('abook').catch(() => ({ options: [] })),
+      ])
+
+      const names: Record<string, string> = {
+        authors: 'From your authors',
+        series: 'From your series',
+      }
+      for (const option of charts.options ?? []) names[`discover:${option.id}`] = option.name
+      for (const option of boards.options ?? []) names[`abook:${option.id}`] = option.name
+
+      sectionNames.value = names
+      sectionsCheckedAt.value = new Date().toISOString()
+      try {
+        localStorage.setItem(NamesKey, JSON.stringify(names))
+        localStorage.setItem(NamesCheckedKey, sectionsCheckedAt.value)
+      } catch {
+        // Private browsing, or storage full. The names still work for this session.
+      }
+    } finally {
+      checkingSections.value = false
+    }
+  }
+
   return {
+    sectionNames,
+    sectionsCheckedAt,
+    checkingSections,
+    nameFor,
+    loadSections,
     panelRequested,
     openPanel,
     panelOpened,

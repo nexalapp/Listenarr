@@ -51,6 +51,21 @@
             </small>
           </h3>
 
+          <p class="graborder-cached">
+            <span v-if="store.sectionsCheckedAt">
+              Categories last checked {{ checkedAgo }}.
+            </span>
+            <span v-else>Categories not checked yet.</span>
+            <button
+              type="button"
+              class="link-btn"
+              :disabled="store.checkingSections"
+              @click="recheck"
+            >
+              {{ store.checkingSections ? 'Checking…' : 'Recheck categories' }}
+            </button>
+          </p>
+
           <LoadingState v-if="loading" message="Reading the categories and boards…" />
           <p v-else-if="error" class="graborder-error">{{ error }}</p>
 
@@ -76,11 +91,10 @@
 import { computed, ref, watch } from 'vue'
 import { PhSortAscending } from '@phosphor-icons/vue'
 import { LoadingState } from '@/components/base'
-import { apiService } from '@/services/api'
 import { useAutoGrabStore } from '@/stores/autoGrab'
 import { describeApiError } from '@/utils/apiError'
 import AutoGrabOrder from './AutoGrabOrder.vue'
-import type { AutoGrabKind, DiscoverSectionOption } from '@/types'
+import type { AutoGrabKind } from '@/types'
 
 defineProps<{ labels?: Record<string, string> }>()
 
@@ -88,8 +102,6 @@ const store = useAutoGrabStore()
 const open = ref(false)
 const loading = ref(false)
 const error = ref<string | null>(null)
-const charts = ref<DiscoverSectionOption[]>([])
-const boards = ref<DiscoverSectionOption[]>([])
 
 /**
  * Everything auto-grab could draw from that it is not drawing from yet.
@@ -99,33 +111,38 @@ const boards = ref<DiscoverSectionOption[]>([])
  * listed what was already ticked, and the ticking lived inside each tab's section
  * picker, which is a different page and a different question.
  */
-const available = computed(() => [
-  {
-    key: 'library',
-    kind: 'authors' as AutoGrabKind,
-    label: 'From your library',
-    options: [
-      { key: 'authors', id: null, name: 'From your authors', kind: 'authors' as AutoGrabKind },
-      { key: 'series', id: null, name: 'From your series', kind: 'series' as AutoGrabKind },
-    ].filter((option) => !store.includes(option.kind)),
-  },
-  {
-    key: 'discover',
-    kind: 'discover' as AutoGrabKind,
-    label: 'Discover — Audible chart categories',
-    options: charts.value
-      .filter((option) => !store.includes('discover', option.id))
-      .map((option) => ({ key: `discover:${option.id}`, id: option.id, name: option.name })),
-  },
-  {
-    key: 'abook',
-    kind: 'abook' as AutoGrabKind,
-    label: 'Newly posted — abook.link boards',
-    options: boards.value
-      .filter((option) => !store.includes('abook', option.id))
-      .map((option) => ({ key: `abook:${option.id}`, id: option.id, name: option.name })),
-  },
-])
+const available = computed(() => {
+  const entries = Object.entries(store.sectionNames)
+  const named = (prefix: string) =>
+    entries
+      .filter(([key]) => key.startsWith(`${prefix}:`))
+      .map(([key, name]) => ({ key, id: key.slice(prefix.length + 1), name }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+
+  return [
+    {
+      key: 'library',
+      kind: 'authors' as AutoGrabKind,
+      label: 'From your library',
+      options: [
+        { key: 'authors', id: null, name: 'From your authors', kind: 'authors' as AutoGrabKind },
+        { key: 'series', id: null, name: 'From your series', kind: 'series' as AutoGrabKind },
+      ].filter((option) => !store.includes(option.kind)),
+    },
+    {
+      key: 'discover',
+      kind: 'discover' as AutoGrabKind,
+      label: 'Discover — Audible chart categories',
+      options: named('discover').filter((o) => !store.includes('discover', o.id)),
+    },
+    {
+      key: 'abook',
+      kind: 'abook' as AutoGrabKind,
+      label: 'Newly posted — abook.link boards',
+      options: named('abook').filter((o) => !store.includes('abook', o.id)),
+    },
+  ]
+})
 
 async function add(kind: AutoGrabKind, sectionId: string | null) {
   await store.toggle(kind, sectionId)
@@ -134,17 +151,11 @@ async function add(kind: AutoGrabKind, sectionId: string | null) {
 async function load() {
   loading.value = true
   try {
-    // The settings and the preview as well as the catalogues: the order list reads the
+    // The settings and the preview as well as the names: the order list reads the
     // followed sources from the store and their names from the preview, and this button
-    // is now the only thing that opens it - the panel used to do this loading.
+    // is now the only thing that opens it.
     await store.load()
-    const [chartCatalog, boardCatalog] = await Promise.all([
-      store.preview(),
-      apiService.getDiscoverSections('charts').catch(() => ({ options: [] })),
-      apiService.getDiscoverSections('abook').catch(() => ({ options: [] })),
-    ]).then(([, charts_, boards_]) => [charts_, boards_] as const)
-    charts.value = chartCatalog.options ?? []
-    boards.value = boardCatalog.options ?? []
+    await Promise.all([store.preview(), store.loadSections()])
     error.value = null
   } catch (e) {
     error.value = describeApiError(e, 'The categories and boards could not be read.')
@@ -153,10 +164,25 @@ async function load() {
   }
 }
 
+async function recheck() {
+  await store.loadSections(true)
+}
+
+const checkedAgo = computed(() => {
+  if (!store.sectionsCheckedAt) return ''
+  const minutes = (Date.now() - Date.parse(store.sectionsCheckedAt)) / 60000
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${Math.round(minutes)} minutes ago`
+  const hours = minutes / 60
+  if (hours < 24) return hours < 2 ? 'an hour ago' : `${Math.round(hours)} hours ago`
+  const days = Math.round(hours / 24)
+  return days === 1 ? 'yesterday' : `${days} days ago`
+})
+
 // Read when it is opened, not on mount: two catalogue requests for a modal nobody has
 // opened is two requests nobody asked for.
 watch(open, (isOpen) => {
-  if (isOpen && !charts.value.length && !boards.value.length) load()
+  if (isOpen) load()
 })
 </script>
 
@@ -216,6 +242,15 @@ watch(open, (isOpen) => {
   font-size: 0.92rem;
   display: flex;
   flex-direction: column;
+}
+
+.graborder-cached {
+  margin: 0 0 0.7rem;
+  font-size: 0.76rem;
+  opacity: 0.6;
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
 }
 
 .graborder-add h3 small {

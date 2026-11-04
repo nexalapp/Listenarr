@@ -49,6 +49,9 @@ describe('GrabOrderButton', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
+    // The names are cached in localStorage, so a spec that did not clear it would see
+    // the previous spec's categories and never call the API.
+    localStorage.clear()
     api.getAutoGrabSettings.mockResolvedValue(structuredClone(settings))
     api.saveAutoGrabSettings.mockImplementation((next: AutoGrabSettings) => Promise.resolve(next))
     api.getAutoGrabPreview.mockResolvedValue({
@@ -161,6 +164,32 @@ describe('GrabOrderButton', () => {
     expect(saved.sources).toEqual(
       expect.arrayContaining([{ kind: 'discover', sectionId: '999', enabled: true }]),
     )
+  })
+
+  it('keeps a row named after the order is saved', async () => {
+    // Saving throws the preview away, and the names used to come only from the preview -
+    // so every arrow press turned the rows into "abook:43" and "discover:18574597011".
+    const wrapper = await openModal()
+
+    await wrapper.findAll('.reorder-move')[2]!.trigger('click')
+    await flushPromises()
+
+    const labels = wrapper.findAll('.reorder-label').map((row) => row.text())
+    expect(labels.join(' ')).toContain('Science Fiction & Fantasy')
+    expect(labels.join(' ')).not.toContain('discover:18580606011')
+  })
+
+  it('rechecking the categories asks again', async () => {
+    const wrapper = await openModal()
+    const before = api.getDiscoverSections.mock.calls.length
+
+    const recheck = wrapper
+      .findAll('button')
+      .find((b) => b.text().includes('Recheck categories'))!
+    await recheck.trigger('click')
+    await flushPromises()
+
+    expect(api.getDiscoverSections.mock.calls.length).toBeGreaterThan(before)
   })
 
   it('reads the catalogues only when opened', async () => {

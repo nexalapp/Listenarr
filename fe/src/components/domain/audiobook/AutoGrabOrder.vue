@@ -73,7 +73,9 @@ const rows = computed<ReorderableItem[]>(() =>
     return {
       key,
       enabled: source.enabled,
-      label: planned(key)?.label ?? props.labels?.[key] ?? key,
+      // The preview first - it knows a chart category's name best - then the cached
+      // catalogue, which survives a save clearing the preview, and only then the raw key.
+      label: planned(key)?.label ?? store.nameFor(key) ?? props.labels?.[key] ?? key,
       note: whichTab[source.kind],
       aside: planned(key)?.available != null ? `${planned(key)!.available} ready` : undefined,
     }
