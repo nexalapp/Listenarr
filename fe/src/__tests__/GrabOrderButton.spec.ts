@@ -88,8 +88,12 @@ describe('GrabOrderButton', () => {
   it('lists the followed lists in the order a run draws from them', async () => {
     const wrapper = await openModal()
 
+    // Each row carries its name and, under it, which tab it came from.
     const labels = wrapper.findAll('.reorder-label').map((row) => row.text())
-    expect(labels).toEqual(['From your series', 'Science Fiction & Fantasy', 'From your authors'])
+    expect(labels).toHaveLength(3)
+    expect(labels[0]).toContain('From your series')
+    expect(labels[1]).toContain('Science Fiction & Fantasy')
+    expect(labels[2]).toContain('From your authors')
   })
 
   it('moves a list up and saves the new order', async () => {
@@ -112,6 +116,16 @@ describe('GrabOrderButton', () => {
     const saved = api.saveAutoGrabSettings.mock.calls.at(-1)![0] as AutoGrabSettings
     expect(saved.sources[0]!.enabled).toBe(false)
     expect(saved.sources[1]!.enabled).toBe(true)
+  })
+
+  it('says which tab each row in the order came from', async () => {
+    // Sixteen category names say nothing about whether "Horror" is an Audible chart or
+    // an abook.link board, and the two read alike.
+    const wrapper = await openModal()
+
+    const rows = wrapper.findAll('.reorder-label').map((row) => row.text())
+    expect(rows.find((r) => r.includes('From your series'))).toContain('Your library')
+    expect(rows.find((r) => r.includes('Science Fiction & Fantasy'))).toContain('Discover')
   })
 
   it('offers the Discover categories and abook boards that are not followed yet', async () => {

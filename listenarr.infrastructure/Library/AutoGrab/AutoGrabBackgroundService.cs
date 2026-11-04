@@ -99,11 +99,21 @@ namespace Listenarr.Infrastructure.Library.AutoGrab
                     .GetRequiredService<IAutoGrabService>()
                     .RunAsync(cancellationToken);
 
-                if (report.Added > 0 || report.Failed > 0)
-                {
-                    logger.LogInformation(
-                        "Auto-grab run added {Added} and failed {Failed}", report.Added, report.Failed);
-                }
+                // Every run says what it did, including a run that did nothing. Logging
+                // only when something was added or failed meant a run that deferred three
+                // hundred candidates was indistinguishable from no run at all, and "why
+                // is auto-grab on but nothing queued" had no answer anywhere in the log.
+                logger.LogInformation(
+                    "Auto-grab run: {Added} added, {Downloaded} sent, {Failed} failed, "
+                    + "{Deferred} deferred of {Considered} candidates{Stopped}",
+                    report.Added,
+                    report.Downloaded,
+                    report.Failed,
+                    report.Deferred,
+                    report.Added + report.Failed + report.Deferred,
+                    string.IsNullOrWhiteSpace(report.StoppedBecause)
+                        ? string.Empty
+                        : $" - stopped: {report.StoppedBecause}");
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {

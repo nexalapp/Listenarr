@@ -55,6 +55,18 @@ function planned(key: string) {
   )
 }
 
+/**
+ * Which tab a row came from. Sixteen rows of category names say nothing about whether
+ * "Horror" is an Audible chart or an abook.link board, and the two read alike - the
+ * list was unreadable without it.
+ */
+const whichTab: Record<string, string> = {
+  authors: 'Your library',
+  series: 'Your library',
+  discover: 'Discover',
+  abook: 'Newly posted',
+}
+
 const rows = computed<ReorderableItem[]>(() =>
   store.sources.map((source) => {
     const key = source.sectionId ? `${source.kind}:${source.sectionId}` : source.kind
@@ -62,6 +74,7 @@ const rows = computed<ReorderableItem[]>(() =>
       key,
       enabled: source.enabled,
       label: planned(key)?.label ?? props.labels?.[key] ?? key,
+      note: whichTab[source.kind],
       aside: planned(key)?.available != null ? `${planned(key)!.available} ready` : undefined,
     }
   }),
