@@ -88,11 +88,9 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
                 && entry.StartedAt >= since) >= DownloadFailurePolicy.MaxAutomaticAttemptsPerDay;
         }
 
-        private static ReleasePreparationState PreparationOf(
-            IReadOnlyDictionary<string, SuggestionRelease> prepared, string asin) =>
-            prepared.TryGetValue(asin.Trim(), out var check)
-                ? check.Preparation
-                : ReleasePreparationState.NotPrepared;
+        private static SuggestionRelease? CheckFor(
+            IReadOnlyDictionary<string, SuggestionRelease> checks, string asin) =>
+            checks.TryGetValue(asin.Trim(), out var check) ? check : null;
 
         public async Task<AutoGrabBackfillReport> RunAsync(
             int limit, CancellationToken cancellationToken = default)
@@ -111,13 +109,22 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
             // need an NZB supplied by hand are not attempted at all. Everything else -
             // not yet prepared - follows in library order, which is what preparation is
             // working through at about eighty an hour.
+            //
+            // And only books a release was actually found for. This filtered on the
+            // preparation state alone at first, which let through every book whose last
+            // check said NotFound - books nobody holds. Measured 2026-11-04: seven cycles
+            // in a row reported fifteen skipped and nothing sent, because the front of the
+            // queue was Buying Time, Harvest of Stars, Fantastic Beasts and the rest of
+            // the unobtainable, each one skipped in silence, while 524 books that did have
+            // a release were never reached. A grab needs a release to grab.
             var waiting = (await library.GetAllAsync())
                 .Where(item => item.Wanted
                     && !string.IsNullOrWhiteSpace(item.Asin)
                     && !inFlight.Contains(item.Id))
-                .Select(item => (Item: item, Preparation: PreparationOf(prepared, item.Asin!)))
-                .Where(pair => pair.Preparation != ReleasePreparationState.Unresolvable)
-                .OrderBy(pair => pair.Preparation == ReleasePreparationState.Ready ? 0 : 1)
+                .Select(item => (Item: item, Check: CheckFor(prepared, item.Asin!)))
+                .Where(pair => pair.Check is { Status: SuggestionReleaseStatus.Found }
+                    && pair.Check.Preparation != ReleasePreparationState.Unresolvable)
+                .OrderBy(pair => pair.Check!.Preparation == ReleasePreparationState.Ready ? 0 : 1)
                 .Select(pair => pair.Item)
                 .ToList();
 
@@ -172,7 +179,7 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
             }
 
             logger.LogInformation(
-                "Auto-grab backfill: {Considered} waiting, {Sent} sent, {Skipped} skipped",
+                "Auto-grab backfill: {Considered} with a release found, {Sent} sent, {Skipped} skipped",
                 waiting.Count, sent.Count, skipped);
 
             return new AutoGrabBackfillReport(waiting.Count, sent.Count, skipped, sent);

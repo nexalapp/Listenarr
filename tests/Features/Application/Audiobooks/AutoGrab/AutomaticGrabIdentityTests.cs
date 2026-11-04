@@ -173,7 +173,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
                 waiting: [Item(1, "Aged out"), Item(2, "Aged out too"), Item(3, "Ready to send")],
                 inFlight: [],
                 onGrab: book => Also(sent, book.Id),
-                preparation: Prepared((3, ReleasePreparationState.Ready)));
+                preparation: PreparedAmong(3, (3, ReleasePreparationState.Ready)));
 
             await backfill.RunAsync(1);
 
@@ -188,7 +188,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
                 waiting: [Item(1, "Needs a file by hand"), Item(2, "Worth a try")],
                 inFlight: [],
                 onGrab: book => Also(sent, book.Id),
-                preparation: Prepared((1, ReleasePreparationState.Unresolvable)));
+                preparation: PreparedAmong(2, (1, ReleasePreparationState.Unresolvable)));
 
             var report = await backfill.RunAsync(10);
 
@@ -206,7 +206,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
                 waiting: [Item(1, "Maybe on the metered index")],
                 inFlight: [],
                 onGrab: book => Also(sent, book.Id),
-                preparation: Prepared((1, ReleasePreparationState.NeedsMeteredIndex)));
+                preparation: PreparedAmong(1, (1, ReleasePreparationState.NeedsMeteredIndex)));
 
             await backfill.RunAsync(10);
 
@@ -245,6 +245,98 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
             await backfill.RunAsync(10);
 
             Assert.Equal([1], sent);
+        }
+
+        [Fact]
+        public async Task ABookNobodyHasAReleaseForIsNotAttempted()
+        {
+            // The regression that stalled it: filtering on the preparation state alone let
+            // through every book whose last check said NotFound. Seven cycles in a row
+            // reported fifteen skipped and nothing sent, because the front of the queue was
+            // all unobtainable while 524 books that did have a release went unreached.
+            var sent = new List<int>();
+            var backfill = Build(
+                waiting: [Item(1, "Nobody holds this"), Item(2, "Somebody does")],
+                inFlight: [],
+                onGrab: book => Also(sent, book.Id),
+                preparation: new Dictionary<string, SuggestionRelease>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["B000000001"] = new()
+                    {
+                        Asin = "B000000001",
+                        Status = SuggestionReleaseStatus.NotFound,
+                        Preparation = ReleasePreparationState.NotPrepared,
+                    },
+                    ["B000000002"] = new()
+                    {
+                        Asin = "B000000002",
+                        Status = SuggestionReleaseStatus.Found,
+                        Preparation = ReleasePreparationState.NeedsMeteredIndex,
+                    },
+                });
+
+            var report = await backfill.RunAsync(10);
+
+            Assert.Equal([2], sent);
+            Assert.Equal(1, report.Considered);
+        }
+
+        [Fact]
+        public async Task ABookNeverCheckedIsNotAttemptedEither()
+        {
+            // No stored check at all means no release to grab; GrabStoredAsync would
+            // return false and the cycle's budget would be spent finding that out.
+            var sent = new List<int>();
+            var backfill = Build(
+                waiting: [Item(1, "Never checked")],
+                inFlight: [],
+                onGrab: book => Also(sent, book.Id),
+                preparation: new Dictionary<string, SuggestionRelease>(StringComparer.OrdinalIgnoreCase));
+
+            var report = await backfill.RunAsync(10);
+
+            Assert.Empty(sent);
+            Assert.Equal(0, report.Considered);
+        }
+
+        /// <summary>A plain Found check for each book, with nothing prepared yet.</summary>
+        private static Dictionary<string, SuggestionRelease> Found(
+            IReadOnlyList<LibraryAudiobookListItem> waiting) =>
+            waiting.ToDictionary(
+                item => item.Asin!,
+                item => new SuggestionRelease
+                {
+                    Asin = item.Asin!,
+                    Status = SuggestionReleaseStatus.Found,
+                    Preparation = ReleasePreparationState.NotPrepared,
+                },
+                StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Found checks for books 1..<paramref name="count"/>, with the named ones at the
+        /// preparation state given. The unnamed ones are Found and unprepared, so they are
+        /// still candidates - otherwise an ordering test would filter out the very books
+        /// it is ordering against.
+        /// </summary>
+        private static Dictionary<string, SuggestionRelease> PreparedAmong(
+            int count, params (int Id, ReleasePreparationState State)[] states)
+        {
+            var map = Enumerable.Range(1, count).ToDictionary(
+                id => $"B{id:D9}",
+                id => new SuggestionRelease
+                {
+                    Asin = $"B{id:D9}",
+                    Status = SuggestionReleaseStatus.Found,
+                    Preparation = ReleasePreparationState.NotPrepared,
+                },
+                StringComparer.OrdinalIgnoreCase);
+
+            foreach (var (id, state) in states)
+            {
+                map[$"B{id:D9}"].Preparation = state;
+            }
+
+            return map;
         }
 
         private static Dictionary<string, SuggestionRelease> Prepared(
@@ -287,7 +379,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
 
             var checks = new Mock<ISuggestionReleaseRepository>();
             checks.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new Dictionary<string, SuggestionRelease>());
+                .ReturnsAsync(Found(waiting));
 
             return new AutoGrabBackfillService(
                 library.Object,
@@ -325,9 +417,11 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
                             StartedAt = DateTime.UtcNow.AddHours(-1)
                         })]);
 
+            // Unless a test says otherwise, every waiting book has a release found for it -
+            // which is what the backfill now requires and what the other cases are about.
             var checks = new Mock<ISuggestionReleaseRepository>();
             checks.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
-                .ReturnsAsync(preparation ?? new Dictionary<string, SuggestionRelease>());
+                .ReturnsAsync(preparation ?? Found(waiting));
 
             var releases = new Mock<ISuggestionReleaseService>();
             releases
