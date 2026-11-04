@@ -23,6 +23,7 @@
         Activity
       </h1>
       <div class="activity-actions">
+        <JobPriorityButton />
         <div class="filter-input-wrapper">
           <PhMagnifyingGlass class="filter-icon" />
           <input
@@ -379,6 +380,7 @@ import { useMoveJobsStore, type TrackedMoveJob } from '@/stores/moveJobs'
 import { useConversionJobsStore, type TrackedConversionJob } from '@/stores/conversionJobs'
 import { useTagJobsStore, type TrackedTagJob } from '@/stores/tagJobs'
 import { EmptyState, LoadingState, ProgressBar } from '@/components/base'
+import JobPriorityButton from '@/components/domain/audiobook/JobPriorityButton.vue'
 import { useConfigurationStore } from '@/stores/configuration'
 import type { QueueClientStatus, QueueItem, QueueUpdatePayload, Download } from '@/types'
 import { normalizeQueueSnapshot } from '@/utils/queueSnapshot'
