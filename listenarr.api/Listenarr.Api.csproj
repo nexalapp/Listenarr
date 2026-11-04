@@ -74,6 +74,18 @@
   
   <Target Name="CopyFrontendToPublish" AfterTargets="Publish" Condition="'$(SkipFrontendBuild)'!='true'">
     <Message Importance="high" Text="Copying frontend dist to publish folder ($(PublishDir)wwwroot)" />
+
+    <!--
+      Cleared first, the way the build target above clears its own assets folder. Vite
+      names every chunk by content hash, so copying into a folder that already has the
+      last build's chunks keeps both: eight copies of SuggestedView had accumulated,
+      478 scripts and 21 MB where a clean publish is 122 and 4.5 MB. Nothing references
+      the old ones, so it is dead weight in the image rather than a fault - but it also
+      makes "is my change in the bundle?" unanswerable by grep, which is how a removed
+      component appeared to still be there.
+    -->
+    <RemoveDir Directories="$(PublishDir)wwwroot\assets" Condition="Exists('$(PublishDir)wwwroot\assets')" />
+
     <ItemGroup>
       <FrontendDistFilesForPublish Include="$(FrontendDist)\**\*.*" />
     </ItemGroup>
