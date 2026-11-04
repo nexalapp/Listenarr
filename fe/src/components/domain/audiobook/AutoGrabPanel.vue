@@ -94,8 +94,6 @@
           </label>
         </div>
 
-        <AutoGrabOrder :labels="props.labels" hint />
-
         <div class="autograb-preview">
           <button type="button" class="link-btn" :disabled="store.loading" @click="store.preview()">
             What would it grab?
@@ -144,21 +142,14 @@ import { apiService } from '@/services/api'
 import { useToast } from '@/services/toastService'
 import { describeApiError } from '@/utils/apiError'
 import { useAutoGrabStore } from '@/stores/autoGrab'
-import AutoGrabOrder from './AutoGrabOrder.vue'
 import type {
   AbookThankBudget,
   ApplicationSettings,
   AutoGrabSettings,
 } from '@/types'
 
-const props = defineProps<{
-  /**
-   * How to name a followed list, keyed "kind" or "kind:sectionId". Only the two tabs
-   * that are one list need naming here; a chart category or board names itself in the
-   * preview, which is where its name is known.
-   */
-  labels?: Record<string, string>
-}>()
+// The order moved to its own button, and the labels went with it: nothing left in this
+// panel names a followed list.
 
 const store = useAutoGrabStore()
 const toast = useToast()

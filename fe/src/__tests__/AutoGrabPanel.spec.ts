@@ -100,14 +100,6 @@ describe('AutoGrabPanel', () => {
     }))
   })
 
-  it('lists the followed lists in the order a run draws from them', async () => {
-    const wrapper = await openPanel()
-
-    // The rows live in the shared ReorderableList now, which both this order and the
-    // job-priority order render; the behaviour asserted below is unchanged.
-    const labels = wrapper.findAll('.reorder-label').map((row) => row.text())
-    expect(labels).toEqual(['From your series', 'Science Fiction & Fantasy', 'From your authors'])
-  })
 
   it('names a chart category from the preview, which is where its name is known', async () => {
     const wrapper = await openPanel()
@@ -125,27 +117,7 @@ describe('AutoGrabPanel', () => {
     expect(api.runAutoGrab).not.toHaveBeenCalled()
   })
 
-  it('moves a list up and saves the new order', async () => {
-    const wrapper = await openPanel()
 
-    // Second row's "up" arrow: each row has up then down.
-    await wrapper.findAll('.reorder-move')[2]!.trigger('click')
-    await flushPromises()
-
-    const saved = api.saveAutoGrabSettings.mock.calls.at(-1)![0] as AutoGrabSettings
-    expect(saved.sources.map((source) => source.kind)).toEqual(['discover', 'series', 'authors'])
-  })
-
-  it('unticks a list without disturbing the others', async () => {
-    const wrapper = await openPanel()
-
-    await wrapper.findAll('.reorder input[type="checkbox"]')[0]!.trigger('change')
-    await flushPromises()
-
-    const saved = api.saveAutoGrabSettings.mock.calls.at(-1)![0] as AutoGrabSettings
-    expect(saved.sources[0]!.enabled).toBe(false)
-    expect(saved.sources[1]!.enabled).toBe(true)
-  })
 
   it('lets the metered index be allowed for the automatic preparation', async () => {
     const wrapper = await openPanel()
