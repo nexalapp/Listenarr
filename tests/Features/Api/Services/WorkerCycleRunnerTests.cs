@@ -1,4 +1,3 @@
-using Microsoft.Extensions.DependencyInjection;
 using Listenarr.Infrastructure.HostedServices;
 
 namespace Listenarr.Tests.Features.Api.Services
