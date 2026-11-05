@@ -37,10 +37,13 @@ namespace Listenarr.Tests.Features.Application.Downloads.Submission
         private const string FirstMagnet = "magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
         private const string SecondMagnet = "magnet:?xt=urn:btih:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
 
+        private const string BookTitle = "Artemis";
+        private const string BookAuthor = "Andy Weir";
+
         private static SearchResult Release(string title, string magnet) => new()
         {
             Title = title,
-            Artist = "Andy Weir",
+            Artist = BookAuthor,
             DownloadType = "Torrent",
             MagnetLink = magnet,
             Size = 123_456_789
@@ -97,6 +100,8 @@ namespace Listenarr.Tests.Features.Application.Downloads.Submission
 
             return await _audiobookRepository.AddAsync(new AudiobookBuilder()
                 .WithBasePath(FileService.GetTempPath())
+                .WithTitle(BookTitle)
+                .WithAuthor(BookAuthor)
                 .WithQualityProfile(new QualityProfile { Id = 1, Name = "Any" })
                 .Build());
         }
@@ -121,8 +126,8 @@ namespace Listenarr.Tests.Features.Application.Downloads.Submission
         public async Task TheNextReleaseIsTriedWhenTheFirstCannotBeFetched()
         {
             var audiobook = await ArrangeAsync(
-                Release("Artemis - the one no index holds", FirstMagnet),
-                Release("Artemis - the one that works", SecondMagnet));
+                Release("Andy Weir - Artemis (2017) [64k]", FirstMagnet),
+                Release("Andy Weir - Artemis (2017) [128k]", SecondMagnet));
             Refuses(FirstMagnet, "Resolve NZB: No index holds this release.");
             Accepts(SecondMagnet);
 
@@ -130,7 +135,7 @@ namespace Listenarr.Tests.Features.Application.Downloads.Submission
                 .SearchAndDownloadAsync(audiobook.Id);
 
             Assert.True(result.Success);
-            Assert.Equal("Artemis - the one that works", result.SearchResult?.Title);
+            Assert.Equal("Andy Weir - Artemis (2017) [128k]", result.SearchResult?.Title);
             Assert.False(result.NothingObtainable);
         }
 
@@ -141,8 +146,8 @@ namespace Listenarr.Tests.Features.Application.Downloads.Submission
             // so nothing was sent - and without this the book said neither, and its failure
             // stayed in the queue for ever.
             var audiobook = await ArrangeAsync(
-                Release("Artemis - listed nowhere fetchable", FirstMagnet),
-                Release("Artemis - also not fetchable", SecondMagnet));
+                Release("Andy Weir - Artemis (2017) [64k]", FirstMagnet),
+                Release("Andy Weir - Artemis (2017) [128k]", SecondMagnet));
             Refuses(FirstMagnet, "Resolve NZB: No index holds this release.");
             Refuses(SecondMagnet, "Resolve NZB: No index holds this release.");
 

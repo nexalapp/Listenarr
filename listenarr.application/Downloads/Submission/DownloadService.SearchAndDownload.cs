@@ -202,11 +202,11 @@ namespace Listenarr.Application.Downloads.Submission
             // search had found something, so "nothing obtainable" was false, and the grab
             // had thrown, so nothing was sent either. Measured on 'Disturb' (4904).
             DownloadClientSubmissionException? lastRefusal = null;
-            foreach (var scored in sendable)
+            foreach (var attempt in sendable)
             {
-                scored.SearchResult.Score = scored.TotalScore;
+                attempt.SearchResult.Score = attempt.TotalScore;
 
-                var candidate = TrustedDownloadCandidateFactory.Create(scored.SearchResult);
+                var candidate = TrustedDownloadCandidateFactory.Create(attempt.SearchResult);
                 var isTorrent = candidate.SourceDescriptor.Protocol == DownloadProtocol.Torrent;
                 var downloadClientId = await downloadClientSelector.GetAppropriateDownloadClientAsync(isTorrent);
 
@@ -237,7 +237,7 @@ namespace Listenarr.Application.Downloads.Submission
                     lastRefusal = refusal;
                     logger.LogWarning(
                         "'{Release}' could not be fetched for audiobook '{Title}': {Reason}. Trying the next release.",
-                        LogRedaction.SanitizeText(scored.SearchResult.Title),
+                        LogRedaction.SanitizeText(attempt.SearchResult.Title),
                         LogRedaction.SanitizeText(audiobook.Title),
                         refusal.Message);
                     continue;
@@ -250,7 +250,7 @@ namespace Listenarr.Application.Downloads.Submission
                     continue;
                 }
 
-                await LogDownloadHistory(audiobook, "Search", scored.SearchResult);
+                await LogDownloadHistory(audiobook, "Search", attempt.SearchResult);
 
                 return new SearchAndDownloadResult
                 {
@@ -259,7 +259,7 @@ namespace Listenarr.Application.Downloads.Submission
                     DownloadId = downloadId2,
                     IndexerUsed = "Search",
                     DownloadClientUsed = downloadClientId,
-                    SearchResult = scored.SearchResult
+                    SearchResult = attempt.SearchResult
                 };
             }
 

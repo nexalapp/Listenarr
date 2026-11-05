@@ -16,11 +16,9 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using Listenarr.Application.Audiobooks.AutoGrab;
-using Listenarr.Application.Audiobooks.Contracts;
 using Listenarr.Application.Audiobooks.Suggestions;
 using Listenarr.Tests.Common;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 
 namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
 {
