@@ -130,6 +130,7 @@ namespace Listenarr.Infrastructure.Persistence.Configurations
             builder.Property(e => e.DiscoverBackgroundFetchIntervalMinutes).HasDefaultValue(5);
             builder.Property(e => e.AutoGrabSettingsJson).HasDefaultValue("{}");
             builder.Property(e => e.JobPriorityOrderJson).HasDefaultValue("[]");
+            builder.Property(e => e.ConversionLanes).HasDefaultValue(1);
             builder.Property(e => e.PrepareReleasesEnabled).HasDefaultValue(true);
             builder.Property(e => e.PrepareReleasesMayUseMeteredIndexes).HasDefaultValue(false);
 

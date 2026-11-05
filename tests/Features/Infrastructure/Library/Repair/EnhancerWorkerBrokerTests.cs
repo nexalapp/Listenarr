@@ -72,6 +72,47 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Repair
             await task.WaitAsync(TimeSpan.FromSeconds(10));
 
         [Fact]
+        public async Task AWorkerThatHeartbeatsButNeverClaims_DoesNotHoldTheChunkForEver()
+        {
+            // Measured on live 2026-11-05: two repairs sat in Enhancing at 0% for eleven
+            // and fourteen hours while the lane read "0 of 1 card free". A card busy with
+            // the box's own work heartbeats exactly like one about to be free, and the
+            // claimed-but-not-returned case had a deadline while the never-claimed case
+            // had none, so the wait was unbounded and the local model never got its turn.
+            // The worker keeps asking for work with its card taken - a heartbeat, not an
+            // absence. It has to keep asking, or the ninety-second alive window closes
+            // and the existing "nobody left" path handles it instead.
+            async Task HeartbeatAsync() =>
+                await _broker.ClaimAsync("busy-card", ready: false, TimeSpan.Zero, CancellationToken.None);
+
+            await HeartbeatAsync();
+
+            var enhancing = _broker.TryEnhanceAsync(
+                Input(), Output, TimeSpan.FromMinutes(5), CancellationToken.None);
+
+            // Five minutes of a live-but-busy card: still waiting, because it may free.
+            for (var minute = 0; minute < 5; minute++)
+            {
+                _clock.Now = _clock.Now.AddMinutes(1);
+                await HeartbeatAsync();
+                await Task.Delay(20);
+            }
+
+            Assert.False(enhancing.IsCompleted);
+
+            // Past the deadline, the local model takes it rather than nothing happening.
+            for (var minute = 0; minute < EnhancerWorkerBroker.OfferDeadline.TotalMinutes + 1; minute++)
+            {
+                _clock.Now = _clock.Now.AddMinutes(1);
+                await HeartbeatAsync();
+                if (enhancing.IsCompleted) break;
+                await Task.Delay(20);
+            }
+
+            Assert.False(await Within(enhancing));
+        }
+
+        [Fact]
         public async Task WithNoWorker_TheLocalModelTakesTheChunk()
         {
             Assert.False(await Within(_broker.TryEnhanceAsync(Input(), Output, TimeSpan.FromMinutes(5), CancellationToken.None)));

@@ -40,6 +40,24 @@ namespace Listenarr.Infrastructure.Library.Repair
         /// </summary>
         internal const int RemoteAttempts = 3;
 
+        /// <summary>
+        /// How long a chunk waits to be picked up before the local model takes it.
+        ///
+        /// <para>
+        /// A worker that heartbeats but never claims is a card busy with the box's own
+        /// work, and waiting for it was unbounded: measured 2026-11-05, two repairs sat
+        /// in Enhancing at 0% for eleven and fourteen hours while the lane reported
+        /// "0 of 1 card free". The claimed-but-not-returned case already had a deadline;
+        /// the never-claimed case had none at all.
+        /// </para>
+        /// <para>
+        /// Twenty minutes is the bet worth making: the card is roughly twenty times
+        /// faster than the CPU for a chunk, so waiting a third of an hour for it pays
+        /// off if it arrives, and past that the CPU would have finished.
+        /// </para>
+        /// </summary>
+        internal static readonly TimeSpan OfferDeadline = TimeSpan.FromMinutes(20);
+
         /// <summary>An enhanced 20-minute chunk is ~210 MB of float WAV; anything past this is not one.</summary>
         internal const long MaxUploadBytes = 2L * 1024 * 1024 * 1024;
 
@@ -59,9 +77,12 @@ namespace Listenarr.Infrastructure.Library.Repair
             public double? LastRealtimeFactor { get; set; }
         }
 
-        private sealed class RemoteChunk(Guid id, string input, string output, TimeSpan duration)
+        private sealed class RemoteChunk(Guid id, string input, string output, TimeSpan duration, DateTime offeredAtUtc)
         {
             public Guid Id { get; } = id;
+
+            /// <summary>When it was put up for grabs, for the offer deadline.</summary>
+            public DateTime OfferedAtUtc { get; } = offeredAtUtc;
             public string Input { get; } = input;
             public string Output { get; } = output;
             public TimeSpan Duration { get; } = duration;
@@ -152,7 +173,7 @@ namespace Listenarr.Infrastructure.Library.Repair
                         return false;
                     }
 
-                    chunk = new RemoteChunk(Guid.NewGuid(), inputWavPath, outputWavPath, chunkDuration);
+                    chunk = new RemoteChunk(Guid.NewGuid(), inputWavPath, outputWavPath, chunkDuration, Now);
                     _chunks.Add(chunk);
                 }
 
@@ -225,6 +246,20 @@ namespace Listenarr.Infrastructure.Library.Repair
                         // that has gone is not.
                         if (!AnyAlive())
                         {
+                            chunk.Result.TrySetResult(false);
+                            return ChunkWait.NobodyLeft;
+                        }
+
+                        // Nor is waiting forever for one that never takes it. A card busy
+                        // with the box's own work heartbeats exactly like one about to be
+                        // free, and nothing here can tell them apart - so the wait is
+                        // bounded and the local model gets it.
+                        if (Now - chunk.OfferedAtUtc > OfferDeadline)
+                        {
+                            logger.LogInformation(
+                                "No GPU worker took {Chunk} within {Deadline}; the local model takes it",
+                                Path.GetFileName(chunk.Input),
+                                OfferDeadline);
                             chunk.Result.TrySetResult(false);
                             return ChunkWait.NobodyLeft;
                         }

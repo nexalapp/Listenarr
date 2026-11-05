@@ -235,6 +235,18 @@ namespace Listenarr.Domain.Configuration
         // no lane changes nothing - which the page says rather than pretending otherwise.
         public string JobPriorityOrderJson { get; set; } = "[]";
 
+        // How many books may be converted to M4B at once.
+        //
+        // One by default, which is what it has always done. Measured 2026-11-05: one
+        // encode is about 1.2 cores of a 28-core machine at load 15, while the queue
+        // took in 255 jobs and finished 192 - growing by sixty a day. The ceiling is
+        // disk rather than CPU, since each lane reads dozens of MP3s and writes a
+        // gigabyte, so this is deliberately a setting rather than a core count.
+        //
+        // Repairs are not affected: they are a different job kind on their own worker,
+        // and their work is the GPU's, not this machine's.
+        public int ConversionLanes { get; set; } = 1;
+
         // Whether the background check carries on past "a release exists" and does the
         // rest of the work a download needs — thank the post, read its payload, resolve
         // an NZB — so that adding the book is a send and nothing more.

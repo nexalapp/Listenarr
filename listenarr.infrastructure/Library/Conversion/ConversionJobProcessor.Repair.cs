@@ -48,7 +48,7 @@ namespace Listenarr.Infrastructure.Library.Conversion
                     return;
                 }
 
-                await RunJobAsync(job, cancellationToken);
+                await RunJobAsync(job, _leaseOwner, cancellationToken);
             }
         }
 

@@ -50,27 +50,25 @@ namespace Listenarr.Infrastructure.Library.Conversion
 
             await SweepOrphanedScratchFilesAsync(scope.ServiceProvider, queue, cancellationToken);
 
-            while (!cancellationToken.IsCancellationRequested)
+            var lanes = await LanesAsync(scope.ServiceProvider, cancellationToken);
+
+            if (lanes == 1)
             {
-                // Before every claim, not once per cycle. A cycle runs until the queue is
-                // empty, so a whole library's worth of work is one cycle lasting hours -
-                // and a job stranded inside it would wait out the entire queue before
-                // anything looked at it. Checking per job bounds that to one job's
-                // duration. It is an indexed update that usually matches nothing, against
-                // an encode measured in minutes.
-                await queue.RecoverAbandonedJobsAsync(cancellationToken);
-
-                var job = await queue.ClaimNextAsync(_leaseOwner, ConversionJobKind.Convert, cancellationToken);
-                if (job == null)
-                {
-                    return;
-                }
-
-                await RunJobAsync(job, cancellationToken);
+                await ClaimAndRunAsync(queue, _leaseOwner, cancellationToken);
+                return;
             }
+
+            // Each lane claims for itself. The claim is a single indexed update that
+            // takes the job or finds it gone, so two lanes racing for the same book get
+            // one winner and one that moves to the next - which is what makes the lease
+            // owner per lane rather than per process: a heartbeat has to name the lane
+            // holding the job, not the machine.
+            logger.LogInformation("Conversion running {Lanes} lanes", lanes);
+            await Task.WhenAll(Enumerable.Range(1, lanes).Select(lane =>
+                ClaimAndRunAsync(queue, $"{_leaseOwner}:lane{lane}", cancellationToken)));
         }
 
-        private async Task RunJobAsync(ConversionJob job, CancellationToken cancellationToken)
+        private async Task RunJobAsync(ConversionJob job, string leaseOwner, CancellationToken cancellationToken)
         {
             using var shutdown = LinkToShutdown(ref cancellationToken);
 
@@ -86,7 +84,7 @@ namespace Listenarr.Infrastructure.Library.Conversion
                 cancellationToken,
                 heartbeat.Token);
 
-            var heartbeatTask = KeepLeaseAliveAsync(job.Id, heartbeat, cancellationToken);
+            var heartbeatTask = KeepLeaseAliveAsync(job.Id, leaseOwner, heartbeat, cancellationToken);
 
             try
             {
@@ -121,7 +119,7 @@ namespace Listenarr.Infrastructure.Library.Conversion
                 // running and start another job, and a repair restarted every couple of
                 // hours then never finishes any book. A crash skips this and the lease
                 // expiry still recovers the job.
-                var released = await ReleaseAtShutdownAsync(job.Id);
+                var released = await ReleaseAtShutdownAsync(job.Id, leaseOwner);
                 logger.LogInformation(
                     released
                         ? "Conversion {JobId} interrupted by shutdown; returned to the queue"
@@ -187,7 +185,7 @@ namespace Listenarr.Infrastructure.Library.Conversion
             }
         }
 
-        private async Task<bool> ReleaseAtShutdownAsync(Guid jobId)
+        private async Task<bool> ReleaseAtShutdownAsync(Guid jobId, string leaseOwner)
         {
             // Not the stopping token, which is already cancelled; a short budget of its
             // own instead, because the host gives shutdown only seconds. Its own scope
@@ -197,7 +195,7 @@ namespace Listenarr.Infrastructure.Library.Conversion
             {
                 using var scope = scopeFactory.CreateScope();
                 return await scope.ServiceProvider.GetRequiredService<IConversionQueueService>()
-                    .ReleaseAsync(jobId, _leaseOwner, budget.Token);
+                    .ReleaseAsync(jobId, leaseOwner, budget.Token);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
@@ -213,6 +211,7 @@ namespace Listenarr.Infrastructure.Library.Conversion
         /// </summary>
         private async Task KeepLeaseAliveAsync(
             Guid jobId,
+            string leaseOwner,
             CancellationTokenSource heartbeat,
             CancellationToken cancellationToken)
         {
@@ -230,7 +229,7 @@ namespace Listenarr.Infrastructure.Library.Conversion
                 {
                     await Task.Delay(HeartbeatInterval, heartbeat.Token);
 
-                    if (!await queue.HeartbeatAsync(jobId, _leaseOwner, cancellationToken))
+                    if (!await queue.HeartbeatAsync(jobId, leaseOwner, cancellationToken))
                     {
                         logger.LogWarning("Lost the lease on conversion {JobId}; stopping it", jobId);
                         await heartbeat.CancelAsync();
