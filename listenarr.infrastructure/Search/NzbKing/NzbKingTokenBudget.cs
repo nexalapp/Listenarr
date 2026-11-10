@@ -92,17 +92,31 @@ namespace Listenarr.Infrastructure.Search.NzbKing
 
             var members = await LoadMembersAsync(keysByFingerprint.Keys, ct);
 
+            // Keys the snapshot has already priced out of paying are not asked.
+            //
+            // A member's balance is read after accrual, and nothing can raise it between
+            // that read and the attempt a moment later, so a key below the reserve here
+            // would refuse there too - at the cost of a transaction and a ledger row each.
+            // With the pool dry that was measured at twenty-six rows per request and
+            // 2,340 an hour, a log of the same refusal often enough to bury the spends
+            // either side of it.
+            //
+            // Only the hopeless are skipped. Every key that could pay is still attempted,
+            // and the attempt's own verdict decides, because the transaction is what
+            // actually serialises two grabs racing for the last token.
+            var ordered = NzbKingKeyPool.SpendOrder(members);
+            var candidates = ordered
+                .Where(member => !member.Deleted && NzbKingTokenPolicy.CanSpend(member.Balance))
+                .ToList();
+
             // Announced by the pool rather than by each attempt: trying a spent key before
             // a full one is the pool working, and a toast per attempt would report every
             // one of those as a failure the operator should act on.
             var refusals = new List<(NzbKingTokenLease Lease, bool KeyDeleted)>();
-            foreach (var member in NzbKingKeyPool.SpendOrder(members))
+            foreach (var member in candidates)
             {
                 ct.ThrowIfCancellationRequested();
 
-                // The attempt's own verdict is kept, not the member's: the ordering read
-                // the ledger a moment ago, and a key found dead on the way through is
-                // dead whatever the ranking believed.
                 var attempt = await AcquireAsync(
                     keysByFingerprint[member.Fingerprint], purpose, query, announce: false, ct);
 
@@ -112,6 +126,18 @@ namespace Listenarr.Infrastructure.Search.NzbKing
                 }
 
                 refusals.Add(attempt);
+            }
+
+            if (refusals.Count == 0)
+            {
+                // Nothing was worth attempting. One attempt is still made - against the
+                // fullest key, which the order puts first and which is therefore the one
+                // closest to being able to pay again - so the refusal is a recorded fact
+                // with a ledger row behind it rather than a silence, and so the reason it
+                // carries names a real time to come back at. One row for a dry pool
+                // instead of one per key.
+                refusals.Add(await AcquireAsync(
+                    keysByFingerprint[ordered[0].Fingerprint], purpose, query, announce: false, ct));
             }
 
             return new NzbKingPoolLease(await AnnouncePoolRefusalAsync(refusals), ApiKey: null);
@@ -152,12 +178,13 @@ namespace Listenarr.Infrastructure.Search.NzbKing
 
                 if (announce)
                 {
-                    await Notify("error", "NZBKing key no longer works",
-                        "The key has been deleted by NZBKing. Request a new one and save it against the source.");
+                    await Notify("warning", "NZBKing key is retired",
+                        "An earlier build retired this key after NZBKing refused it. It is tried again "
+                        + "on the next start, and nothing needs replacing unless it keeps refusing.");
                 }
 
                 return (new NzbKingTokenLease(false, fingerprint, 0, nextRefill, result.AccessId,
-                    "The NZBKing API key has been deleted. Request a new one and save it against this indexer."), true);
+                    "This NZBKing key is retired. It is returned to the pool on the next start."), true);
             }
 
             if (!result.Spent)
@@ -189,7 +216,7 @@ namespace Listenarr.Infrastructure.Search.NzbKing
             {
                 await NotifyQuietly("NZBKing allowance running low",
                     $"About {result.BalanceAfter} of {NzbKingTokenPolicy.MaxTokens} tokens left. "
-                    + "One returns every hour; grabs stop before the key can be deleted.");
+                    + "One returns every hour; grabs stop before a key is hammered at its floor.");
             }
 
             return (new NzbKingTokenLease(true, fingerprint, result.BalanceAfter, nextRefill, result.AccessId, null), false);
@@ -212,8 +239,9 @@ namespace Listenarr.Infrastructure.Search.NzbKing
             {
                 if (refusals[0].KeyDeleted)
                 {
-                    await Notify("error", "NZBKing key no longer works",
-                        "The key has been deleted by NZBKing. Request a new one and save it against the source.");
+                    await Notify("warning", "NZBKing key is retired",
+                        "An earlier build retired this key after NZBKing refused it. It is tried again "
+                        + "on the next start, and nothing needs replacing unless it keeps refusing.");
                 }
                 else
                 {
@@ -229,19 +257,20 @@ namespace Listenarr.Infrastructure.Search.NzbKing
 
             if (liveRefusals.Count == 0)
             {
-                await Notify("error", "NZBKing keys no longer work",
-                    $"All {refusals.Count} keys have been deleted by NZBKing. Request new ones and save them against the source.");
+                await Notify("warning", "Every NZBKing key is retired",
+                    $"All {refusals.Count} keys were retired by an earlier build after NZBKing refused them. "
+                    + "They are tried again on the next start.");
 
                 return lastRefusal with
                 {
-                    Reason = $"All {refusals.Count} NZBKing API keys have been deleted. "
-                        + "Request new ones and save them against this indexer."
+                    Reason = $"All {refusals.Count} NZBKing API keys are retired. "
+                        + "They are returned to the pool on the next start."
                 };
             }
 
             // When the pool can next pay, which is the earliest refill among the keys that
-            // still refill at all - a deleted key's anchor keeps advancing and would
-            // otherwise promise a token that is never coming.
+            // still refill at all - a retired key's anchor keeps advancing and would
+            // otherwise promise a token nothing is going to spend.
             var nextRefill = liveRefusals.Min(refusal => refusal.Lease.NextRefillAt);
             var live = liveRefusals.Count;
 
@@ -251,7 +280,7 @@ namespace Listenarr.Infrastructure.Search.NzbKing
 
             var reason = $"NZBKing token budget exhausted across {live} live "
                 + $"{(live == 1 ? "key" : "keys")} (reserve {NzbKingTokenPolicy.ReserveFloor} each)"
-                + (deleted > 0 ? $"; {deleted} deleted" : string.Empty)
+                + (deleted > 0 ? $"; {deleted} retired" : string.Empty)
                 + ".";
 
             return lastRefusal with { Reason = reason, NextRefillAt = nextRefill };
@@ -268,17 +297,25 @@ namespace Listenarr.Infrastructure.Search.NzbKing
                 return;
             }
 
+            // A 429 means NZBKing would not serve the request, which for this API means the
+            // key has nothing left to spend. It is deliberately not read as the key being
+            // gone: NZBKing answers an unknown key and a spent one with the same empty 429,
+            // and reading it as deletion retired twenty-six working keys here for five days.
+            // What it does establish is that the real balance is zero, whatever the local
+            // estimate says - so the estimate is corrected rather than the key written off.
             var outcome = httpStatus switch
             {
-                429 => NzbKingAccessOutcome.KeyDeleted,
+                429 => NzbKingAccessOutcome.Exhausted,
                 >= 200 and < 300 => NzbKingAccessOutcome.Spent,
                 _ => NzbKingAccessOutcome.Failed
             };
 
-            if (outcome == NzbKingAccessOutcome.KeyDeleted)
+            if (outcome == NzbKingAccessOutcome.Exhausted)
             {
-                _logger.LogError(
-                    "NZBKing returned 429; the API key is gone and must be replaced by requesting a new one.");
+                _logger.LogWarning(
+                    "NZBKing refused the request for key {Key}; its allowance is spent, so the local estimate "
+                    + "is corrected to zero. One token returns per hour.",
+                    lease.KeyFingerprint);
             }
 
             var now = _timeProvider.GetUtcNow().UtcDateTime;

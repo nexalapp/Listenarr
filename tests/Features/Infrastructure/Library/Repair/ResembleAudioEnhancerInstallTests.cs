@@ -67,7 +67,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Repair
             return root;
         }
 
-        [Fact]
+        [LinuxDirectoryAndFileLinkFact]
         public async Task AnInstallLinkedAsCurrent_IsReady()
         {
             var enhancer = BuildEnhancer();
@@ -80,7 +80,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Repair
             Assert.True(Directory.Exists(Path.Combine(EnhancerRoot, "install-a")));
         }
 
-        [Fact]
+        [LinuxDirectoryAndFileLinkFact]
         public async Task AnInstallMovedAfterItWasMade_IsNotReady()
         {
             // The first real install: renamed into place after its smoke test, every file
@@ -93,7 +93,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Repair
             Assert.NotEqual(EnhancerState.Ready, status.State);
         }
 
-        [Fact]
+        [LinuxDirectoryAndFileLinkFact]
         public async Task ANewInstall_ReplacesTheOldOne_AndRemovesIt()
         {
             var enhancer = BuildEnhancer();
@@ -106,7 +106,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Repair
             Assert.Equal(EnhancerState.Ready, (await enhancer.GetStatusAsync()).State);
         }
 
-        [Fact]
+        [LinuxDirectoryAndFileLinkFact]
         public void ANewInstall_ReplacesALegacyRenamedDirectory()
         {
             var enhancer = BuildEnhancer();
@@ -117,7 +117,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Repair
             Assert.Equal("install-b", new DirectoryInfo(Path.Combine(EnhancerRoot, "current")).LinkTarget);
         }
 
-        [Fact]
+        [LinuxDirectoryAndFileLinkFact]
         public async Task AChunkInterruptedByARestart_IsEnhancedAgainOnResume()
         {
             // A restart mid-chunk left its work pair behind, the input link included.

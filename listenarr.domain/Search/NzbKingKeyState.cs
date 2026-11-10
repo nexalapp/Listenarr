@@ -23,12 +23,15 @@ namespace Listenarr.Domain.Search
     /// Locally estimated state of a single NZBKing API key.
     ///
     /// NZBKing issues a key carrying 100 tokens, deducts one per query, and returns one
-    /// per hour up to that cap. Reaching zero deletes the key, and recovering from that
-    /// needs a human to solve a CAPTCHA, so the balance below is tracked defensively and
-    /// spending stops well short of empty.
+    /// per hour up to that cap. Reaching zero does not destroy the key: NZBKing answers
+    /// 429 while there is nothing to spend, and the key works again once a token has
+    /// returned. Measured on this installation - twenty-six keys refused on 2026-11-05
+    /// all answered normally five days later.
     ///
-    /// There is no endpoint that reports the real balance, so this is an estimate that
-    /// can drift from NZBKing's own count.
+    /// There is no endpoint that reports the real balance, so the figure below is an
+    /// estimate, and it drifts high: every refusal observed here arrived while it still
+    /// read twenty to forty tokens. A refusal is therefore treated as the authority it
+    /// is and resets the estimate to nothing.
     /// </summary>
     public class NzbKingKeyState
     {
@@ -57,8 +60,14 @@ namespace Listenarr.Domain.Search
         public DateTime? LastSuccessfulUseAt { get; set; }
 
         /// <summary>
-        /// Set when NZBKing reports the key is gone (HTTP 429). Spending stops permanently
-        /// for this fingerprint; a replacement key arrives as a different row.
+        /// Historic: set when a 429 was read as the key being gone, which stopped spending
+        /// against this fingerprint permanently.
+        ///
+        /// Nothing sets it any more. A 429 cannot distinguish a key with no tokens from a
+        /// key NZBKing has never heard of - both come back empty-bodied with that status -
+        /// so inferring deletion from it retired a whole working pool for five days. Any
+        /// accepted query clears it, which is what brings a pool retired by the old rule
+        /// back without an operator having to know it happened.
         /// </summary>
         public DateTime? KeyDeletedAt { get; set; }
 

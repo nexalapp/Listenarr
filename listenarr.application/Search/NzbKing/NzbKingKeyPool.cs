@@ -22,7 +22,7 @@ namespace Listenarr.Application.Search.NzbKing
     /// </summary>
     /// <param name="Fingerprint">Ledger identity of the key; never the key itself.</param>
     /// <param name="Balance">Estimated balance, refills already accrued.</param>
-    /// <param name="Deleted">Whether NZBKing is known to have deleted the key.</param>
+    /// <param name="Deleted">Whether the key is retired and must not be spent.</param>
     public readonly record struct NzbKingPoolMember(string Fingerprint, int Balance, bool Deleted);
 
     /// <summary>
@@ -50,9 +50,10 @@ namespace Listenarr.Application.Search.NzbKing
         /// <summary>
         /// The order in which keys should be tried, fullest live key first.
         ///
-        /// A deleted key sorts last rather than being dropped: it cannot be spent, but
-        /// attempting it is what records the attempt in the ledger and what tells an
-        /// operator the pool is gone rather than merely empty. Ties break on the
+        /// A retired key sorts last rather than being dropped: it cannot be spent, but
+        /// keeping it in the order is what lets a caller with nothing else left record an
+        /// attempt against it, and so say the pool is retired rather than merely empty.
+        /// Ties break on the
         /// fingerprint so the order is deterministic, which keeps a pool of equal keys
         /// rotating predictably instead of depending on dictionary order.
         /// </summary>

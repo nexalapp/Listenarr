@@ -87,7 +87,7 @@ namespace Listenarr.Application.Search.Contracts
         /// Each key NZBKing issues has its own allowance, so a pool is several allowances
         /// and one of them has to be chosen; see <see cref="NzbKing.NzbKingKeyPool"/> for
         /// which and why. Refused only when no key in the pool could pay, so a single
-        /// exhausted or deleted key does not refuse a request the others can serve.
+        /// exhausted or retired key does not refuse a request the others can serve.
         /// </summary>
         Task<NzbKingPoolLease> TryAcquireFromPoolAsync(
             IReadOnlyList<string> apiKeys,
@@ -97,7 +97,9 @@ namespace Listenarr.Application.Search.Contracts
 
         /// <summary>
         /// Reconciles a granted lease with what NZBKing actually returned. A 429 means the
-        /// key has been deleted, which stops all further spending against it.
+        /// key's allowance is spent, which corrects the local estimate to zero rather than
+        /// writing the key off: the same status answers an unknown key and a spent one, so
+        /// it cannot be read as the key being gone.
         /// </summary>
         Task ReportOutcomeAsync(
             NzbKingTokenLease lease,

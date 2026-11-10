@@ -134,16 +134,32 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
 
             if (state != null)
             {
-                if (outcome == NzbKingAccessOutcome.KeyDeleted)
+                if (outcome == NzbKingAccessOutcome.Exhausted)
                 {
-                    // NZBKing only reports this once the key is already gone; nothing is
-                    // recoverable except issuing a new one, so stop spending against it.
-                    state.KeyDeletedAt = now;
+                    // NZBKing refused, so the real count is zero however high the estimate
+                    // read - every refusal measured here arrived with twenty to forty
+                    // tokens still on the books. The anchor moves to now with it: left
+                    // where it was, accrual would hand back every hour since as though the
+                    // refusal had never happened, and the next request would spend a token
+                    // NZBKing does not have.
                     state.EstimatedBalance = 0;
+                    state.LastRefillAt = now;
                 }
                 else if (outcome == NzbKingAccessOutcome.Spent)
                 {
                     state.LastSuccessfulUseAt = now;
+
+                    // A key that answers is not a key that is gone. This is the way back
+                    // for a pool retired by the old reading of a 429, and it needs no
+                    // operator to notice: one accepted query is proof enough.
+                    state.KeyDeletedAt = null;
+                }
+                else if (outcome == NzbKingAccessOutcome.KeyDeleted)
+                {
+                    // Nothing reports this any more. Honoured for a row written by a build
+                    // that did, so replaying one cannot be worse than it was.
+                    state.KeyDeletedAt = now;
+                    state.EstimatedBalance = 0;
                 }
 
                 state.UpdatedAt = now;

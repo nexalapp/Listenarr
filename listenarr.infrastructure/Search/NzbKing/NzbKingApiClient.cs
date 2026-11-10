@@ -129,7 +129,8 @@ namespace Listenarr.Infrastructure.Search.NzbKing
                     {
                         return new NzbKingApiResult(false, null,
                             status == 429
-                                ? "NZBKing rejected the key (429). It has been deleted and must be replaced."
+                                ? "NZBKing refused the request (429): this key's allowance is spent. "
+                                  + "One token returns per key per hour."
                                 : $"NZBKing returned HTTP {status}.");
                     }
 
@@ -145,7 +146,7 @@ namespace Listenarr.Infrastructure.Search.NzbKing
             finally
             {
                 // Reconcile the spend even on failure: the token is gone either way, and a
-                // 429 here is how we learn the key has been deleted.
+                // 429 here is how we learn the key's real balance has reached zero.
                 await _budget.ReportOutcomeAsync(lease, status, ct);
             }
         }

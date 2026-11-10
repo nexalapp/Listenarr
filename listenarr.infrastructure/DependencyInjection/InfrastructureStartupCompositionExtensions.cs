@@ -94,6 +94,13 @@ public static class InfrastructureStartupCompositionExtensions
                     "[Startup] Named the reason for {Count} download(s) recorded as failed before the reason was kept",
                     repairedPostMigrationData.FailureReasonsClassified);
             }
+            if (repairedPostMigrationData.RetiredNzbKingKeysRestored > 0)
+            {
+                Log.Logger.Warning(
+                    "[Startup] Returned {Count} NZBKing key(s) to the pool that an earlier build retired on a 429; "
+                    + "a refusal now corrects the balance estimate instead of writing the key off",
+                    repairedPostMigrationData.RetiredNzbKingKeysRestored);
+            }
             Log.Logger.Information("[Startup] EF Core migrations applied successfully");
         }
         catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)

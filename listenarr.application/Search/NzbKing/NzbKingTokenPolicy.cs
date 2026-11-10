@@ -27,9 +27,11 @@ namespace Listenarr.Application.Search.NzbKing
     /// NZBKing's token rules, expressed as pure functions.
     ///
     /// NZBKing grants a key 100 tokens, deducts one per query, and returns one per hour
-    /// while below the cap. Hitting zero deletes the key, which can only be replaced by a
-    /// human solving a CAPTCHA — so the cost of overspending is far higher than the cost
-    /// of refusing a query, and this policy is deliberately pessimistic.
+    /// while below the cap. Hitting zero costs the key nothing permanent — NZBKing answers
+    /// 429 until a token returns — so the cost of overspending is a wasted request, not a
+    /// key. What overspending does cost is time: a pool drained of its buffer can only
+    /// serve one query per key per hour afterwards, which is the rate everything metered
+    /// settles at.
     ///
     /// Kept free of clocks and storage so the arithmetic can be tested exhaustively;
     /// callers pass <c>now</c> in and persist what comes out.
@@ -40,9 +42,11 @@ namespace Listenarr.Application.Search.NzbKing
         public const int MaxTokens = 100;
 
         /// <summary>
-        /// Tokens never spent. Our count is an estimate and can drift below NZBKing's
-        /// true figure; a reserve of one would leave drift no room, and being wrong once
-        /// costs the key. Five is cheap insurance.
+        /// Tokens never spent. The estimate drifts above NZBKing's true figure — every
+        /// refusal measured here arrived while it still read twenty to forty — so the
+        /// reserve cannot be sized to absorb that drift and is not asked to. It stops a
+        /// key being hammered the moment its estimate reaches the bottom; a refusal is
+        /// what actually establishes that the real count is zero.
         /// </summary>
         public const int ReserveFloor = 5;
 

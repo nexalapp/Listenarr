@@ -70,8 +70,11 @@ namespace Listenarr.Tests.Features.Api.Features.AbookLink
             _indexers.Setup(i => i.GetEnabledAsync(false, It.IsAny<CancellationToken>())).ReturnsAsync([Abook]);
             Post(AbookParseOutcome.Complete);
             TrustedDownloadCandidate? sent = null;
-            _downloads.Setup(d => d.SendToDownloadClientAsync(It.IsAny<TrustedDownloadCandidate>(), null, 1273))
-                .Callback<TrustedDownloadCandidate, string?, int?>((candidate, _, _) => sent = candidate)
+            _downloads
+                .Setup(d => d.SendToDownloadClientAsync(
+                    It.IsAny<TrustedDownloadCandidate>(), null, 1273, false, false))
+                .Callback<TrustedDownloadCandidate, string?, int?, bool, bool>(
+                    (candidate, _, _, _, _) => sent = candidate)
                 .ReturnsAsync("download-1");
 
             var result = await Send();

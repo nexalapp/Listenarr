@@ -48,8 +48,28 @@ namespace Listenarr.Domain.Search
         /// <summary>A token was spent but the request failed.</summary>
         Failed,
 
-        /// <summary>NZBKing reported the key no longer exists.</summary>
-        KeyDeleted
+        /// <summary>
+        /// Historic: NZBKing answered 429 and that was read as the key being gone.
+        ///
+        /// It is not. Measured against this installation's own keys: twenty-six of them
+        /// were retired on 2026-11-05 on the strength of a 429 each, and every one of
+        /// them answered a search with HTTP 200 and a full feed five days later. A 429
+        /// is NZBKing refusing the request, and it refuses an unknown key and a key with
+        /// no tokens left with the same empty-bodied status, so the two cannot be told
+        /// apart from the response. Nothing sets this any more; the member stays because
+        /// the outcome is stored by name and rows already hold it.
+        /// </summary>
+        KeyDeleted,
+
+        /// <summary>
+        /// NZBKing refused the request, which means the key has nothing left to spend.
+        ///
+        /// This is the one hard fact available about a real balance: our own figure is an
+        /// estimate that drifts high, and a refusal says the true count has reached zero
+        /// whatever the estimate believed. Recorded so the estimate is corrected down to
+        /// nothing rather than the key being written off.
+        /// </summary>
+        Exhausted
     }
 
     /// <summary>

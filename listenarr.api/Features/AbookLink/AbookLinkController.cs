@@ -240,8 +240,14 @@ namespace Listenarr.Api.Features.AbookLink
             // anything older has already been earned back.
             var since = DateTime.UtcNow.AddDays(-1);
             var recent = await _browser.GetNzbKingLedgerAsync(RecentAccessLimit, cancellationToken);
+            // Both kinds of refusal: the budget declining to spend, and NZBKing declining
+            // to serve. The second is the more informative of the two - it is the only
+            // reading available of a real balance - so counting only the first reported a
+            // pool as untroubled on the day NZBKing refused every request it was sent.
             var refusedRecently = recent.Count(a =>
-                a.AttemptedAt >= since && a.Outcome == NzbKingAccessOutcome.DeniedByBudget);
+                a.AttemptedAt >= since
+                && (a.Outcome == NzbKingAccessOutcome.DeniedByBudget
+                    || a.Outcome == NzbKingAccessOutcome.Exhausted));
 
             return Ok(new NzbKingStatusResponse
             {
@@ -332,11 +338,16 @@ namespace Listenarr.Api.Features.AbookLink
             int spendable,
             DateTime? nextRefillAt)
         {
+            // Only reachable for a key a build that read a 429 as deletion retired and that
+            // has not been asked since; the first accepted query clears the flag, and the
+            // startup repair clears it without waiting for one. Worded as the suspicion it
+            // is rather than as a verdict, because the status that set it says nothing
+            // about whether the key still exists.
             if (liveKeys == 0)
             {
                 return keyCount == 1
-                    ? "The key has been deleted by NZBKing. Request a new one and save it against the source."
-                    : $"All {keyCount} keys have been deleted by NZBKing. Request new ones and save them against the source.";
+                    ? "The key was retired after NZBKing refused it. It is tried again on the next start."
+                    : $"All {keyCount} keys were retired after NZBKing refused them. They are tried again on the next start.";
             }
 
             var ceiling = liveKeys * NzbKingTokenPolicy.MaxTokens;
@@ -347,7 +358,7 @@ namespace Listenarr.Api.Features.AbookLink
                 : $" across {liveKeys} keys";
             var lost = deletedKeys == 0
                 ? string.Empty
-                : $" {deletedKeys} further {(deletedKeys == 1 ? "key has" : "keys have")} been deleted.";
+                : $" {deletedKeys} further {(deletedKeys == 1 ? "key is" : "keys are")} retired and will be tried again.";
 
             // One token an hour per key, but only while that key is below its cap - a full
             // key earns nothing, so promising liveKeys an hour would overstate it.

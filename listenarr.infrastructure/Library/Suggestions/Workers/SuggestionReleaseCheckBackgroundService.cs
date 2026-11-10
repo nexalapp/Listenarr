@@ -60,6 +60,12 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
     }
 
     /// <summary>One book to ask the indexers about, wherever it came from.</summary>
+    /// <param name="Asin">The book being asked about.</param>
+    /// <param name="Title">Its title, as the release match and the queue page need it.</param>
+    /// <param name="Authors">Its authors, for the same two.</param>
+    /// <param name="SeriesNumber">Its place in its series, where it has one.</param>
+    /// <param name="RuntimeMinutes">Its runtime, which sizes the candidates it accepts.</param>
+    /// <param name="AudiobookId">The library row, when this is a book already wanted.</param>
     /// <param name="SourceKey">
     /// Which followed list this book came from, keyed "kind" or "kind:sectionId" exactly
     /// as auto-grab keys its sources - so the order a person sets in the grab-order modal

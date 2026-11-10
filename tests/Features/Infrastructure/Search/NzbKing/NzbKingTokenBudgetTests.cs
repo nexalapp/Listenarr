@@ -158,9 +158,18 @@ public sealed class NzbKingTokenBudgetTests : BaseTests
     }
 
     [Fact]
-    public async Task ReportOutcomeAsync_TreatsA429AsDeletionAndBlocksFurtherSpending()
+    public async Task ReportOutcomeAsync_TreatsA429AsAnEmptyAllowanceRatherThanALostKey()
     {
-        await WithBudgetAsync(async (_, budget) =>
+        // This is the bug that cost five days. A 429 was read as NZBKing destroying the
+        // key, so the first refusal retired it for good - and NZBKing answers 429 for a
+        // key with nothing left exactly as it does for one it has never heard of, with the
+        // same empty body. Twenty-six keys were retired here over nine hours on
+        // 2026-11-05, every one of them answered a search normally five days later, and
+        // nothing metered could be resolved in between.
+        //
+        // What the status does establish is the balance: NZBKing refused, so the real
+        // count is zero whatever the estimate read. Correct the estimate; keep the key.
+        await WithBudgetAsync(async (createContext, budget) =>
         {
             var lease = await budget.TryAcquireAsync(ApiKey, NzbKingAccessPurpose.Grab, "a book");
             Assert.True(lease.Granted);
@@ -169,11 +178,82 @@ public sealed class NzbKingTokenBudgetTests : BaseTests
 
             var status = await budget.GetStatusAsync(ApiKey);
             Assert.NotNull(status);
-            Assert.True(status!.KeyDeleted);
+            Assert.False(status!.KeyDeleted);
+            Assert.Equal(0, status.EstimatedBalance);
 
-            var afterDeletion = await budget.TryAcquireAsync(ApiKey, NzbKingAccessPurpose.Grab, "another");
-            Assert.False(afterDeletion.Granted);
-            Assert.Contains("deleted", afterDeletion.Reason, StringComparison.OrdinalIgnoreCase);
+            var refused = await budget.TryAcquireAsync(ApiKey, NzbKingAccessPurpose.Grab, "another");
+            Assert.False(refused.Granted);
+            Assert.DoesNotContain("deleted", refused.Reason ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+
+            await using var db = createContext();
+            var recorded = await db.NzbKingApiAccesses.AsNoTracking().ToListAsync();
+            Assert.Contains(recorded, access => access.Outcome == NzbKingAccessOutcome.Exhausted);
+            Assert.DoesNotContain(recorded, access => access.Outcome == NzbKingAccessOutcome.KeyDeleted);
+        });
+    }
+
+    [Fact]
+    public async Task ReportOutcomeAsync_AKeyRefusedOnceSpendsAgainOnceItsTokensHaveReturned()
+    {
+        // The other half of the same bug, and the half that makes the pool self-pacing:
+        // a refusal costs the key its estimate, not its life, so the hours that follow
+        // earn it back. Without this a single refusal is indistinguishable from a deletion
+        // in effect, whatever the flag says.
+        await WithBudgetAsync(async (createContext, _) =>
+        {
+            var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            var time = new FixedTimeProvider(start);
+            var budget = CreateBudget(createContext(), time);
+
+            var lease = await budget.TryAcquireAsync(ApiKey, NzbKingAccessPurpose.Grab, "a book");
+            await budget.ReportOutcomeAsync(lease, 429);
+
+            // One hour is not enough: the reserve is below the balance an hour buys, and
+            // refusing until the key is clear of its floor is the point of the reserve.
+            time.Now = start.AddHours(1);
+            Assert.False((await budget.TryAcquireAsync(ApiKey, NzbKingAccessPurpose.Grab, "too soon")).Granted);
+
+            // Clear of the reserve, so the key pays again. The accrual runs from the
+            // refusal rather than from the stale anchor, which is what stops the hours
+            // before it being handed back as though it had not happened.
+            time.Now = start.AddHours(NzbKingTokenPolicy.ReserveFloor + 2);
+            var recovered = await budget.TryAcquireAsync(ApiKey, NzbKingAccessPurpose.Grab, "later");
+
+            Assert.True(recovered.Granted);
+        });
+    }
+
+    [Fact]
+    public async Task ReportOutcomeAsync_AnAcceptedQueryReturnsAKeyAnOlderBuildRetired()
+    {
+        // The way back for an installation upgraded with its whole pool already written
+        // off. The startup repair clears the flag without waiting, but a key that answers
+        // is proof on its own, and proof that needs nobody to notice.
+        await WithBudgetAsync(async (createContext, budget) =>
+        {
+            var lease = await budget.TryAcquireAsync(ApiKey, NzbKingAccessPurpose.Grab, "a book");
+
+            await using (var seed = createContext())
+            {
+                var state = await seed.NzbKingKeyStates.SingleAsync();
+                state.KeyDeletedAt = new DateTime(2026, 11, 5, 7, 15, 0, DateTimeKind.Utc);
+                await seed.SaveChangesAsync();
+            }
+
+            // Read back through a budget that has not already tracked the row, exactly as
+            // the next request's scope would. Reporting through the context that spent the
+            // token would clear a flag its identity map never saw.
+            var upgraded = CreateBudget(
+                createContext(),
+                new FixedTimeProvider(new DateTimeOffset(2026, 11, 10, 0, 0, 0, TimeSpan.Zero)));
+
+            Assert.True((await upgraded.GetStatusAsync(ApiKey))!.KeyDeleted);
+
+            await upgraded.ReportOutcomeAsync(lease, 200);
+
+            var status = await upgraded.GetStatusAsync(ApiKey);
+            Assert.NotNull(status);
+            Assert.False(status!.KeyDeleted);
         });
     }
 
@@ -346,15 +426,15 @@ public sealed class NzbKingTokenBudgetTests : BaseTests
     }
 
     [Fact]
-    public async Task TryAcquireFromPoolAsync_SkipsADeletedKeyAndSpendsALiveOne()
+    public async Task TryAcquireFromPoolAsync_SkipsAKeyNzbKingJustRefusedAndSpendsAnother()
     {
         await WithBudgetAsync(async (_, budget) =>
         {
-            var lease = await budget.TryAcquireAsync("dead", NzbKingAccessPurpose.Grab, "a book");
+            var lease = await budget.TryAcquireAsync("refused", NzbKingAccessPurpose.Grab, "a book");
             await budget.ReportOutcomeAsync(lease, 429);
 
             var pool = await budget.TryAcquireFromPoolAsync(
-                ["dead", "live"], NzbKingAccessPurpose.Grab, "another");
+                ["refused", "live"], NzbKingAccessPurpose.Grab, "another");
 
             Assert.True(pool.Lease.Granted);
             Assert.Equal("live", pool.ApiKey);
@@ -390,8 +470,11 @@ public sealed class NzbKingTokenBudgetTests : BaseTests
     }
 
     [Fact]
-    public async Task TryAcquireFromPoolAsync_SaysTheKeysAreDeletedWhenEveryOneIsGone()
+    public async Task TryAcquireFromPoolAsync_CallsAPoolNzbKingRefusedEverywhereExhausted()
     {
+        // Not deleted. Every key in the pool having nothing left is a wait, and saying so
+        // is the difference between an operator waiting an hour and an operator going off
+        // to request twenty-six new keys and solve twenty-six CAPTCHAs for nothing.
         await WithBudgetAsync(async (_, budget) =>
         {
             foreach (var key in new[] { "key-a", "key-b" })
@@ -404,7 +487,49 @@ public sealed class NzbKingTokenBudgetTests : BaseTests
                 ["key-a", "key-b"], NzbKingAccessPurpose.Grab, "another");
 
             Assert.False(pool.Lease.Granted);
-            Assert.Contains("deleted", pool.Lease.Reason, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("exhausted", pool.Lease.Reason, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("deleted", pool.Lease.Reason ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    [Fact]
+    public async Task TryAcquireFromPoolAsync_RecordsOneRefusalForADryPoolRatherThanOnePerKey()
+    {
+        // Measured on the installation: with the pool unable to pay, every request walked
+        // all twenty-six keys and wrote a ledger row for each - 2,340 rows an hour, which
+        // buried the spends either side of them and wrote a transaction per key for a
+        // verdict already known. A key below the reserve cannot be helped by being asked,
+        // because nothing raises a balance between the snapshot and the attempt.
+        await WithBudgetAsync(async (createContext, budget) =>
+        {
+            var keys = Enumerable.Range(0, 6).Select(i => $"key-{i}").ToList();
+            var spendable = NzbKingTokenPolicy.MaxTokens - NzbKingTokenPolicy.ReserveFloor;
+
+            foreach (var key in keys)
+            {
+                for (var i = 0; i < spendable; i++)
+                {
+                    await budget.TryAcquireAsync(key, NzbKingAccessPurpose.Grab, $"book {i}");
+                }
+            }
+
+            int RefusalCount(List<NzbKingApiAccess> rows) =>
+                rows.Count(access => access.Outcome == NzbKingAccessOutcome.DeniedByBudget);
+
+            await using var db = createContext();
+            var before = RefusalCount(await db.NzbKingApiAccesses.AsNoTracking().ToListAsync());
+
+            var pool = await budget.TryAcquireFromPoolAsync(keys, NzbKingAccessPurpose.Grab, "one too many");
+
+            Assert.False(pool.Lease.Granted);
+
+            await using var after = createContext();
+            var added = RefusalCount(await after.NzbKingApiAccesses.AsNoTracking().ToListAsync()) - before;
+
+            // One, not one per key - and still one rather than none, so the refusal keeps
+            // the ledger row that says something was asked for and declined.
+            Assert.Equal(1, added);
+            Assert.NotNull(pool.Lease.AccessId);
         });
     }
 
@@ -502,10 +627,12 @@ public sealed class NzbKingTokenBudgetTests : BaseTests
     }
 
     [Fact]
-    public async Task TryAcquireFromPoolAsync_AKeyFoundDeadWhileSpendingIsReportedAsDeleted()
+    public async Task TryAcquireFromPoolAsync_AKeyFoundRetiredWhileSpendingSaysSo()
     {
-        // Reporting the ranking's view instead would tell the operator to wait for a
-        // refill that is never coming, when what they have to do is replace the key.
+        // The snapshot said the key could pay and the spend found it retired. The
+        // attempt's own verdict is what gets reported: the ranking read the ledger a
+        // moment earlier, and this is the path by which a pool retired by an older build
+        // is described as retired rather than as waiting for a refill.
         var toasts = new Mock<IToastService>();
         var budget = new NzbKingTokenBudget(
             new LedgerDeletedOnlyWhenSpending(),
@@ -518,9 +645,9 @@ public sealed class NzbKingTokenBudgetTests : BaseTests
         var pool = await budget.TryAcquireFromPoolAsync(["key"], NzbKingAccessPurpose.Grab, "a book");
 
         Assert.False(pool.Lease.Granted);
-        Assert.Contains("deleted", pool.Lease.Reason, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("retired", pool.Lease.Reason, StringComparison.OrdinalIgnoreCase);
         toasts.Verify(t => t.PublishToastAsync(
-            "error", It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int?>()),
+            "warning", It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int?>()),
             Times.Once);
     }
 

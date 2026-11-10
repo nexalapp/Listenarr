@@ -65,6 +65,8 @@ internal static class ListenarrDatabaseMigrationPreflight
         // is grabbed by this - it only names what already happened.
         var failureReasonsClassified = ClassifyRecordedFailures(context);
 
+        var retiredKeysRestored = RestoreRetiredNzbKingKeys(context);
+
         var applied = context.Database.GetAppliedMigrations()
             .ToHashSet(StringComparer.Ordinal);
         if (!applied.Contains(DurableFilesystemRecoveryMigrationId))
@@ -72,7 +74,8 @@ internal static class ListenarrDatabaseMigrationPreflight
             return new ListenarrDatabasePostMigrationRepairResult(
                 0,
                 auditVerdictsRenamed,
-                failureReasonsClassified);
+                failureReasonsClassified,
+                retiredKeysRestored);
         }
 
         using var transaction = context.Database.BeginTransaction();
@@ -99,7 +102,47 @@ internal static class ListenarrDatabaseMigrationPreflight
         return new ListenarrDatabasePostMigrationRepairResult(
             moveJobsRepaired,
             auditVerdictsRenamed,
-            failureReasonsClassified);
+            failureReasonsClassified,
+            retiredKeysRestored);
+    }
+
+    /// <summary>
+    /// Returns every NZBKing key an earlier build retired on the strength of a 429.
+    ///
+    /// A 429 is NZBKing declining to serve a request, and it declines a key with no tokens
+    /// left and a key it has never heard of with the same empty-bodied status - so it can
+    /// establish that an allowance is spent and never that a key is gone. Read as deletion
+    /// it retired this installation's whole pool of twenty-six keys over nine hours on
+    /// 2026-11-05, each at the first refusal, and nothing metered could be resolved for the
+    /// five days until every one of them was measured answering a search normally.
+    ///
+    /// Only the flag is cleared; balances are left where they stand. A key that really is
+    /// spent says so at the next request, and that refusal now corrects the estimate to
+    /// zero rather than writing the key off. Ungated and idempotent: it matches nothing on
+    /// a database where no key was ever retired, and nothing again once it has run.
+    /// </summary>
+    internal static int RestoreRetiredNzbKingKeys(ListenArrDbContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        var retired = context.NzbKingKeyStates
+            .Where(state => state.KeyDeletedAt != null)
+            .ToList();
+
+        if (retired.Count == 0)
+        {
+            return 0;
+        }
+
+        var now = DateTime.UtcNow;
+        foreach (var state in retired)
+        {
+            state.KeyDeletedAt = null;
+            state.UpdatedAt = now;
+        }
+
+        context.SaveChanges();
+        return retired.Count;
     }
 
     /// <summary>
@@ -152,4 +195,5 @@ internal readonly record struct ListenarrDatabaseMigrationPreflightResult(
 internal readonly record struct ListenarrDatabasePostMigrationRepairResult(
     int MoveJobsRepaired,
     int AuditVerdictsRenamed,
-    int FailureReasonsClassified);
+    int FailureReasonsClassified,
+    int RetiredNzbKingKeysRestored);
