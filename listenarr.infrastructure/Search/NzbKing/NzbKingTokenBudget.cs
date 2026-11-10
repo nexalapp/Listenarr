@@ -140,7 +140,8 @@ namespace Listenarr.Infrastructure.Search.NzbKing
                     keysByFingerprint[ordered[0].Fingerprint], purpose, query, announce: false, ct));
             }
 
-            return new NzbKingPoolLease(await AnnouncePoolRefusalAsync(refusals), ApiKey: null);
+            return new NzbKingPoolLease(
+                await AnnouncePoolRefusalAsync(refusals, members.Count), ApiKey: null);
         }
 
         /// <summary>
@@ -231,7 +232,8 @@ namespace Listenarr.Infrastructure.Search.NzbKing
         /// key to generalise about.
         /// </summary>
         private async Task<NzbKingTokenLease> AnnouncePoolRefusalAsync(
-            IReadOnlyList<(NzbKingTokenLease Lease, bool KeyDeleted)> refusals)
+            IReadOnlyList<(NzbKingTokenLease Lease, bool KeyDeleted)> refusals,
+            int poolSize)
         {
             var lastRefusal = refusals[^1].Lease;
 
@@ -245,8 +247,16 @@ namespace Listenarr.Infrastructure.Search.NzbKing
                 }
                 else
                 {
+                    // The pool size, not the attempt count. Only one key is asked when the
+                    // snapshot has already priced the rest out, and reporting that as one
+                    // key's allowance would have an operator looking for the other
+                    // twenty-five that are just as empty.
+                    var scope = poolSize > 1
+                        ? $"All {poolSize} keys are at their floor."
+                        : "Held back to protect the key.";
+
                     await Notify("warning", "NZBKing allowance exhausted",
-                        $"Held back to protect the key. One token returns every hour; the next at {lastRefusal.NextRefillAt:HH:mm}.");
+                        $"{scope} One token returns every hour per key; the next at {lastRefusal.NextRefillAt:HH:mm}.");
                 }
 
                 return lastRefusal;

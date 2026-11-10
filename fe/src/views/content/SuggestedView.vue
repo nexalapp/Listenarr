@@ -93,8 +93,11 @@
       </button>
     </div>
 
+    <!-- The queue: what auto-grab is doing and what is holding it, read live -->
+    <AcquisitionQueueTab v-if="activeTab === 'queue'" />
+
     <!-- Found on disk: its own data, not the catalogue snapshot -->
-    <FoundBooksTab v-if="activeTab === 'found'" />
+    <FoundBooksTab v-else-if="activeTab === 'found'" />
 
     <!-- The two outward-looking tabs: their own data too, fetched on a cadence -->
     <DiscoverTab
@@ -285,6 +288,7 @@ import { Checkbox } from '@/components/form'
 import AddLibraryModal from '@/components/domain/audiobook/AddLibraryModal.vue'
 import ManualSearchModal from '@/components/domain/search/ManualSearchModal.vue'
 import SuggestedBookCard from '@/components/domain/audiobook/SuggestedBookCard.vue'
+import AcquisitionQueueTab from '@/components/domain/audiobook/AcquisitionQueueTab.vue'
 import FoundBooksTab from '@/components/domain/audiobook/FoundBooksTab.vue'
 import DiscoverTab from '@/components/domain/audiobook/DiscoverTab.vue'
 import AutoGrabPanel from '@/components/domain/audiobook/AutoGrabPanel.vue'
@@ -306,7 +310,7 @@ import type {
   SuggestionSnapshot,
 } from '@/types'
 
-type TabId = 'authors' | 'series' | 'related' | 'found' | 'discover' | 'abook'
+type TabId = 'authors' | 'series' | 'related' | 'found' | 'discover' | 'abook' | 'queue'
 
 const toast = useToast()
 const foundBooks = useFoundBooksStore()
@@ -318,7 +322,15 @@ const error = ref<string | null>(null)
 const route = useRoute()
 const router = useRouter()
 
-const TAB_IDS: readonly TabId[] = ['authors', 'series', 'related', 'found', 'discover', 'abook']
+const TAB_IDS: readonly TabId[] = [
+  'authors',
+  'series',
+  'related',
+  'found',
+  'discover',
+  'abook',
+  'queue',
+]
 const isTabId = (value: unknown): value is TabId => TAB_IDS.includes(value as TabId)
 
 // The open tab lives in the path, so Back returns to the tab that was open and a
@@ -431,7 +443,31 @@ const tabs = computed(() => [
     label: 'Newly posted',
     count: 0,
   },
+  // The one count here that is a backlog rather than a page of results, which is why
+  // it is worth showing: it is how many books are waiting on a verdict right now.
+  {
+    id: 'queue' as TabId,
+    label: 'Queue',
+    count: queueDepth.value,
+  },
 ])
+
+/**
+ * How many books are waiting for a verdict, for the tab's own badge.
+ *
+ * Read here rather than taken from the tab's component: the number has to be on the
+ * button before the tab is opened, which is the whole point of putting it there.
+ */
+const queueDepth = ref(0)
+let queuePoll: number | null = null
+
+async function readQueueDepth() {
+  try {
+    queueDepth.value = (await apiService.getAcquisitionQueue()).queued
+  } catch {
+    // A badge is not worth an error. Leave the last figure standing.
+  }
+}
 
 /** The two tabs that fetch from a source rather than from the cached catalogues. */
 const isDiscoveryTab = computed(() => activeTab.value === 'discover' || activeTab.value === 'abook')
@@ -675,12 +711,20 @@ function handleAdded(audiobook: Audiobook) {
 
 onMounted(async () => {
   void autoGrab.load()
+  // The Queue badge, on the same reasoning as the Found one: a backlog figure that
+  // only appears once the tab is open cannot be what makes anyone open it. Half a
+  // minute, because the tab itself polls at five seconds when it is the one on show.
+  void readQueueDepth()
+  queuePoll = window.setInterval(readQueueDepth, 30000)
   // The Found pill counts what is offered on disk; loading it here means the count
   // is right before the tab is opened, and the tab's own mount reuses the store.
   await Promise.all([load(), pollRefresh(), foundBooks.load()])
 })
 
-onBeforeUnmount(stopPolling)
+onBeforeUnmount(() => {
+  stopPolling()
+  if (queuePoll !== null) window.clearInterval(queuePoll)
+})
 </script>
 
 <style scoped>

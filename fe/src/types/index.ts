@@ -1162,6 +1162,54 @@ export interface AbookThankBudget {
   nextAllowedAt: string | null
 }
 
+/**
+ * What the acquisition pipeline is doing this second, and what is holding it.
+ *
+ * Served whole rather than assembled from the budget endpoints it overlaps with: the
+ * question the page answers is "why is this book not moving", and an answer stitched
+ * from four requests taken at four moments cannot be relied on to be consistent with
+ * itself.
+ */
+export interface AcquisitionQueue {
+  /** False when the background loops are off, which is a real state and not an error. */
+  checking: boolean
+  inFlight: Array<{ asin: string; title: string; sourceKey: string | null }>
+  queued: number
+  budgets: {
+    abookThanks: {
+      usedThisHour: number
+      usedToday: number
+      perHour: number
+      allowed: boolean
+      reason: string | null
+      nextAllowedAt: string | null
+    }
+    nzbKing: {
+      keys: number
+      tokens: number
+      /** One token returns per key per hour, so the key count is the sustained rate. */
+      perHour: number
+      nextRefillAt: string | null
+    }
+    lanes: Array<{
+      key: string
+      label: string
+      limit: number | null
+      running: number
+      waiting: number
+      note: string | null
+    }>
+  }
+  rates: { checkedLastHour: number; foundLastHour: number }
+  sections: Array<{
+    key: string
+    kind: string
+    sectionId: string | null
+    position: number
+    enabled: boolean
+  }>
+}
+
 export type AutoGrabKind = 'authors' | 'series' | 'discover' | 'abook'
 
 export interface AutoGrabSource {

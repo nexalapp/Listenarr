@@ -68,6 +68,7 @@ import type {
   AutoGrabSettings,
   AutoGrabPlan,
   AbookThankBudget,
+  AcquisitionQueue,
   BackgroundTask,
   WorkLane,
   JobPriorityOrder,
@@ -520,6 +521,16 @@ class ApiService {
   /** What a run would add right now. Adds nothing. */
   async getAutoGrabPreview(): Promise<AutoGrabPlan> {
     return this.request<AutoGrabPlan>('/autograb/preview')
+  }
+
+  /**
+   * What the acquisition pipeline is doing, and what is holding it back.
+   *
+   * Read on a cadence by the queue tab. Cheap: it reads the stored checks and the
+   * budgets, and spends no allowance of any kind to answer.
+   */
+  async getAcquisitionQueue(): Promise<AcquisitionQueue> {
+    return this.request<AcquisitionQueue>('/autograb/queue')
   }
 
   async getAbookThankBudget(): Promise<AbookThankBudget> {
