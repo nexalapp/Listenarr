@@ -30,6 +30,63 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
         private static readonly DateTime Now = new(2026, 10, 24, 0, 0, 0, DateTimeKind.Utc);
         private static readonly TimeSpan Week = TimeSpan.FromDays(7);
 
+        [Fact]
+        public void TheConcurrencyCeilingIsClampedRatherThanTrusted()
+        {
+            // Four by default. Zero or a negative is somebody turning it off by mistake
+            // rather than asking for no checks at all - that is what the interval is for -
+            // and the upper bound keeps a typo from queueing a thousand books against two
+            // abook.link read slots.
+            Assert.Equal(4, SuggestionReleaseCheckProcessor.ConcurrencyFrom(new ApplicationSettings()));
+            Assert.Equal(4, SuggestionReleaseCheckProcessor.ConcurrencyFrom(null));
+            Assert.Equal(1, SuggestionReleaseCheckProcessor.ConcurrencyFrom(
+                new ApplicationSettings { SuggestionReleaseCheckConcurrency = 0 }));
+            Assert.Equal(1, SuggestionReleaseCheckProcessor.ConcurrencyFrom(
+                new ApplicationSettings { SuggestionReleaseCheckConcurrency = -5 }));
+            Assert.Equal(16, SuggestionReleaseCheckProcessor.ConcurrencyFrom(
+                new ApplicationSettings { SuggestionReleaseCheckConcurrency = 999 }));
+            Assert.Equal(2, SuggestionReleaseCheckProcessor.ConcurrencyFrom(
+                new ApplicationSettings { SuggestionReleaseCheckConcurrency = 2 }));
+        }
+
+        [Fact]
+        public void ASuggestedBookCarriesTheListItCameFrom()
+        {
+            // The grab order keys its lists "kind" or "kind:sectionId"; a target has to
+            // say which one it came from or the order cannot be applied to this queue.
+            var targets = SuggestionReleaseCheckProcessor
+                .Due(Snapshot([Book("A1")], [Book("S1")]), Checks(), Now, Week)
+                .ToList();
+
+            Assert.Equal("series", targets.Single(t => t.Asin == "S1").SourceKey);
+            Assert.Equal("authors", targets.Single(t => t.Asin == "A1").SourceKey);
+        }
+
+        [Fact]
+        public void ADiscoveredBookCarriesItsSection()
+        {
+            var targets = SuggestionReleaseCheckProcessor
+                .DueInDiscover(
+                    [(Book("D1"), "discover:18580606011"), (Book("B1"), "abook:9")],
+                    Checks(), Now, Week)
+                .ToList();
+
+            Assert.Equal("discover:18580606011", targets.Single(t => t.Asin == "D1").SourceKey);
+            Assert.Equal("abook:9", targets.Single(t => t.Asin == "B1").SourceKey);
+        }
+
+        [Fact]
+        public void TheLibrarysOwnMissingBooksAreNotAFollowedList()
+        {
+            // They are checked first whatever the order says, so they carry no key - and
+            // a key would be wrong: no list in the modal names them.
+            var targets = SuggestionReleaseCheckProcessor
+                .DueInLibrary([LibraryBook("wanted")], Checks(), Now, Week)
+                .ToList();
+
+            Assert.All(targets, target => Assert.Null(target.SourceKey));
+        }
+
         private static LibraryAudiobookListItem LibraryBook(
             string asin, bool wanted = true, bool unobtainable = false) => new()
             {

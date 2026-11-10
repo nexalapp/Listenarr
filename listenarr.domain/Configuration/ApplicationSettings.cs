@@ -195,11 +195,27 @@ namespace Listenarr.Domain.Configuration
         public int SuggestionsBackgroundFetchIntervalMinutes { get; set; } = 1;
 
         // Seconds between background checks of one suggested book for a release an
-        // indexer holds. Each check is one abook.link search (which reads up to 15
-        // topics) and, when that finds nothing, one search of each Newznab indexer;
-        // half a minute walks a few thousand suggestions in a day without leaning on any
-        // of them. Zero turns it off.
-        public int SuggestionReleaseCheckIntervalSeconds { get; set; } = 30;
+        // indexer holds. Zero turns checking off entirely.
+        //
+        // This was the only thing pacing the checker, and it was the wrong thing: it
+        // capped the work at 120 books an hour while the abook.link read lane (two at a
+        // time) sat idle and the thank budget ran at a third of its allowance. The lanes
+        // and the budgets are the real limits and they refuse or wait on their own terms;
+        // a sleep on top of them only decides how much of that capacity goes unused.
+        //
+        // Kept as a floor between one book and the next rather than a governor, so an
+        // installation with one indexer and no lanes worth speaking of can still slow
+        // itself down. Default zero: let the budgets decide.
+        public int SuggestionReleaseCheckIntervalSeconds { get; set; }
+
+        // How many availability checks may be in flight at once.
+        //
+        // The budgets are what stop the work - abook.link's two read slots and 120 thanks
+        // an hour, NZBKing's token refill, four Newznab queries - and each pauses only the
+        // books that need it, so a run of NZBgeek books is not held up by a spent thank
+        // allowance. This is the ceiling on how many may be queued against those limits at
+        // once, not a target: most will be waiting on a lane most of the time.
+        public int SuggestionReleaseCheckConcurrency { get; set; } = 4;
 
         // Which sections each discovery tab draws from, keyed by source: the Audible
         // chart categories to follow, and the abook.link boards to watch. One column

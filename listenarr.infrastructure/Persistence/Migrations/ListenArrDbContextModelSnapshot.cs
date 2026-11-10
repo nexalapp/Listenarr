@@ -2681,6 +2681,11 @@ namespace Listenarr.Infrastructure.Persistence.Migrations
                     b.Property<bool>("ShowCompletedExternalDownloads")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("SuggestionReleaseCheckConcurrency")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(4);
+
                     b.Property<int>("SuggestionReleaseCheckIntervalSeconds")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")

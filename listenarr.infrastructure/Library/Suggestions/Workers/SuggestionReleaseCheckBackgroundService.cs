@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+using Listenarr.Application.Audiobooks.AutoGrab;
 using Listenarr.Domain.Audiobooks.Discover;
 using Listenarr.Application.Audiobooks.Discover;
 using Listenarr.Application.Audiobooks.Suggestions;
@@ -59,13 +60,20 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
     }
 
     /// <summary>One book to ask the indexers about, wherever it came from.</summary>
+    /// <param name="SourceKey">
+    /// Which followed list this book came from, keyed "kind" or "kind:sectionId" exactly
+    /// as auto-grab keys its sources - so the order a person sets in the grab-order modal
+    /// can be applied here too. Null for the library's own missing books, which are not a
+    /// followed list and are checked first regardless.
+    /// </param>
     internal sealed record AvailabilityCheckTarget(
         string Asin,
         string Title,
         IReadOnlyList<string> Authors,
         string? SeriesNumber = null,
         int? RuntimeMinutes = null,
-        int? AudiobookId = null);
+        int? AudiobookId = null,
+        string? SourceKey = null);
 
     public interface ISuggestionReleaseCheckProcessor
     {
@@ -75,6 +83,7 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
     public class SuggestionReleaseCheckProcessor(
         ILogger<SuggestionReleaseCheckProcessor> logger,
         IServiceScopeFactory serviceScopeFactory,
+        IAutoGrabTrigger autoGrab,
         TimeProvider timeProvider) : ISuggestionReleaseCheckProcessor
     {
         /// <summary>
@@ -103,6 +112,10 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
         private readonly Queue<AvailabilityCheckTarget> _work = new();
         private DateTime? _workBuiltAt;
         private DateTime? _lastCheckAt;
+        private volatile IReadOnlyList<AvailabilityCheckTarget> _inFlight = [];
+
+        /// <summary>How many books are still queued behind what is in flight.</summary>
+        public int Queued => _work.Count;
 
         public async Task RunCycleAsync(CancellationToken cancellationToken)
         {
@@ -111,13 +124,15 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 .GetRequiredService<IConfigurationService>()
                 .GetApplicationSettingsAsync();
             var interval = settings.SuggestionReleaseCheckIntervalSeconds;
-            if (interval <= 0)
+            if (interval < 0)
             {
                 return;
             }
 
             var now = timeProvider.GetUtcNow().UtcDateTime;
-            if (_lastCheckAt.HasValue && now - _lastCheckAt.Value < TimeSpan.FromSeconds(interval))
+            if (interval > 0
+                && _lastCheckAt.HasValue
+                && now - _lastCheckAt.Value < TimeSpan.FromSeconds(interval))
             {
                 return;
             }
@@ -138,12 +153,18 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                     .GetRequiredService<ILibraryListService>()
                     .GetAllAsync();
                 var discover = scope.ServiceProvider.GetRequiredService<IDiscoverService>();
-                var discovered = new List<SuggestedBook>();
+                var discovered = new List<(SuggestedBook Book, string SourceKey)>();
                 foreach (var source in new[] { DiscoverSources.AudibleCharts, DiscoverSources.AbookLink })
                 {
+                    // The section is kept, not flattened away: it is what ties a
+                    // discovered book to the followed list the grab order names.
+                    var kind = source == DiscoverSources.AudibleCharts
+                        ? AutoGrabSources.Discover
+                        : AutoGrabSources.AbookLink;
                     var feed = await discover.GetFeedAsync(source, cancellationToken);
                     discovered.AddRange(feed.Sections.SelectMany(section =>
-                        section.Books.Select(entry => entry.Book)));
+                        section.Books.Select(entry =>
+                            (entry.Book, SourceKey: $"{kind}:{section.SectionId}"))));
                 }
 
                 _work.Clear();
@@ -151,15 +172,27 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 // there are suggestions, and their answer decides whether a book stands in
                 // the Wanted list or sits in the collapsed group beneath it.
                 var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                // Everything after them is checked in the order the grab-order modal sets.
+                // That order was always meant to govern this queue as well as auto-grab's;
+                // it governed only auto-grab's, so a person who put a board first saw it
+                // checked whenever this list happened to reach it. A list not named keeps
+                // its place behind the ones that are.
+                var order = AutoGrabSettingsJson.Read(settings.AutoGrabSettingsJson).Sources
+                    .Select((source, index) => (Key: KeyOf(source), Index: index))
+                    .ToDictionary(pair => pair.Key, pair => pair.Index, StringComparer.OrdinalIgnoreCase);
                 // Discover and Newly posted come last. They are the longest lists and the
                 // least urgent - nobody is waiting on a chart entry the way they wait on a
                 // gap in a series they have started - but they were in no list at all, so
                 // a book that appeared only there was never asked about and sat on
                 // "Checking indexers" for as long as it was offered. Measured 2026-11-03:
                 // 2,444 of 2,633 discovered books had never been checked.
+                var followed = Due(snapshot, checks, now, notFoundRecheck)
+                    .Concat(DueInDiscover(discovered, checks, now, notFoundRecheck))
+                    .OrderBy(target => Rank(target.SourceKey, order));
+
                 foreach (var target in DueInLibrary(library, checks, now, notFoundRecheck)
-                    .Concat(Due(snapshot, checks, now, notFoundRecheck))
-                    .Concat(DueInDiscover(discovered, checks, now, notFoundRecheck)))
+                    .Concat(followed))
                 {
                     if (seen.Add(target.Asin))
                     {
@@ -170,12 +203,46 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 _workBuiltAt = now;
             }
 
-            if (!_work.TryDequeue(out var next))
+            // As many as the ceiling allows, together. Each one waits on the lanes and
+            // budgets it actually needs - two abook.link reads, four indexer queries, a
+            // thank allowance, a token - so a book resolving on NZBgeek is never held up
+            // by a spent thank budget. The ceiling bounds how many may be queued against
+            // those limits at once; it is not a rate.
+            var batch = new List<AvailabilityCheckTarget>();
+            var ceiling = ConcurrencyFrom(settings);
+            while (batch.Count < ceiling && _work.TryDequeue(out var queued))
+            {
+                batch.Add(queued);
+            }
+
+            if (batch.Count == 0)
             {
                 return;
             }
 
             _lastCheckAt = now;
+            _inFlight = batch;
+            try
+            {
+                await Task.WhenAll(batch.Select(target => CheckOneAsync(target, cancellationToken)));
+            }
+            finally
+            {
+                _inFlight = [];
+            }
+        }
+
+        /// <summary>How many checks may be in flight, clamped; one is still a valid choice.</summary>
+        internal static int ConcurrencyFrom(ApplicationSettings? settings) =>
+            Math.Clamp(settings?.SuggestionReleaseCheckConcurrency ?? 4, 1, 16);
+
+        /// <summary>What is being checked right now, for the page that shows the queue.</summary>
+        public IReadOnlyList<string> InFlight =>
+            [.. _inFlight.Select(target => target.Asin)];
+
+        private async Task CheckOneAsync(AvailabilityCheckTarget next, CancellationToken cancellationToken)
+        {
+            using var scope = serviceScopeFactory.CreateScope();
             try
             {
                 var release = await scope.ServiceProvider
@@ -186,6 +253,18 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 logger.LogDebug(
                     "Release availability check for '{Title}' ({Asin}): {Status} {Detail}",
                     next.Title, next.Asin, release.Status, release.Detail);
+
+                // Finding a release is the event auto-grab exists to act on, and it used
+                // to learn about it up to an hour later, on its own sweep. The trigger was
+                // written for exactly this shape - a standing request honoured at the next
+                // minute tick - and only the settings page ever called it, so a book found
+                // here waited out the interval for no reason. Auto-grab decides for itself
+                // whether the book is in a followed list and whether it is switched on; all
+                // this says is that there is something new to look at.
+                if (release.Status == SuggestionReleaseStatus.Found)
+                {
+                    autoGrab.RunNow();
+                }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -211,11 +290,14 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
         {
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             return snapshot.Series.SelectMany(group => group.Missing)
-                .Concat(snapshot.Authors.SelectMany(group => group.Missing))
-                .Where(book => !string.IsNullOrWhiteSpace(book.Asin) && seen.Add(book.Asin.Trim()))
-                .Where(book => IsDue(book.Asin!.Trim(), checks, now, notFoundRecheck))
-                .Select(book => new AvailabilityCheckTarget(
-                    book.Asin!.Trim(), book.Title, book.Authors, book.SeriesNumber, book.Runtime));
+                    .Select(book => (Book: book, Key: AutoGrabSources.Series))
+                .Concat(snapshot.Authors.SelectMany(group => group.Missing)
+                    .Select(book => (Book: book, Key: AutoGrabSources.Authors)))
+                .Where(pair => !string.IsNullOrWhiteSpace(pair.Book.Asin) && seen.Add(pair.Book.Asin.Trim()))
+                .Where(pair => IsDue(pair.Book.Asin!.Trim(), checks, now, notFoundRecheck))
+                .Select(pair => new AvailabilityCheckTarget(
+                    pair.Book.Asin!.Trim(), pair.Book.Title, pair.Book.Authors,
+                    pair.Book.SeriesNumber, pair.Book.Runtime, SourceKey: pair.Key));
         }
 
         /// <summary>
@@ -250,18 +332,35 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
         /// queue.
         /// </summary>
         internal static IEnumerable<AvailabilityCheckTarget> DueInDiscover(
-            IEnumerable<SuggestedBook> discovered,
+            IEnumerable<(SuggestedBook Book, string SourceKey)> discovered,
             IReadOnlyDictionary<string, SuggestionRelease> checks,
             DateTime now,
             TimeSpan notFoundRecheck)
         {
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             return discovered
-                .Where(book => !string.IsNullOrWhiteSpace(book.Asin) && seen.Add(book.Asin!.Trim()))
-                .Where(book => IsDue(book.Asin!.Trim(), checks, now, notFoundRecheck))
-                .Select(book => new AvailabilityCheckTarget(
-                    book.Asin!.Trim(), book.Title, book.Authors, book.SeriesNumber, book.Runtime));
+                .Where(pair => !string.IsNullOrWhiteSpace(pair.Book.Asin) && seen.Add(pair.Book.Asin!.Trim()))
+                .Where(pair => IsDue(pair.Book.Asin!.Trim(), checks, now, notFoundRecheck))
+                .Select(pair => new AvailabilityCheckTarget(
+                    pair.Book.Asin!.Trim(), pair.Book.Title, pair.Book.Authors,
+                    pair.Book.SeriesNumber, pair.Book.Runtime, SourceKey: pair.SourceKey));
         }
+
+        /// <summary>A followed list's key, as auto-grab and the grab-order modal key it.</summary>
+        private static string KeyOf(AutoGrabSource source) =>
+            string.IsNullOrWhiteSpace(source.SectionId)
+                ? source.Kind
+                : $"{source.Kind}:{source.SectionId}";
+
+        /// <summary>
+        /// Where a book's list sits in the order. A list the order does not name goes
+        /// after every list it does, rather than ahead of them: an unticked board should
+        /// not outrank the ones somebody chose.
+        /// </summary>
+        private static int Rank(string? sourceKey, IReadOnlyDictionary<string, int> order) =>
+            sourceKey is not null && order.TryGetValue(sourceKey, out var index)
+                ? index
+                : int.MaxValue;
 
         /// <summary>The recheck window for a book nothing held, as the settings ask for it.</summary>
         internal static TimeSpan NotFoundRecheckFrom(int configuredDays)
