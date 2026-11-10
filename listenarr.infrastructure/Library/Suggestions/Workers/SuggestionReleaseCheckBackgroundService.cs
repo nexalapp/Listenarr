@@ -75,9 +75,26 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
         int? AudiobookId = null,
         string? SourceKey = null);
 
+    /// <param name="Asin">The book being checked.</param>
+    /// <param name="Title">Its title, so a page need not look it up.</param>
+    /// <param name="SourceKey">The followed list it came from, or null for a library book.</param>
+    public sealed record AvailabilityCheckInFlight(string Asin, string Title, string? SourceKey);
+
     public interface ISuggestionReleaseCheckProcessor
     {
         Task RunCycleAsync(CancellationToken cancellationToken);
+
+        /// <summary>
+        /// What is being checked at this moment. Empty between batches.
+        ///
+        /// Published because "Checking indexers" on a card meant only "no verdict yet",
+        /// which covers both the book being asked about right now and the sixteen
+        /// hundredth in a queue - two very different things to someone watching.
+        /// </summary>
+        IReadOnlyList<AvailabilityCheckInFlight> InFlight { get; }
+
+        /// <summary>How many books are queued behind what is in flight.</summary>
+        int Queued { get; }
     }
 
     public class SuggestionReleaseCheckProcessor(
@@ -237,8 +254,9 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
             Math.Clamp(settings?.SuggestionReleaseCheckConcurrency ?? 4, 1, 16);
 
         /// <summary>What is being checked right now, for the page that shows the queue.</summary>
-        public IReadOnlyList<string> InFlight =>
-            [.. _inFlight.Select(target => target.Asin)];
+        public IReadOnlyList<AvailabilityCheckInFlight> InFlight =>
+            [.. _inFlight.Select(target =>
+                new AvailabilityCheckInFlight(target.Asin, target.Title, target.SourceKey))];
 
         private async Task CheckOneAsync(AvailabilityCheckTarget next, CancellationToken cancellationToken)
         {

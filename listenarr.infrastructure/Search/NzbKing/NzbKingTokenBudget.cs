@@ -43,13 +43,17 @@ namespace Listenarr.Infrastructure.Search.NzbKing
         private readonly TimeProvider _timeProvider;
         private readonly ILogger<NzbKingTokenBudget> _logger;
 
+        private readonly IIndexerRepository _indexers;
+
         public NzbKingTokenBudget(
             INzbKingLedgerRepository ledger,
+            IIndexerRepository indexers,
             IAppMetricsService metrics,
             IToastService toasts,
             TimeProvider timeProvider,
             ILogger<NzbKingTokenBudget> logger)
         {
+            _indexers = indexers ?? throw new ArgumentNullException(nameof(indexers));
             _ledger = ledger ?? throw new ArgumentNullException(nameof(ledger));
             _metrics = metrics ?? throw new ArgumentNullException(nameof(metrics));
             _toasts = toasts ?? throw new ArgumentNullException(nameof(toasts));
@@ -324,6 +328,14 @@ namespace Listenarr.Infrastructure.Search.NzbKing
             }
 
             return StatusOf(state);
+        }
+
+
+        public async Task<IReadOnlyList<NzbKingKeyStatus>> GetConfiguredPoolStatusAsync(
+            CancellationToken ct = default)
+        {
+            var keys = await NzbKingConfiguredKeys.CollectAsync(_indexers, ct);
+            return keys.Count == 0 ? [] : await GetPoolStatusAsync(keys, ct);
         }
 
         public async Task<IReadOnlyList<NzbKingKeyStatus>> GetPoolStatusAsync(

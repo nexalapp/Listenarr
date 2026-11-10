@@ -119,5 +119,14 @@ namespace Listenarr.Application.Search.Contracts
         Task<IReadOnlyList<NzbKingKeyStatus>> GetPoolStatusAsync(
             IReadOnlyList<string> apiKeys,
             CancellationToken ct = default);
+
+        /// <summary>
+        /// The same, for every key the installation has configured, without the caller
+        /// having to know where keys are kept. A page reporting the budget should not
+        /// have to assemble the pool first - that is how the key-collecting belongs to
+        /// one place and stays there.
+        /// </summary>
+        Task<IReadOnlyList<NzbKingKeyStatus>> GetConfiguredPoolStatusAsync(
+            CancellationToken ct = default);
     }
 }

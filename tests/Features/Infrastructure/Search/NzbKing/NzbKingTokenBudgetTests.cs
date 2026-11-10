@@ -57,6 +57,7 @@ public sealed class NzbKingTokenBudgetTests : BaseTests
         IToastService? toasts = null) =>
         new NzbKingTokenBudget(
             new EfNzbKingLedgerRepository(db),
+            Mock.Of<IIndexerRepository>(),
             Mock.Of<IAppMetricsService>(),
             toasts ?? Mock.Of<IToastService>(),
             time,
@@ -508,6 +509,7 @@ public sealed class NzbKingTokenBudgetTests : BaseTests
         var toasts = new Mock<IToastService>();
         var budget = new NzbKingTokenBudget(
             new LedgerDeletedOnlyWhenSpending(),
+            Mock.Of<IIndexerRepository>(),
             Mock.Of<IAppMetricsService>(),
             toasts.Object,
             new FixedTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)),
