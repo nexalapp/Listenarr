@@ -1197,7 +1197,9 @@ export interface AcquisitionQueue {
       limit: number | null
       running: number
       waiting: number
-      note: string | null
+      // Absent, not null, when a lane has nothing to say: the API omits nulls. Declared
+      // optional so a reader has to cope with that rather than find out at runtime.
+      note?: string | null
     }>
   }
   rates: { checkedLastHour: number; foundLastHour: number }
