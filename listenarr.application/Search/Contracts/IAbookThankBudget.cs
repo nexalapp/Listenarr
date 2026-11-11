@@ -31,6 +31,21 @@ namespace Listenarr.Application.Search.Contracts
         DateTime? NextAllowedAt);
 
     /// <summary>
+    /// A place taken under the hourly ceiling, before the press that fills it.
+    /// </summary>
+    /// <param name="Granted">True when the place is held and the caller may press.</param>
+    /// <param name="ReservationId">The row to reconcile afterwards; null when refused.</param>
+    /// <param name="Reason">Why it was refused; null when granted.</param>
+    /// <param name="ThanksThisHour">How many have been pressed in the trailing hour, this one included.</param>
+    /// <param name="NextAllowedAt">When the budget next has room, if it is the rate that refused.</param>
+    public sealed record AbookThankReservation(
+        bool Granted,
+        int? ReservationId,
+        string? Reason,
+        int ThanksThisHour,
+        DateTime? NextAllowedAt);
+
+    /// <summary>
     /// The budget for abook.link's thank button.
     ///
     /// It sits at the resolver rather than on any one caller because several reach it -
@@ -45,8 +60,37 @@ namespace Listenarr.Application.Search.Contracts
     /// </summary>
     public interface IAbookThankBudget
     {
-        /// <summary>Asks for room to press thank once, without recording one.</summary>
+        /// <summary>
+        /// Asks for room to press thank once, without taking any. What a page shows.
+        ///
+        /// Not what a caller about to press should use: between this answer and the press
+        /// another caller can take the last place, and both would then thank. Anything
+        /// that is going to act wants <see cref="TryReserveAsync"/>.
+        /// </summary>
         Task<AbookThankDecision> CheckAsync(CancellationToken ct = default);
+
+        /// <summary>
+        /// Takes a place under the ceiling and holds it, for a caller that is about to press.
+        ///
+        /// <para>
+        /// The row is written before the press, not after, because asking and acting were
+        /// two steps with a gap between them: preparation used to resolve one book at a
+        /// time and could not race itself, and resolving several at once makes that gap
+        /// reachable. A thank is public and cannot be undone, so the ceiling has to hold
+        /// under concurrency rather than nearly hold.
+        /// </para>
+        /// <para>
+        /// It is written as a success and corrected by <see cref="ReconcileAsync"/>. A
+        /// crash in the window therefore spends one place for a press that may not have
+        /// happened - the direction to err in - whereas a row written as a failure would
+        /// feed the breaker that watches for consecutive failures and could close the
+        /// lane on nothing but reservations in flight.
+        /// </para>
+        /// </summary>
+        Task<AbookThankReservation> TryReserveAsync(int topicId, CancellationToken ct = default);
+
+        /// <summary>Fills in what the press actually did, against the place it reserved.</summary>
+        Task ReconcileAsync(int reservationId, bool succeeded, string? detail, CancellationToken ct = default);
 
         /// <summary>Records what a thank did, which is what later checks read.</summary>
         Task RecordAsync(int topicId, bool succeeded, string? detail, CancellationToken ct = default);

@@ -89,6 +89,69 @@ namespace Listenarr.Infrastructure.Search.AbookLink
             return new AbookThankDecision(true, null, recent.Count, null);
         }
 
+        public async Task<AbookThankReservation> TryReserveAsync(
+            int topicId, CancellationToken ct = default)
+        {
+            // Decide and write inside one transaction. Two resolvers racing here would
+            // otherwise both read a ceiling with one place left, both consider themselves
+            // inside it, and both press - and a press is public and cannot be taken back.
+            // SQLite serialises writers, so the transaction is what closes the gap.
+            //
+            // The same caveat as the NZBKing ledger, recorded for the same reason: EF opens
+            // a deferred transaction, so a read-then-write interleaving could in principle
+            // still slip through. The consequence is bounded at one thank over the hour's
+            // ceiling, against an unbounded overrun with no transaction at all.
+            //
+            // The in-memory provider used by parts of the test harness has neither
+            // transactions nor concurrent writers, so there is nothing to guard there.
+            await using var transaction = db.Database.IsRelational()
+                ? await db.Database.BeginTransactionAsync(ct)
+                : null;
+
+            var decision = await CheckAsync(ct);
+            if (!decision.Allowed)
+            {
+                return new AbookThankReservation(
+                    false, null, decision.Reason, decision.ThanksThisHour, decision.NextAllowedAt);
+            }
+
+            var reservation = new AbookThank
+            {
+                TopicId = topicId,
+                ThankedAt = time.GetUtcNow().UtcDateTime,
+                // Optimistic, and deliberately so - see the contract. A row written as a
+                // failure would be indistinguishable from a refusal to the breaker that
+                // closes the lane after several in a row.
+                Succeeded = true,
+                Detail = "Reserved; the press has not reported yet."
+            };
+
+            db.AbookThanks.Add(reservation);
+            await db.SaveChangesAsync(ct);
+
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(ct);
+            }
+
+            return new AbookThankReservation(
+                true, reservation.Id, null, decision.ThanksThisHour + 1, null);
+        }
+
+        public async Task ReconcileAsync(
+            int reservationId, bool succeeded, string? detail, CancellationToken ct = default)
+        {
+            var reservation = await db.AbookThanks.FindAsync([reservationId], ct);
+            if (reservation is null)
+            {
+                return;
+            }
+
+            reservation.Succeeded = succeeded;
+            reservation.Detail = detail is { Length: > 256 } ? detail[..256] : detail;
+            await db.SaveChangesAsync(ct);
+        }
+
         public async Task RecordAsync(
             int topicId, bool succeeded, string? detail, CancellationToken ct = default)
         {

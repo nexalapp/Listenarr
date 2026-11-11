@@ -123,7 +123,16 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
                     && !inFlight.Contains(item.Id))
                 .Select(item => (Item: item, Check: CheckFor(prepared, item.Asin!)))
                 .Where(pair => pair.Check is { Status: SuggestionReleaseStatus.Found }
-                    && pair.Check.Preparation != ReleasePreparationState.Unresolvable)
+                    && pair.Check.Preparation != ReleasePreparationState.Unresolvable
+                    // And not a book whose resolution already came back empty. Measured
+                    // 2026-11-10: of 1,293 books resolved with the metered index allowed,
+                    // 687 landed here reading "No index holds this release" - the name
+                    // says a metered index would help and the detail says nothing holds
+                    // it at all. Letting them through filled the queue with books no
+                    // automatic grab can send, ahead of the ones it can, which is the
+                    // same failure as the paragraph above one level up. A person can
+                    // still grab one by hand; that path asks the metered index itself.
+                    && pair.Check.Preparation != ReleasePreparationState.NeedsMeteredIndex)
                 .OrderBy(pair => pair.Check!.Preparation == ReleasePreparationState.Ready ? 0 : 1)
                 .Select(pair => pair.Item)
                 .ToList();

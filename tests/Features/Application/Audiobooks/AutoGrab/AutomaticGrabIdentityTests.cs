@@ -195,20 +195,34 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
         }
 
         [Fact]
-        public async Task OneTheFreeIndexesLackIsStillAttempted()
+        public async Task OneTheFreeIndexesLackIsNotAttemptedAutomatically()
         {
-            // NeedsMeteredIndex means the free indexes had nothing and preparation was
-            // not allowed to spend NZBKing. A grab is allowed to, so it is worth trying.
+            // This used to be attempted, on the reasoning that NeedsMeteredIndex means
+            // only "the free indexes had nothing and preparation was not allowed to spend
+            // NZBKing", and a grab is allowed to spend it. Right in principle; wrong by
+            // three orders of magnitude.
+            //
+            // Measured 2026-11-10, with preparation allowed the metered index for eighty
+            // minutes: 1,517 NZBKing tokens, 1,293 books resolved, and exactly **one**
+            // resolved via NZBKing - the only such book in the database. 687 of them came
+            // back reading "No index holds this release", so NZBKing did not have them
+            // either. The name says a metered index would help; the detail says nothing
+            // holds it at all.
+            //
+            // An automatic attempt therefore costs a token, a queue slot ahead of a book
+            // that can be sent, and - since a failed grab blocklists its release - a
+            // blocked release, about 1,400 times for each book gained. A person grabbing
+            // by hand still asks the metered index; that path is unchanged.
             var sent = new List<int>();
             var backfill = Build(
-                waiting: [Item(1, "Maybe on the metered index")],
+                waiting: [Item(1, "Maybe on the metered index"), Item(2, "Worth a try")],
                 inFlight: [],
                 onGrab: book => Also(sent, book.Id),
-                preparation: PreparedAmong(1, (1, ReleasePreparationState.NeedsMeteredIndex)));
+                preparation: PreparedAmong(2, (1, ReleasePreparationState.NeedsMeteredIndex)));
 
             await backfill.RunAsync(10);
 
-            Assert.Equal([1], sent);
+            Assert.Equal([2], sent);
         }
 
         [Fact]
@@ -265,11 +279,14 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
                         Status = SuggestionReleaseStatus.NotFound,
                         Preparation = ReleasePreparationState.NotPrepared,
                     },
+                    // Ready, not NeedsMeteredIndex: this book is only here to be the one
+                    // that does get sent, and a book the free indexes lack is no longer
+                    // sent automatically either. What this test is about is the one above.
                     ["B000000002"] = new()
                     {
                         Asin = "B000000002",
                         Status = SuggestionReleaseStatus.Found,
-                        Preparation = ReleasePreparationState.NeedsMeteredIndex,
+                        Preparation = ReleasePreparationState.Ready,
                     },
                 });
 

@@ -90,8 +90,14 @@ namespace Listenarr.Infrastructure.Search.AbookLink
                 // Everything above this line is free. Pressing thank is not: it is public,
                 // it cannot be taken back, and several unrelated paths arrive here, so the
                 // budget is asked at the press rather than by any one caller.
-                var budget = await _thanks.CheckAsync(ct);
-                if (!budget.Allowed)
+                //
+                // The place is reserved rather than merely asked about. Asking returns an
+                // answer that is already stale: resolving used to happen one book at a time
+                // and so could not race itself, and resolving several at once makes the gap
+                // between the answer and the press reachable by another caller holding the
+                // same last place.
+                var budget = await _thanks.TryReserveAsync(topicId, ct);
+                if (!budget.Granted || budget.ReservationId is not { } reservation)
                 {
                     return Failed(topicId, "Say thanks", budget.Reason
                         ?? "The abook.link thank budget is spent for now.", post, thanked);
@@ -104,7 +110,7 @@ namespace Listenarr.Infrastructure.Search.AbookLink
 
                 var revealed = await _client.ThankAsync(signIn.Cookie, topicId, ct);
                 thanked = true;
-                await _thanks.RecordAsync(topicId, revealed.Succeeded, revealed.Reason, ct);
+                await _thanks.ReconcileAsync(reservation, revealed.Succeeded, revealed.Reason, ct);
 
                 if (!revealed.Succeeded)
                 {

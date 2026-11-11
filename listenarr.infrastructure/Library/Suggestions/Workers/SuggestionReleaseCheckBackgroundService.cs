@@ -247,7 +247,8 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
             _inFlight = batch;
             try
             {
-                await Task.WhenAll(batch.Select(target => CheckOneAsync(target, cancellationToken)));
+                await Task.WhenAll(batch.Select(target =>
+                    CheckOneAsync(target, settings.PrepareReleasesEnabled, cancellationToken)));
             }
             finally
             {
@@ -264,7 +265,24 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
             [.. _inFlight.Select(target =>
                 new AvailabilityCheckInFlight(target.Asin, target.Title, target.SourceKey))];
 
-        private async Task CheckOneAsync(AvailabilityCheckTarget next, CancellationToken cancellationToken)
+        /// <summary>
+        /// Asks whether this book can be had, and finishes answering before moving on.
+        ///
+        /// <para>
+        /// The check used to stop at "a post exists", which is not the question. A post
+        /// exists for thousands of books whose articles have expired, and the only way to
+        /// know is to resolve the NZB - so the verdict was recorded half-made and a second
+        /// worker finished it later, one book every forty-five seconds. Against a check
+        /// rate of about five hundred an hour that backlog could only grow: measured
+        /// 2026-11-10, 15,724 books sat found-but-unresolved, eight days of preparation
+        /// behind the queue feeding it. Resolving here costs the same requests at the same
+        /// budgets and leaves one answer instead of half of two.
+        /// </para>
+        /// </summary>
+        private async Task CheckOneAsync(
+            AvailabilityCheckTarget next,
+            bool mayPrepare,
+            CancellationToken cancellationToken)
         {
             using var scope = serviceScopeFactory.CreateScope();
             try
@@ -278,14 +296,37 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                     "Release availability check for '{Title}' ({Asin}): {Status} {Detail}",
                     next.Title, next.Asin, release.Status, release.Detail);
 
-                // Finding a release is the event auto-grab exists to act on, and it used
-                // to learn about it up to an hour later, on its own sweep. The trigger was
-                // written for exactly this shape - a standing request honoured at the next
-                // minute tick - and only the settings page ever called it, so a book found
-                // here waited out the interval for no reason. Auto-grab decides for itself
-                // whether the book is in a followed list and whether it is switched on; all
-                // this says is that there is something new to look at.
-                if (release.Status == SuggestionReleaseStatus.Found)
+                if (release.Status != SuggestionReleaseStatus.Found)
+                {
+                    return;
+                }
+
+                // Not resolving leaves the book exactly where the split used to leave it:
+                // found, unresolved, and waiting on the standalone worker. That is the
+                // right answer when an operator has switched preparation off, and the
+                // wrong one to arrive at by accident, so it is read from the setting and
+                // from nothing else.
+                var prepared = mayPrepare
+                    ? await scope.ServiceProvider
+                        .GetRequiredService<IReleasePreparationService>()
+                        .PrepareAsync(next.Asin, cancellationToken)
+                    : ReleasePreparationState.NotPrepared;
+
+                if (mayPrepare)
+                {
+                    logger.LogDebug(
+                        "Resolved '{Title}' ({Asin}) on the same pass: {State}",
+                        next.Title, next.Asin, prepared);
+                }
+
+                // Auto-grab is woken for a book it can actually send.
+                //
+                // It used to be woken on Found, which is how the backfill came to report
+                // fifteen skipped and nothing sent, cycle after cycle: the event it was
+                // told about was not the event it acts on. Ready is. With preparation
+                // switched off there is no Ready to wait for, and Found is the best that
+                // will ever be known, so that is the signal instead.
+                if (prepared == ReleasePreparationState.Ready || !mayPrepare)
                 {
                     autoGrab.RunNow();
                 }
