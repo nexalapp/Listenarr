@@ -168,11 +168,11 @@ import { useAutoGrabStore } from '@/stores/autoGrab'
 import type { AcquisitionQueue, AcquisitionQueueBook } from '@/types'
 
 /**
- * How often the queue is re-read. Five seconds: the in-flight list turns over in
- * about that, and the endpoint spends no allowance to answer, so there is nothing to
- * save by asking less often.
+ * How often the queue is re-read. Ten seconds: the plan behind it is cached for
+ * twenty, and books are found about three an hour, so asking faster buys nothing and
+ * only risks stacking requests.
  */
-const PollMs = 5000
+const PollMs = 10000
 
 const autoGrab = useAutoGrabStore()
 const queue = ref<AcquisitionQueue | null>(null)
@@ -435,12 +435,23 @@ function sourceName(key: string | null | undefined): string {
   return autoGrab.nameFor(key) ?? key
 }
 
+/**
+ * The tab a list belongs to, named exactly as the grab-order modal names it.
+ *
+ * Calling the same section an "Audible chart" here and "Discover" there made the
+ * order look wrong when it was not: the first five rows read as Audible lists sitting
+ * ahead of the Discover lists they actually are. One vocabulary, or the page argues
+ * with the dialogue that sets the order it displays.
+ */
+const whichTab: Record<string, string> = {
+  authors: 'Your library',
+  series: 'Your library',
+  discover: 'Discover',
+  abook: 'Newly posted',
+}
+
 function kindLabel(kind: string): string {
-  if (kind === 'abook') return 'abook.link board'
-  if (kind === 'discover') return 'Audible chart'
-  if (kind === 'authors') return 'your authors'
-  if (kind === 'series') return 'your series'
-  return kind
+  return whichTab[kind] ?? kind
 }
 
 function clock(iso: string): string {

@@ -19,6 +19,7 @@ using Listenarr.Application.Audiobooks.AutoGrab;
 using Listenarr.Application.Audiobooks.Suggestions;
 using Listenarr.Infrastructure.Library.Suggestions.Workers;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Listenarr.Api.Features.Library
 {
@@ -46,6 +47,7 @@ namespace Listenarr.Api.Features.Library
         // not an error: nothing is being checked, so the honest answer is an empty queue
         // rather than a failed request.
         IAutoGrabService autoGrab,
+        IMemoryCache cache,
         ISuggestionReleaseCheckProcessor? checker = null,
         ICheckProgress? progress = null) : ControllerBase
     {
@@ -62,7 +64,7 @@ namespace Listenarr.Api.Features.Library
             var live = pool.Where(key => !key.KeyDeleted).ToList();
 
             var steps = progress?.Snapshot() ?? [];
-            var plan = await autoGrab.PreviewAsync(cancellationToken);
+            var plan = await PlanAsync(cancellationToken);
 
             var all = await checks.GetAllAsync(cancellationToken);
             var now = DateTime.UtcNow;
@@ -153,6 +155,50 @@ namespace Listenarr.Api.Features.Library
             });
         }
 
+        /// <summary>
+        /// The plan, recomputed at most every few seconds.
+        ///
+        /// <para>
+        /// Building it walks every followed list and every cached catalogue and measured
+        /// eight seconds against this library. The page polls every five, so uncached it
+        /// asked for a second plan before the first had arrived and the queue read
+        /// "Reading the queue…" indefinitely. The contents change as fast as books are
+        /// found - about three an hour - so a few seconds of staleness costs nothing.
+        /// </para>
+        /// </summary>
+        private async Task<AutoGrabPlan> PlanAsync(CancellationToken cancellationToken)
+        {
+            if (cache.TryGetValue(PlanCacheKey, out AutoGrabPlan? cached) && cached is not null)
+            {
+                return cached;
+            }
+
+            await PlanGate.WaitAsync(cancellationToken);
+            try
+            {
+                // Checked again inside the gate: several polls can arrive together, and
+                // without this they would each build their own plan behind one another.
+                if (cache.TryGetValue(PlanCacheKey, out AutoGrabPlan? waited) && waited is not null)
+                {
+                    return waited;
+                }
+
+                var plan = await autoGrab.PreviewAsync(cancellationToken);
+                cache.Set(PlanCacheKey, plan, PlanLifetime);
+                return plan;
+            }
+            finally
+            {
+                PlanGate.Release();
+            }
+        }
+
+        private const string PlanCacheKey = "acquisition-queue-plan";
+
+        private static readonly TimeSpan PlanLifetime = TimeSpan.FromSeconds(20);
+
+        private static readonly SemaphoreSlim PlanGate = new(1, 1);
+
         /// <summary>A list's key, as the grab order writes it.</summary>
         private static string KeyOf(string kind, string? sectionId) =>
             string.IsNullOrWhiteSpace(sectionId) ? kind : $"{kind}:{sectionId}";
@@ -199,7 +245,7 @@ namespace Listenarr.Api.Features.Library
                 return BadRequest(new { message = "A list is named by its key." });
             }
 
-            var plan = await autoGrab.PreviewAsync(cancellationToken);
+            var plan = await PlanAsync(cancellationToken);
             var rows = plan.Candidates
                 .Select((candidate, order) => (candidate, order))
                 .Where(x => string.Equals(
