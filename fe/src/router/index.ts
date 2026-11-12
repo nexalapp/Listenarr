@@ -136,7 +136,10 @@ const routes = [
   {
     // The tab is in the path so Back returns to the tab that was open. The view
     // keeps its state across tabs, so a tab change must not remount it.
-    path: '/suggested/:tab(authors|series|related|found|discover|abook)?',
+    // `queue` belongs here too: the tab was added without it, so clicking the tab
+    // worked (the view keeps its own state) while opening or refreshing
+    // /suggested/queue matched no route and rendered a blank page.
+    path: '/suggested/:tab(authors|series|related|found|discover|abook|queue)?',
     name: 'suggested',
     component: () => import('../views/content/SuggestedView.vue'),
     meta: { requiresAuth: true, keepAcrossParams: true },
