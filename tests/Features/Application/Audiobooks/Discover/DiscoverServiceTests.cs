@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using Listenarr.Application.Audiobooks.Discover;
+using Listenarr.Application.Audiobooks.Suggestions;
 using Listenarr.Domain.Audiobooks.Discover;
 using Listenarr.Tests.Common;
 
@@ -42,6 +43,9 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Discover
         private readonly List<SuggestionDismissal> _dismissals = [];
         private readonly List<DiscoverSection> _sections = [];
         private readonly List<DiscoverItem> _items = [];
+        private readonly Mock<ISuggestionReleaseRepository> _releases = new();
+        private readonly Dictionary<string, SuggestionRelease> _checks =
+            new(StringComparer.OrdinalIgnoreCase);
 
         private DiscoverService BuildService()
         {
@@ -71,13 +75,18 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Discover
                 .ReturnsAsync(0);
             _refresh.Setup(r => r.StatusFor(It.IsAny<string>())).Returns(DiscoverRefreshStatus.Idle);
 
+            _releases
+                .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(_checks);
+
             return new DiscoverService(
                 _discover.Object,
                 _repository.Object,
                 _configuration.Object,
                 _refresh.Object,
                 new DiscoverSectionCatalogCache(),
-                [_charts, _abook]);
+                [_charts, _abook],
+                _releases.Object);
         }
 
         [Fact]
@@ -268,6 +277,78 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Discover
         {
             await Assert.ThrowsAsync<ArgumentException>(() => BuildService().GetFeedAsync("goodreads"));
         }
+
+        [Fact]
+        public async Task GetCounts_SeparatesWhatCanStillBeHadFromWhatNoIndexerHolds()
+        {
+            FollowChart();
+            Cached(DiscoverSources.AudibleCharts, "1", "B1", 1, "Drive", "James S. A. Corey");
+            Cached(DiscoverSources.AudibleCharts, "1", "B2", 2, "Nemesis Games", "James S. A. Corey");
+            Cached(DiscoverSources.AudibleCharts, "1", "B3", 3, "Leviathan Falls", "James S. A. Corey");
+            Checked("B1", SuggestionReleaseStatus.Found);
+            Checked("B2", SuggestionReleaseStatus.NotFound);
+            // B3 has never been asked about, which is not evidence that nobody has it.
+
+            var counts = await BuildService().GetCountsAsync();
+
+            var charts = Assert.Single(counts, c => c.Source == DiscoverSources.AudibleCharts);
+            Assert.Equal(2, charts.Ready);
+            Assert.Equal(3, charts.Total);
+        }
+
+        [Fact]
+        public async Task GetCounts_CountsNothingForAListNobodyFollows()
+        {
+            FollowChart();
+            Cached(DiscoverSources.AudibleCharts, "1", "B1", 1, "Drive", "James S. A. Corey");
+
+            var counts = await BuildService().GetCountsAsync();
+
+            var boards = Assert.Single(counts, c => c.Source == DiscoverSources.AbookLink);
+            Assert.Equal(0, boards.Ready);
+            Assert.Equal(0, boards.Total);
+        }
+
+        [Fact]
+        public async Task GetCounts_ReadsTheLibraryOnceForBothSources()
+        {
+            FollowChart();
+            Follow(DiscoverSources.AbookLink, new DiscoverSelectedSection("7", "Science Fiction"));
+            Cached(DiscoverSources.AudibleCharts, "1", "B1", 1, "Drive", "James S. A. Corey");
+            Cached(DiscoverSources.AbookLink, "7", "123455", 1, "Men of War", "William R. Forstchen");
+
+            await BuildService().GetCountsAsync();
+
+            // Both badges are drawn together and the library is the expensive part of
+            // answering either, so it is read once however many sources are followed.
+            _repository.Verify(r => r.GetAllAsync(), Times.Once);
+        }
+
+        [Fact]
+        public async Task GetCounts_AgreesWithTheFeedItSitsAbove()
+        {
+            FollowChart();
+            Cached(DiscoverSources.AudibleCharts, "1", "B1", 1, "Drive", "James S. A. Corey");
+            Cached(DiscoverSources.AudibleCharts, "1", "B2", 2, "Nemesis Games", "James S. A. Corey");
+            _library.Add(new Audiobook { Id = 1, Title = "Drive", Authors = ["James S. A. Corey"] });
+
+            var service = BuildService();
+            var feed = await service.GetFeedAsync(DiscoverSources.AudibleCharts);
+            var counts = await service.GetCountsAsync();
+
+            // A badge that disagrees with the list under it is worse than no badge.
+            Assert.Equal(
+                feed.Sections.Sum(section => section.Books.Count),
+                Assert.Single(counts, c => c.Source == DiscoverSources.AudibleCharts).Total);
+        }
+
+        private void Checked(string asin, SuggestionReleaseStatus status) =>
+            _checks[asin] = new SuggestionRelease
+            {
+                Asin = asin,
+                Status = status,
+                CheckedAt = new DateTime(2026, 11, 11, 12, 0, 0, DateTimeKind.Utc)
+            };
 
         private void FollowChart() =>
             Follow(

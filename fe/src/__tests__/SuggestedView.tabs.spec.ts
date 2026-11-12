@@ -32,6 +32,9 @@ const emptySnapshot: SuggestionSnapshot = {
     seriesWithCatalog: 0,
   },
   ignored: [],
+  // Present so the "show books with no release found" tick renders: it is what the
+  // discovery badges answer to.
+  releases: { total: 2281, checked: 2281, found: 1792 },
 }
 
 vi.mock('@/services/api', () => ({
@@ -49,6 +52,11 @@ vi.mock('@/services/api', () => ({
     addToLibrary: vi.fn(),
     getFoundBooks: vi.fn(async () => ({ items: [], scanning: false })),
     getFoundWatchFolders: vi.fn(async () => []),
+    getDiscoverCounts: vi.fn(async () => [
+      { source: 'audible-charts', ready: 4, total: 311 },
+      { source: 'abook-link', ready: 1788, total: 1970 },
+    ]),
+    getAcquisitionQueue: vi.fn(async () => ({ available: 0 })),
   },
 }))
 
@@ -149,12 +157,34 @@ describe('SuggestedView tabs in the path', () => {
     expect(wrapper.find('.discover-tab-stub').text()).toBe('abook')
   })
 
+  it('counts what each discovery tab can still fetch, and all of it when asked for all', async () => {
+    const router = buildRouter()
+    const wrapper = await mountAt(router, '/suggested')
+    const badge = (label: string) =>
+      wrapper
+        .findAll('.tab')
+        .find((tab) => tab.text().includes(label))!
+        .find('.pill')
+        .text()
+
+    expect(badge('Discover')).toBe('4')
+    expect(badge('Newly posted')).toBe('1788')
+
+    // The same books the list itself stops hiding.
+    await wrapper.find('.show-unavailable input[type="checkbox"]').setValue(true)
+    await flushPromises()
+    expect(badge('Discover')).toBe('311')
+    expect(badge('Newly posted')).toBe('1970')
+  })
+
   it('hides the catalogue coverage line and its fetch button on a discovery tab', async () => {
     const router = buildRouter()
     const wrapper = await mountAt(router, '/suggested/discover')
 
     // Those describe the cached author and series catalogues, which this tab is not.
-    expect(wrapper.find('.coverage').exists()).toBe(false)
+    // The release line beneath it is a different thing and does belong here: it
+    // carries the filter these tabs are counted and filtered by.
+    expect(wrapper.find('.coverage:not(.release-coverage)').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Fetch catalogs')
   })
 

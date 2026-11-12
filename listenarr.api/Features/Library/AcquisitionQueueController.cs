@@ -17,6 +17,7 @@
  */
 using Listenarr.Application.Audiobooks.AutoGrab;
 using Listenarr.Application.Audiobooks.Suggestions;
+using Listenarr.Infrastructure.Library.AutoGrab;
 using Listenarr.Infrastructure.Library.Suggestions.Workers;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
@@ -49,7 +50,8 @@ namespace Listenarr.Api.Features.Library
         IAutoGrabService autoGrab,
         IMemoryCache cache,
         ISuggestionReleaseCheckProcessor? checker = null,
-        ICheckProgress? progress = null) : ControllerBase
+        ICheckProgress? progress = null,
+        IAutoGrabProcessor? grabber = null) : ControllerBase
     {
         [HttpGet]
         public async Task<ActionResult<object>> Get(CancellationToken cancellationToken)
@@ -65,6 +67,7 @@ namespace Listenarr.Api.Features.Library
 
             var steps = progress?.Snapshot() ?? [];
             var plan = await PlanAsync(cancellationToken);
+            var etas = EtasFor(plan, settings, thanksHour);
 
             var all = await checks.GetAllAsync(cancellationToken);
             var now = DateTime.UtcNow;
@@ -133,6 +136,9 @@ namespace Listenarr.Api.Features.Library
 
                 rates = new { checkedLastHour, foundLastHour },
 
+                // When the queue next moves. Every ETA below is measured from it.
+                nextRunAt = plan.Enabled ? grabber?.NextRunAt : null,
+
                 // One entry per followed list, in grab order, with the first page of the
                 // books it has ready. The count is the list's real total.
                 sections = plan.BySource.Select((source, index) => new
@@ -150,7 +156,7 @@ namespace Listenarr.Api.Features.Library
                             KeyOf(source.Kind, source.SectionId),
                             StringComparison.OrdinalIgnoreCase))
                         .Take(UpcomingPerSection)
-                        .Select(x => Row(x.candidate, x.order))
+                        .Select(x => Row(x.candidate, x.order, etas[x.order]))
                 })
             });
         }
@@ -213,8 +219,8 @@ namespace Listenarr.Api.Features.Library
                 string.Equals(source.Kind, candidate.SourceKind, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(source.Label, candidate.SourceLabel, StringComparison.Ordinal))?.SectionId;
 
-        /// <summary>One book as the queue shows it: what will be sent, from where, and what it costs.</summary>
-        private static object Row(AutoGrabCandidate candidate, int order) => new
+        /// <summary>One book as the queue shows it: what will be sent, from where, and when.</summary>
+        private static object Row(AutoGrabCandidate candidate, int order, DateTime? etaAt) => new
         {
             asin = candidate.Asin,
             title = candidate.Title,
@@ -222,8 +228,23 @@ namespace Listenarr.Api.Features.Library
             releaseTitle = candidate.ReleaseTitle,
             indexer = candidate.IndexerName,
             sizeBytes = candidate.SizeBytes,
-            position = order + 1
+            position = order + 1,
+            etaAt
         };
+
+        /// <summary>
+        /// When each candidate is expected to be sent, against the two things that pace a
+        /// run: when the next one starts, and how much of the thank allowance is left.
+        /// </summary>
+        private IReadOnlyList<DateTime?> EtasFor(AutoGrabPlan plan, ApplicationSettings settings, int usedThisHour)
+        {
+            var perHour = ThankCeiling(settings);
+            return AutoGrabEta.Project(
+                plan.Candidates,
+                plan.Enabled ? grabber?.NextRunAt : null,
+                perHour - usedThisHour,
+                perHour);
+        }
 
         /// <summary>
         /// One page of a list's books that are ready to grab, so a list of hundreds can
@@ -242,6 +263,9 @@ namespace Listenarr.Api.Features.Library
             }
 
             var plan = await PlanAsync(cancellationToken);
+            var settings = await configuration.GetApplicationSettingsAsync();
+            var (thanksHour, _) = await thanks.CountsAsync(cancellationToken);
+            var etas = EtasFor(plan, settings, thanksHour);
             var rows = plan.Candidates
                 .Select((candidate, order) => (candidate, order))
                 .Where(x => string.Equals(
@@ -257,7 +281,7 @@ namespace Listenarr.Api.Features.Library
                 section,
                 total = rows.Count,
                 skip = from,
-                books = rows.Skip(from).Take(count).Select(x => Row(x.candidate, x.order))
+                books = rows.Skip(from).Take(count).Select(x => Row(x.candidate, x.order, etas[x.order]))
             });
         }
 

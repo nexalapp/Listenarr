@@ -109,6 +109,18 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
         public string Title => Book.Title;
 
         public string? Author => Book.Authors?.FirstOrDefault();
+
+        /// <summary>
+        /// Whether sending this one spends a thank. It is the only thing that paces the
+        /// queue — a Newznab grab is free and goes at once, an abook.link post costs one
+        /// of a rationed allowance per hour — so it is what any projection of when a book
+        /// will be sent has to be built from.
+        /// </summary>
+        public bool NeedsThank =>
+            string.Equals(IndexerName, AbookLinkIndexerName, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>The indexer name abook.link releases carry.</summary>
+        public const string AbookLinkIndexerName = "Abook.link";
     }
 
     /// <summary>

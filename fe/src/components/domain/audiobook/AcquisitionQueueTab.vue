@@ -104,11 +104,12 @@
             <th class="aq-c-n" scope="col">#</th>
             <th class="aq-c-name" scope="col">Book</th>
             <th class="aq-c-rel" scope="col">Release</th>
+            <th class="aq-c-eta" scope="col">ETA</th>
           </tr>
         </thead>
         <tbody v-for="s in sections" :key="s.key" >
           <tr class="aq-cat">
-            <th colspan="3" scope="colgroup">
+            <th colspan="4" scope="colgroup">
               <span class="aq-pos">{{ s.position }}</span>
               <span class="aq-section-name">{{ s.label }}</span>
               <span class="aq-section-kind">{{ kindLabel(s.kind) }}</span>
@@ -125,6 +126,7 @@
               {{ b.releaseTitle ?? '—' }}
               <span v-if="b.sizeBytes" class="aq-size">{{ size(b.sizeBytes) }}</span>
             </td>
+            <td class="aq-c-eta" :class="{ now: isNext(b) }">{{ etaLabel(b) }}</td>
           </tr>
           <!-- The sentinel: once it scrolls into view the next page is fetched and
                appended, so a list of thousands costs one page at a time. The button is
@@ -143,11 +145,13 @@
               </button>
             </td>
             <td class="aq-c-rel"></td>
+            <td class="aq-c-eta"></td>
           </tr>
           <tr v-else-if="!rowsFor(s.key).length" class="aq-row more">
             <td class="aq-c-n"></td>
             <td class="aq-c-name">Nothing from this list is ready to grab.</td>
             <td class="aq-c-rel"></td>
+            <td class="aq-c-eta"></td>
           </tr>
         </tbody>
       </table>
@@ -285,6 +289,30 @@ const slots = computed<SlotRow[]>(() => {
  * 1900, which is what the minimum timestamp would read as.
  */
 
+/**
+ * When this book is expected to be sent.
+ *
+ * The server does the projecting, because only it knows when the next run is and what
+ * is left of the thank allowance. Here it is only read: "next" for anything the coming
+ * run will take, and a wait for everything behind the allowance. A book with no time
+ * at all is one nothing is going to send - auto-grab is off, or the allowance is zero -
+ * and saying "paused" is better than an empty cell that reads as a bug.
+ */
+function etaLabel(book: { etaAt: string | null }): string {
+  if (!book.etaAt) return 'paused'
+  const at = new Date(book.etaAt).getTime()
+  if (Number.isNaN(at)) return ''
+  const seconds = Math.round((at - now.value) / 1000)
+  return seconds <= 30 ? 'next' : `in ${duration(seconds)}`
+}
+
+/** Whether the coming run takes this one, which is what the column highlights. */
+function isNext(book: { etaAt: string | null }): boolean {
+  if (!book.etaAt) return false
+  const at = new Date(book.etaAt).getTime()
+  return !Number.isNaN(at) && at - now.value <= 30000
+}
+
 /** A release's size, for judging what is about to be pulled. */
 function size(bytes: number): string {
   const gb = bytes / 1024 ** 3
@@ -315,7 +343,9 @@ function duration(seconds: number): string {
   if (s < 60) return `${s}s`
   const m = Math.floor(s / 60)
   if (m < 60) return `${m}m ${String(s % 60).padStart(2, '0')}s`
-  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
+  const h = Math.floor(m / 60)
+  if (h < 24) return `${h}h ${String(m % 60).padStart(2, '0')}m`
+  return `${Math.floor(h / 24)}d ${h % 24}h`
 }
 
 /** How long this check has been running. */
@@ -784,10 +814,15 @@ onUnmounted(() => {
 /* Two elastic columns sharing the row. `width: 100%` here took all of it and left
    the release title eight characters wide; percentages that sum to the elastic space
    divide it instead. Both keep max-width: 0 so the ellipsis works in a table cell. */
+.aq-c-eta {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+}
 .aq-c-name {
   color: #c8ccd0;
   max-width: 0;
-  width: 52%;
+  width: 46%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -810,6 +845,17 @@ onUnmounted(() => {
   font-size: 11px;
   font-weight: 400;
   color: #6f757c;
+}
+.aq-row td.aq-c-eta {
+  color: #6f757c;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  padding-inline-start: 8px;
+  white-space: nowrap;
+}
+.aq-row td.aq-c-eta.now {
+  color: #c7a76c;
 }
 .aq-row.more td {
   color: #6f757c;
@@ -843,7 +889,7 @@ onUnmounted(() => {
   color: #6f757c;
   font-size: 11.5px;
   max-width: 0;
-  width: 48%;
+  width: 44%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

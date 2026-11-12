@@ -83,6 +83,17 @@ namespace Listenarr.Application.Audiobooks.Discover
         bool Resolved,
         SuggestedBook Book);
 
+    /// <summary>
+    /// How many books one discovery tab is holding, for the badge on its button.
+    /// </summary>
+    /// <param name="Source">The source counted.</param>
+    /// <param name="Ready">
+    /// What the tab lists with the no-release filter left alone: everything except the
+    /// books an indexer has been asked about and had nothing for.
+    /// </param>
+    /// <param name="Total">Every book it would list with "show books with no release found" ticked.</param>
+    public sealed record DiscoverCounts(string Source, int Ready, int Total);
+
     /// <summary>A section the user could follow, as the source lists it.</summary>
     /// <param name="Id"></param>
     /// <param name="Name"></param>

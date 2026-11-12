@@ -41,16 +41,7 @@ namespace Listenarr.Application.Audiobooks.Discover
         public async Task<DiscoverFeed> GetFeedAsync(string source, CancellationToken cancellationToken = default)
         {
             var reader = ReaderFor(source);
-            // What the release check has learned about these books.
-            //
-            // Discover never read it, so every card on the page said "Checking
-            // indexers…" for ever - including books checked minutes earlier that nothing
-            // had. A list reading as permanently mid-check cannot be told from one that
-            // has been asked and answered, which is the difference between "wait" and
-            // "nobody has this".
-            var checks = releases is null
-                ? new Dictionary<string, SuggestionRelease>(StringComparer.OrdinalIgnoreCase)
-                : await releases.GetAllAsync(cancellationToken);
+            var checks = await ChecksAsync(cancellationToken);
             var settings = await configuration.GetApplicationSettingsAsync();
             var selection = DiscoverSettings.Read(settings.DiscoverSettingsJson, source);
             var unavailable = await reader.UnavailableReasonAsync(cancellationToken);
@@ -61,12 +52,91 @@ namespace Listenarr.Application.Audiobooks.Discover
                     source, [], selection.PagesPerSection, unavailable is null, unavailable, refresh.StatusFor(source));
             }
 
+            var feeds = await BuildSectionsAsync(
+                source, selection, await BuildHeldAsync(settings, cancellationToken), checks, cancellationToken);
+
+            return new DiscoverFeed(
+                source, feeds, selection.PagesPerSection, unavailable is null, unavailable, refresh.StatusFor(source));
+        }
+
+        /// <summary>
+        /// How many books each discovery tab is holding, so its button can carry the
+        /// figure before anyone opens it.
+        ///
+        /// <para>
+        /// Both sources are counted in one pass because the badges are drawn together
+        /// and the expensive part — reading the whole library to know what is already
+        /// held — is the same for both. Everything after it is a dictionary lookup per
+        /// book.
+        /// </para>
+        /// </summary>
+        public async Task<IReadOnlyList<DiscoverCounts>> GetCountsAsync(
+            CancellationToken cancellationToken = default)
+        {
+            var checks = await ChecksAsync(cancellationToken);
+            var settings = await configuration.GetApplicationSettingsAsync();
+            HeldBooks? held = null;
+            var counts = new List<DiscoverCounts>();
+
+            foreach (var source in DiscoverSources.All)
+            {
+                var selection = DiscoverSettings.Read(settings.DiscoverSettingsJson, source);
+                if (selection.Sections.Count == 0)
+                {
+                    counts.Add(new DiscoverCounts(source, 0, 0));
+                    continue;
+                }
+
+                held ??= await BuildHeldAsync(settings, cancellationToken);
+                var books = (await BuildSectionsAsync(source, selection, held, checks, cancellationToken))
+                    .SelectMany(section => section.Books)
+                    .ToList();
+
+                counts.Add(new DiscoverCounts(
+                    source,
+                    // The same rule the tab filters by: a book is still worth looking at
+                    // unless an indexer was asked and had nothing. One that has not been
+                    // checked yet counts, because it may still turn out to be there.
+                    books.Count(entry => entry.Book.Release is null or { Found: true }),
+                    books.Count));
+            }
+
+            return counts;
+        }
+
+        /// <summary>
+        /// What the release check has learned about these books.
+        ///
+        /// <para>
+        /// Discover never read it, so every card on the page said "Checking indexers…"
+        /// for ever - including books checked minutes earlier that nothing had. A list
+        /// reading as permanently mid-check cannot be told from one that has been asked
+        /// and answered, which is the difference between "wait" and "nobody has this".
+        /// </para>
+        /// </summary>
+        private async Task<IReadOnlyDictionary<string, SuggestionRelease>> ChecksAsync(
+            CancellationToken cancellationToken) =>
+            releases is null
+                ? new Dictionary<string, SuggestionRelease>(StringComparer.OrdinalIgnoreCase)
+                : await releases.GetAllAsync(cancellationToken);
+
+        /// <summary>
+        /// One source's followed sections, each with the books it offers that the library
+        /// does not already hold. Shared by the feed and the counts so a badge can never
+        /// disagree with the list it sits above.
+        /// </summary>
+        private async Task<List<DiscoverSectionFeed>> BuildSectionsAsync(
+            string source,
+            DiscoverSelection selection,
+            HeldBooks held,
+            IReadOnlyDictionary<string, SuggestionRelease> checks,
+            CancellationToken cancellationToken)
+        {
             var selectedIds = selection.Sections.Select(section => section.Id).ToList();
             var sections = (await discover.GetSectionsAsync(source, cancellationToken))
                 .ToDictionary(section => section.SectionId, StringComparer.Ordinal);
             var items = await discover.GetItemsAsync(source, selectedIds, cancellationToken);
 
-            var held = await BuildHeldAsync(settings, cancellationToken);
             var bySection = items
                 .GroupBy(item => item.SectionId, StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
@@ -125,8 +195,7 @@ namespace Listenarr.Application.Audiobooks.Discover
                     books));
             }
 
-            return new DiscoverFeed(
-                source, feeds, selection.PagesPerSection, unavailable is null, unavailable, refresh.StatusFor(source));
+            return feeds;
         }
 
         /// <summary>

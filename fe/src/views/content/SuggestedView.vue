@@ -304,6 +304,7 @@ import type {
   AudibleBookMetadata,
   Audiobook,
   AuthorSuggestionGroup,
+  DiscoverCounts,
   SearchResult,
   SeriesSuggestionGroup,
   SuggestedBook,
@@ -432,17 +433,19 @@ const tabs = computed(() => [
     label: 'Found on disk',
     count: foundBooks.readyItems.length,
   },
-  // The two outward-looking tabs carry no count: what they hold is whatever the
-  // last fetch left, and a number here would mean "unread", which it is not.
+  // The two outward-looking tabs count what can still be had, on the same rule the
+  // lists themselves filter by: a book an indexer was asked about and had nothing
+  // for is not something to go and look at. Ticking the box counts those too, so
+  // the badge always equals the length of the list underneath it.
   {
     id: 'discover' as TabId,
     label: 'Discover',
-    count: 0,
+    count: discoverCount('audible-charts'),
   },
   {
     id: 'abook' as TabId,
     label: 'Newly posted',
-    count: 0,
+    count: discoverCount('abook-link'),
   },
   // The one count here that is a backlog rather than a page of results, which is why
   // it is worth showing: it is how many books are waiting on a verdict right now.
@@ -465,6 +468,31 @@ let queuePoll: number | null = null
 async function readQueueDepth() {
   try {
     queueDepth.value = (await apiService.getAcquisitionQueue()).available
+  } catch {
+    // A badge is not worth an error. Leave the last figure standing.
+  }
+}
+
+/**
+ * What the two discovery tabs are holding, for their badges.
+ *
+ * Kept here rather than lifted out of the tab for the same reason as the queue depth:
+ * a figure that only appears once the tab is open cannot be what makes anyone open it.
+ * One request covers both sources, because the server reads the library once to answer
+ * either of them.
+ */
+const discoverCounts = ref<DiscoverCounts[]>([])
+let discoverPoll: number | null = null
+
+function discoverCount(source: string): number {
+  const counts = discoverCounts.value.find((entry) => entry.source === source)
+  if (!counts) return 0
+  return showUnavailable.value ? counts.total : counts.ready
+}
+
+async function readDiscoverCounts() {
+  try {
+    discoverCounts.value = await apiService.getDiscoverCounts()
   } catch {
     // A badge is not worth an error. Leave the last figure standing.
   }
@@ -717,6 +745,9 @@ onMounted(async () => {
   // minute, because the tab itself polls at five seconds when it is the one on show.
   void readQueueDepth()
   queuePoll = window.setInterval(readQueueDepth, 30000)
+  // Same cadence, same reasoning, for the two discovery badges.
+  void readDiscoverCounts()
+  discoverPoll = window.setInterval(readDiscoverCounts, 30000)
   // The Found pill counts what is offered on disk; loading it here means the count
   // is right before the tab is opened, and the tab's own mount reuses the store.
   await Promise.all([load(), pollRefresh(), foundBooks.load()])
@@ -725,6 +756,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   stopPolling()
   if (queuePoll !== null) window.clearInterval(queuePoll)
+  if (discoverPoll !== null) window.clearInterval(discoverPoll)
 })
 </script>
 

@@ -1181,6 +1181,8 @@ export interface AcquisitionQueueBook {
   sizeBytes: number | null
   /** Its place in the run's own order. */
   position: number
+  /** When the run is expected to send it; null when nothing is going to. */
+  etaAt: string | null
 }
 
 /** A page of one list's ready books. */
@@ -1198,6 +1200,8 @@ export interface AcquisitionQueue {
   available: number
   /** Why there is nothing to grab, when there is nothing. */
   unavailable: string | null
+  /** When the next run starts, which every ETA is measured from. */
+  nextRunAt: string | null
   /** False when the background loops are off, which is a real state and not an error. */
   checking: boolean
   inFlight: Array<{
@@ -1373,6 +1377,15 @@ export interface DiscoverFeed {
   available: boolean
   unavailable?: string
   status: DiscoverRefreshStatus
+}
+
+/** How many books a discovery tab holds, for the badge on its button. */
+export interface DiscoverCounts {
+  source: string
+  /** What the tab lists as it stands: all but the books no indexer holds. */
+  ready: number
+  /** Every book it would list with "show books with no release found" ticked. */
+  total: number
 }
 
 export type DiscoverRefreshStatus = SuggestionRefreshStatus

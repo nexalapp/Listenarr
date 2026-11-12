@@ -45,6 +45,15 @@ namespace Listenarr.Api.Features.Library
                 ["abook"] = DiscoverSources.AbookLink
             };
 
+        /// <summary>
+        /// The figure on each discovery tab's button. A literal route, so it is matched
+        /// ahead of the source one and "counts" can never be read as a source name.
+        /// </summary>
+        [HttpGet("counts")]
+        public async Task<ActionResult<IReadOnlyList<DiscoverCounts>>> Counts(
+            CancellationToken cancellationToken = default) =>
+            Ok(await discover.GetCountsAsync(cancellationToken));
+
         [HttpGet("{source}")]
         public async Task<ActionResult<DiscoverFeed>> Get(string source, CancellationToken cancellationToken = default)
         {

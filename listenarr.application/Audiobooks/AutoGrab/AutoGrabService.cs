@@ -111,7 +111,7 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
                 // eighty books that could all be done in a minute behind eight hundred
                 // that cannot. The sort is stable, so the followed lists keep their order
                 // within each lane.
-                [.. candidates.OrderBy(candidate => NeedsAThank(candidate) ? 1 : 0)],
+                [.. candidates.OrderBy(candidate => candidate.NeedsThank ? 1 : 0)],
                 counts,
                 candidates.Count == 0 ? "Nothing to grab: every followed list is empty or already in the library." : null);
         }
@@ -133,7 +133,7 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
                 // an add leaves a book in the library that nothing will download, which is
                 // how a backlog of eighty-two of them accumulated unnoticed. A book not
                 // added is simply still waiting, and the next run finds it.
-                if (NeedsAThank(candidate))
+                if (candidate.NeedsThank)
                 {
                     if (!abookIsFull)
                     {
@@ -224,11 +224,6 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
         /// book from that source is assumed to cost one. Erring this way spends the
         /// budget slightly early; erring the other way spends somebody's goodwill.
         /// </summary>
-        private static bool NeedsAThank(AutoGrabCandidate candidate) =>
-            string.Equals(candidate.IndexerName, AbookLinkName, StringComparison.OrdinalIgnoreCase);
-
-        private const string AbookLinkName = "Abook.link";
-
         private async Task<(string Label, IReadOnlyList<SuggestedBook> Books)> BooksForAsync(
             AutoGrabSource source,
             CancellationToken cancellationToken)

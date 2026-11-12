@@ -29,6 +29,12 @@ namespace Listenarr.Application.Audiobooks.Discover
         Task<DiscoverFeed> GetFeedAsync(string source, CancellationToken cancellationToken = default);
 
         /// <summary>
+        /// How many books each source is offering, for the tab badges: the figure has to
+        /// be on the button before the tab is opened, which is the whole point of it.
+        /// </summary>
+        Task<IReadOnlyList<DiscoverCounts>> GetCountsAsync(CancellationToken cancellationToken = default);
+
+        /// <summary>
         /// What the source offers to follow, and what is followed now. This one does go
         /// to the source — it is the picker opening — but only for the index page, and
         /// the answer is held briefly so opening the picker twice costs one request.

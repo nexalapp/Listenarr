@@ -59,6 +59,7 @@ import type {
   AuthorCatalogResponse,
   SuggestionSnapshot,
   SuggestionRefreshStatus,
+  DiscoverCounts,
   DiscoverFeed,
   DiscoverRefreshStatus,
   DiscoverSectionCatalog,
@@ -587,6 +588,11 @@ class ApiService {
   /** Cached rows only; a refresh is what goes to Audible or the forum. */
   async getDiscover(source: DiscoverSource): Promise<DiscoverFeed> {
     return this.request<DiscoverFeed>(`/discover/${source}`)
+  }
+
+  /** How many books each discovery tab holds, for the badges on their buttons. */
+  async getDiscoverCounts(): Promise<DiscoverCounts[]> {
+    return this.request<DiscoverCounts[]>('/discover/counts')
   }
 
   /** Reads the source's own index of sections, cached server-side for a few minutes. */

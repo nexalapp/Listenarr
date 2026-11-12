@@ -51,6 +51,19 @@ namespace Listenarr.Infrastructure.Library.AutoGrab
     public interface IAutoGrabProcessor
     {
         Task RunCycleAsync(CancellationToken cancellationToken);
+
+        /// <summary>
+        /// When the next run will start, or null when none will — the switch is off, or
+        /// no cycle has looked yet.
+        ///
+        /// <para>
+        /// The loop's own tick is a minute and says nothing: it wakes, reads its clock
+        /// and goes back to sleep until the configured interval has passed. This is that
+        /// clock, so a page can say when the queue next moves instead of guessing from a
+        /// tick that means nothing.
+        /// </para>
+        /// </summary>
+        DateTime? NextRunAt { get; }
     }
 
     public class AutoGrabProcessor(
@@ -60,6 +73,8 @@ namespace Listenarr.Infrastructure.Library.AutoGrab
         TimeProvider timeProvider) : IAutoGrabProcessor
     {
         private DateTime? _lastRunStartedAt;
+
+        public DateTime? NextRunAt { get; private set; }
 
         /// <summary>
         /// One run when the configured interval has elapsed and the switch is on.
@@ -76,10 +91,17 @@ namespace Listenarr.Infrastructure.Library.AutoGrab
 
             if (!settings.Enabled || !settings.Active.Any())
             {
+                // Nothing is scheduled, which is not the same as "soon": a page showing
+                // a time here would be promising a run that is never going to happen.
+                NextRunAt = null;
                 return;
             }
 
             var now = timeProvider.GetUtcNow().UtcDateTime;
+            var interval = TimeSpan.FromMinutes(settings.IntervalMinutes);
+            // Read from the same clock the gate below uses, each tick, so a changed
+            // interval is reflected within the minute rather than at the next restart.
+            NextRunAt = _lastRunStartedAt is { } last ? last + interval : now;
 
             // Somebody has just changed what is followed; the interval is for the
             // unattended case, not for making a person wait an hour to see their tick
@@ -87,12 +109,13 @@ namespace Listenarr.Infrastructure.Library.AutoGrab
             var askedFor = trigger.Consume();
             if (!askedFor
                 && _lastRunStartedAt.HasValue
-                && now - _lastRunStartedAt.Value < TimeSpan.FromMinutes(settings.IntervalMinutes))
+                && now - _lastRunStartedAt.Value < interval)
             {
                 return;
             }
 
             _lastRunStartedAt = now;
+            NextRunAt = now + interval;
             try
             {
                 var report = await scope.ServiceProvider
