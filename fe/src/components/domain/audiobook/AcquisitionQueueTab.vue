@@ -42,7 +42,7 @@
         >
         <span class="aq-sep">·</span>
         <span
-          ><strong>{{ queue.queued }}</strong> waiting for a verdict</span
+          ><strong>{{ queue.available }}</strong> ready to grab</span
         >
         <span v-if="!queue.checking" class="aq-off">Checking is switched off.</span>
       </template>
@@ -82,9 +82,7 @@
         {{
           queue && !queue.checking
             ? 'Nothing is being checked: the background loops are off.'
-            : queue && queue.queued === 0
-              ? 'Nothing is due to be checked right now.'
-              : 'Between batches.'
+            : 'Between batches.'
         }}
       </p>
     </section>
@@ -94,8 +92,8 @@
          never checked" is a question the page should answer. -->
     <section class="aq-section">
       <h3 class="aq-h">
-        Lists, in grab order
-        <span class="aq-h-note">each list in its own order, soonest due first</span>
+        Next to grab
+        <span class="aq-h-note">free releases first, then your list order</span>
       </h3>
       <!-- One table, a sticky header row per list. The list is the heading and the
            book is the row, so a long list scrolls under its own name instead of the
@@ -105,28 +103,35 @@
           <tr>
             <th class="aq-c-n" scope="col">#</th>
             <th class="aq-c-name" scope="col">Book</th>
-            <th class="aq-c-due" scope="col">ETA</th>
+            <th class="aq-c-rel" scope="col">Release</th>
+            <th class="aq-c-due" scope="col">Cost</th>
           </tr>
         </thead>
-        <tbody v-for="s in sections" :key="s.key" :class="{ off: !s.enabled }">
+        <tbody v-for="s in sections" :key="s.key" >
           <tr class="aq-cat">
-            <th colspan="3" scope="colgroup">
+            <th colspan="4" scope="colgroup">
               <span class="aq-pos">{{ s.position }}</span>
-              <span class="aq-section-name">{{ sourceName(s.key) }}</span>
+              <span class="aq-section-name">{{ s.label }}</span>
               <span class="aq-section-kind">{{ kindLabel(s.kind) }}</span>
-              <span v-if="!s.enabled" class="aq-section-off">not grabbed from</span>
-              <span v-else class="aq-section-count">{{ s.queued }} in this list</span>
+              <span class="aq-section-count">{{ s.ready }} ready</span>
             </th>
           </tr>
           <tr v-for="b in rowsFor(s.key)" :key="b.asin" class="aq-row">
             <td class="aq-c-n">{{ b.position }}</td>
-            <td class="aq-c-name">{{ b.title }}</td>
-            <td class="aq-c-due" :class="{ now: b.dueNow }">{{ dueLabel(b) }}</td>
+            <td class="aq-c-name">
+              {{ b.title }}
+              <span v-if="b.author" class="aq-author">{{ b.author }}</span>
+            </td>
+            <td class="aq-c-rel" :title="b.releaseTitle ?? ''">
+              {{ b.releaseTitle ?? '—' }}
+              <span v-if="b.sizeBytes" class="aq-size">{{ size(b.sizeBytes) }}</span>
+            </td>
+            <td class="aq-c-due" :class="{ now: !b.needsThank }">{{ costLabel(b) }}</td>
           </tr>
           <!-- The sentinel: once it scrolls into view the next page is fetched and
                appended, so a list of thousands costs one page at a time. The button is
                the same action, for anyone who cannot scroll it into view. -->
-          <tr v-if="s.enabled && hasMore(s.key)" class="aq-row more">
+          <tr v-if="hasMore(s.key)" class="aq-row more">
             <td class="aq-c-n"></td>
             <td class="aq-c-name">
               <button
@@ -139,54 +144,18 @@
                 {{ isLoading(s.key) ? 'Loading…' : `Show more (${remaining(s.key)} left)` }}
               </button>
             </td>
+            <td class="aq-c-rel"></td>
             <td class="aq-c-due"></td>
           </tr>
-          <tr v-else-if="s.enabled && !rowsFor(s.key).length" class="aq-row more">
+          <tr v-else-if="!rowsFor(s.key).length" class="aq-row more">
             <td class="aq-c-n"></td>
-            <td class="aq-c-name">Nothing from this list is pending.</td>
+            <td class="aq-c-name">Nothing from this list is ready to grab.</td>
+            <td class="aq-c-rel"></td>
             <td class="aq-c-due"></td>
           </tr>
         </tbody>
       </table>
       <p v-else class="aq-empty">No list is followed yet.</p>
-    </section>
-
-    <section v-if="queue && queue.library.queued" class="aq-section">
-      <h3 class="aq-h">
-        From your library
-        <span class="aq-pill">{{ queue.library.queued }}</span>
-      </h3>
-      <table class="aq-table">
-        <thead>
-          <tr>
-            <th class="aq-c-n" scope="col">#</th>
-            <th class="aq-c-name" scope="col">Book</th>
-            <th class="aq-c-due" scope="col">ETA</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="b in rowsFor(LibraryKey)" :key="b.asin" class="aq-row">
-            <td class="aq-c-n">{{ b.position }}</td>
-            <td class="aq-c-name">{{ b.title }}</td>
-            <td class="aq-c-due" :class="{ now: b.dueNow }">{{ dueLabel(b) }}</td>
-          </tr>
-          <tr v-if="hasMore(LibraryKey)" class="aq-row more">
-            <td class="aq-c-n"></td>
-            <td class="aq-c-name">
-              <button
-                :ref="(el) => bindSentinel(el as Element | null, LibraryKey)"
-                type="button"
-                class="aq-more-btn"
-                :disabled="isLoading(LibraryKey)"
-                @click="loadMore(LibraryKey)"
-              >
-                {{ isLoading(LibraryKey) ? 'Loading…' : `Show more (${remaining(LibraryKey)} left)` }}
-              </button>
-            </td>
-            <td class="aq-c-due"></td>
-          </tr>
-        </tbody>
-      </table>
     </section>
   </div>
 </template>
@@ -221,8 +190,6 @@ const sections = computed(() => queue.value?.sections ?? [])
 const now = ref(Date.now())
 let clockTimer: number | null = null
 
-/** The key the API uses for books queued from the library rather than a followed list. */
-const LibraryKey = '__library'
 
 /** How many rows a scroll fetches. */
 const PageSize = 50
@@ -321,27 +288,39 @@ const slots = computed<SlotRow[]>(() => {
  * already waiting, and "never checked" said plainly rather than shown as a date in
  * 1900, which is what the minimum timestamp would read as.
  */
-function dueLabel(book: { etaAt: string }): string {
-  const at = new Date(book.etaAt).getTime()
-  if (Number.isNaN(at)) return ''
-  const seconds = Math.round((at - now.value) / 1000)
-  // Everything ahead of it still has to be checked, so "now" is never the answer for
-  // anything but the very front of the queue.
-  return seconds <= 30 ? 'next' : `in ${duration(seconds)}`
+/**
+ * What sending this release costs.
+ *
+ * It is the only thing that paces the queue: a Newznab grab is free and goes at once,
+ * an abook.link post spends one of a rationed hundred and twenty thanks an hour. A
+ * clock here would be a guess; the cost is a fact.
+ */
+function costLabel(book: { needsThank: boolean }): string {
+  return book.needsThank ? 'a thank' : 'free'
 }
 
-/** The pacing line in the header: a countdown where there is one, else the real cadence. */
+/** A release's size, for judging what is about to be pulled. */
+function size(bytes: number): string {
+  const gb = bytes / 1024 ** 3
+  return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`
+}
+
+/**
+ * What is holding the grabbing back, said in the header.
+ *
+ * The thank allowance is the only thing that paces it: free releases go at once, and
+ * everything else waits on a hundred and twenty thanks an hour.
+ */
 const cadence = computed(() => {
   const q = queue.value
-  if (!q || !q.checking) return ''
-  if (q.nextCheckAt) {
-    const left = Math.round((new Date(q.nextCheckAt).getTime() - now.value) / 1000)
-    return left > 0 ? `next batch in ${duration(left)}` : 'next batch due'
-  }
-  // Interval 0 is not "every zero seconds", it is "whenever a book falls due", and a
-  // countdown that sits at 0:00 would read as stuck. Say when the last one went instead.
-  const last = q.lastCheckAt ? Math.round((now.value - new Date(q.lastCheckAt).getTime()) / 1000) : null
-  return last === null ? 'runs as work falls due' : `continuous · last batch ${duration(last)} ago`
+  if (!q) return ''
+  if (!q.enabled) return 'auto-grab is off'
+  const t = q.budgets.abookThanks
+  return t.allowed
+    ? `${t.perHour - t.usedThisHour} thanks left this hour`
+    : t.nextAllowedAt
+      ? `thanks spent · next at ${clock(t.nextAllowedAt)}`
+      : 'thanks spent for this hour'
 })
 
 /** Seconds as a clock a person reads at a glance. */
@@ -476,19 +455,13 @@ function seed(q: AcquisitionQueue) {
   const next: Record<string, AcquisitionQueueBook[]> = {}
   const nextTotals: Record<string, number> = {}
   for (const section of q.sections) {
-    nextTotals[section.key] = section.queued
+    nextTotals[section.key] = section.ready
     const held = rows.value[section.key] ?? []
     // Keep whatever has been scrolled to; replace only the part the response covers,
     // so a poll refreshes due times without collapsing the table back to one page.
     next[section.key] =
       held.length > section.next.length ? [...section.next, ...held.slice(section.next.length)] : section.next
   }
-  nextTotals[LibraryKey] = q.library.queued
-  const heldLibrary = rows.value[LibraryKey] ?? []
-  next[LibraryKey] =
-    heldLibrary.length > q.library.next.length
-      ? [...q.library.next, ...heldLibrary.slice(q.library.next.length)]
-      : q.library.next
   rows.value = next
   totals.value = nextTotals
 }
@@ -876,5 +849,28 @@ onUnmounted(() => {
 }
 .aq-more-btn:hover:not(:disabled) {
   text-decoration: underline;
+}
+
+.aq-row td.aq-c-rel {
+  color: #6f757c;
+  font-size: 11.5px;
+  max-width: 0;
+  width: 42%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-inline: 18px 12px;
+}
+.aq-table thead th.aq-c-rel {
+  text-align: left;
+}
+.aq-author {
+  color: #6f757c;
+  font-size: 11px;
+  margin-left: 8px;
+}
+.aq-size {
+  color: #565c63;
+  margin-left: 8px;
 }
 </style>

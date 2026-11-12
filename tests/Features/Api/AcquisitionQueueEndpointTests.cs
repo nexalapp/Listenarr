@@ -51,7 +51,9 @@ namespace Listenarr.Tests.Features.Api
             // In flight is empty with the loops disabled, but the shape must be there -
             // an absent field reads as "nothing is being checked", which is a claim.
             Assert.Equal(JsonValueKind.Array, root.GetProperty("inFlight").ValueKind);
-            Assert.True(root.GetProperty("queued").GetInt32() >= 0);
+            // The queue is what will be grabbed, so its depth is what is ready to send.
+            Assert.True(root.GetProperty("available").GetInt32() >= 0);
+            Assert.Equal(JsonValueKind.Array, root.GetProperty("sections").ValueKind);
 
             var budgets = root.GetProperty("budgets");
 

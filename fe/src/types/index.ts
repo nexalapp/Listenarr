@@ -1170,20 +1170,22 @@ export interface AbookThankBudget {
  * from four requests taken at four moments cannot be relied on to be consistent with
  * itself.
  */
-/** One book a list will be asked about, with when it next falls due. */
+/** One book that is ready to grab, and what sending it will cost. */
 export interface AcquisitionQueueBook {
   asin: string
   title: string
-  /** Its place in its own list, which is the order that list is taken in. */
+  author: string | null
+  /** The release that would be sent. */
+  releaseTitle: string | null
+  indexer: string | null
+  sizeBytes: number | null
+  /** abook.link posts cost a rationed public thank; Newznab grabs are free and go first. */
+  needsThank: boolean
+  /** Its place in the run's own order. */
   position: number
-  /** When it next falls due. Null for one never checked, which is due now. */
-  dueAt: string | null
-  dueNow: boolean
-  /** When the checker is expected to reach it, given what is ahead and how fast it is going. */
-  etaAt: string
 }
 
-/** A page of one list's coming books. */
+/** A page of one list's ready books. */
 export interface AcquisitionQueuePage {
   section: string
   total: number
@@ -1192,29 +1194,26 @@ export interface AcquisitionQueuePage {
 }
 
 export interface AcquisitionQueue {
+  /** Whether auto-grab is switched on at all. */
+  enabled: boolean
+  /** How many books are ready to grab right now. */
+  available: number
+  /** Why there is nothing to grab, when there is nothing. */
+  unavailable: string | null
   /** False when the background loops are off, which is a real state and not an error. */
   checking: boolean
   inFlight: Array<{
     asin: string
     title: string
     sourceKey: string | null
-    /** Where the check has got to: starting, blocklist, searching, matching, choosing, resolving, saving. */
     step: string
-    /** What the step is working on - an indexer's name, a lane's label. */
     detail: string | null
     startedAt: string | null
     stepAt: string | null
     indexersAsked: number
     indexersTotal: number
   }>
-  queued: number
-  /** How many checks may run at once. */
   concurrency: number
-  /** The deliberate wait between batches. Zero means "as soon as work is due". */
-  intervalSeconds: number
-  lastCheckAt: string | null
-  /** Null at interval 0, where there is no wait to count down. */
-  nextCheckAt: string | null
   budgets: {
     abookThanks: {
       usedThisHour: number
@@ -1227,7 +1226,6 @@ export interface AcquisitionQueue {
     nzbKing: {
       keys: number
       tokens: number
-      /** One token returns per key per hour, so the key count is the sustained rate. */
       perHour: number
       nextRefillAt: string | null
     }
@@ -1237,8 +1235,6 @@ export interface AcquisitionQueue {
       limit: number | null
       running: number
       waiting: number
-      // Absent, not null, when a lane has nothing to say: the API omits nulls. Declared
-      // optional so a reader has to cope with that rather than find out at runtime.
       note?: string | null
     }>
   }
@@ -1247,15 +1243,12 @@ export interface AcquisitionQueue {
     key: string
     kind: string
     sectionId: string | null
+    label: string
     position: number
-    enabled: boolean
-    /** How many of this list's books are waiting. */
-    queued: number
-    /** The first page, soonest first. The rest is fetched as the table scrolls. */
+    /** How many of this list's books are ready to grab. */
+    ready: number
     next: AcquisitionQueueBook[]
   }>
-  /** Books queued from the library itself, which belong to no followed list. */
-  library: { queued: number; next: AcquisitionQueueBook[] }
 }
 
 export type AutoGrabKind = 'authors' | 'series' | 'discover' | 'abook'

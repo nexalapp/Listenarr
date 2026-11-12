@@ -45,6 +45,7 @@ namespace Listenarr.Api.Features.Library
         // Absent when the background loops are switched off, which is a real state and
         // not an error: nothing is being checked, so the honest answer is an empty queue
         // rather than a failed request.
+        IAutoGrabService autoGrab,
         ISuggestionReleaseCheckProcessor? checker = null,
         ICheckProgress? progress = null) : ControllerBase
     {
@@ -61,36 +62,7 @@ namespace Listenarr.Api.Features.Library
             var live = pool.Where(key => !key.KeyDeleted).ToList();
 
             var steps = progress?.Snapshot() ?? [];
-            var intervalSeconds = settings.SuggestionReleaseCheckIntervalSeconds;
-            var concurrency = Math.Clamp(settings.SuggestionReleaseCheckConcurrency, 1, 16);
-
-            // What each list will be asked about next, grouped by the list it came from.
-            //
-            // The work list alone could not answer this: it holds only what is due this
-            // second and drains within the cycle, so measured against the live instance
-            // it was empty on all 43 polls of a two-and-a-half-minute sample. The
-            // forecast keeps the same order with the due filter lifted, so a section has
-            // something true to show between batches.
-            var dueNow = (checker?.Upcoming ?? [])
-                .Select(book => book.Asin)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            // Kept in the processor's own order - grab rank, then soonest due within a
-            // list - and numbered within each list. A number spanning every list implied
-            // one queue they all draw from, so a book sitting at 90 under the list ranked
-            // first read as skipped when it was simply not due for another five days.
-            var totals = checker?.ForecastTotals
-                ?? new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            // Numbered by its place in the whole forecast, which is the order the work
-            // list takes books in: library first, then the lists in grab order, each by
-            // soonest due. A number within one list could not answer "where am I in the
-            // queue", which is the question being asked of it.
-            var upcoming = (checker?.Forecast ?? [])
-                .Select((book, index) => (book, index))
-                .GroupBy(x => x.book.SourceKey ?? LibraryKey, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(
-                    group => group.Key,
-                    group => group.ToList(),
-                    StringComparer.OrdinalIgnoreCase);
+            var plan = await autoGrab.PreviewAsync(cancellationToken);
 
             var all = await checks.GetAllAsync(cancellationToken);
             var now = DateTime.UtcNow;
@@ -100,13 +72,15 @@ namespace Listenarr.Api.Features.Library
 
             return Ok(new
             {
-                // What is happening this second.
+                // Grabbing is what this page is about; checking is how books reach it.
+                enabled = plan.Enabled,
+                available = plan.Available,
+                unavailable = plan.Unavailable,
+
+                // What is being looked at this second, with the step each one is on.
                 checking = checker is not null,
                 inFlight = (checker?.InFlight ?? []).Select(x =>
                 {
-                    // The step comes from the check itself; a book in flight that has not
-                    // reported one yet is still starting, which is a true answer and not
-                    // an empty cell.
                     var step = steps.FirstOrDefault(entry =>
                         string.Equals(entry.Asin, x.Asin, StringComparison.OrdinalIgnoreCase));
                     return new
@@ -122,23 +96,8 @@ namespace Listenarr.Api.Features.Library
                         indexersTotal = step?.IndexersTotal ?? 0
                     };
                 }),
-                queued = checker?.Queued ?? 0,
+                concurrency = Math.Clamp(settings.SuggestionReleaseCheckConcurrency, 1, 16),
 
-                // What paces it: the interval the loop honours, when it last took a
-                // batch, and therefore when it may take the next. At interval 0 there is
-                // no wait to count down - the honest answer is "as soon as work is due" -
-                // so nextCheckAt is null rather than now, which would tick to zero and
-                // sit there looking stuck.
-                concurrency = concurrency,
-                intervalSeconds = intervalSeconds,
-                lastCheckAt = checker?.LastCheckAt,
-                nextCheckAt = intervalSeconds > 0 && checker?.LastCheckAt is DateTime last
-                    ? last.AddSeconds(intervalSeconds)
-                    : (DateTime?)null,
-
-                // What is holding it back, if anything. Each budget pauses only the books
-                // that need it: a run of NZBgeek books is not stopped by a spent thank
-                // allowance, so "blocked" is per-constraint and never global.
                 budgets = new
                 {
                     abookThanks = new
@@ -154,7 +113,6 @@ namespace Listenarr.Api.Features.Library
                     {
                         keys = live.Count,
                         tokens = live.Sum(key => key.EstimatedBalance),
-                        // One token returns per key per hour, so this is the sustained rate.
                         perHour = live.Count,
                         nextRefillAt = live.Count == 0
                             ? (DateTime?)null
@@ -170,138 +128,102 @@ namespace Listenarr.Api.Features.Library
                         note = lane.Note
                     })
                 },
-                // How fast it is going, for the header and for each section.
-                rates = new
-                {
-                    checkedLastHour,
-                    foundLastHour
-                },
 
-                // The sections in the order the grab-order modal sets, which is now the
-                // order they are checked in as well.
-                sections = order.Sources.Select((source, index) =>
-                {
-                    var key = string.IsNullOrWhiteSpace(source.SectionId)
-                        ? source.Kind
-                        : $"{source.Kind}:{source.SectionId}";
-                    upcoming.TryGetValue(key, out var queueForSection);
-                    var rows = queueForSection ?? [];
-                    var total = totals.TryGetValue(key, out var exact) ? exact : rows.Count;
-                    return new
-                    {
-                        key,
-                        kind = source.Kind,
-                        sectionId = source.SectionId,
-                        position = index + 1,
-                        enabled = source.Enabled,
-                        queued = total,
-                        // Capped: a section can hold thousands and a page cannot show
-                        // them, but "next" is the question being asked, so the first
-                        // handful in order answers it and the count carries the rest.
-                        next = rows.Take(UpcomingPerSection).Select(x => new
-                        {
-                            asin = x.book.Asin,
-                            title = x.book.Title,
-                            // Its place in the whole run, not just this section, so two
-                            // sections' lists can be read against each other.
-                            position = x.index + 1,
-                            dueAt = x.book.DueAt == DateTime.MinValue ? (DateTime?)null : x.book.DueAt,
-                            dueNow = dueNow.Contains(x.book.Asin) || x.book.DueAt <= DateTime.UtcNow,
-                            // When it is expected to be reached, which is what a reader
-                            // wants: "due now" ninety times over is not a schedule.
-                            etaAt = x.book.EtaAt
-                        })
-                    };
-                }),
+                rates = new { checkedLastHour, foundLastHour },
 
-                // Books queued from the library itself belong to no followed list, so
-                // they would otherwise be invisible on a page made of sections.
-                library = new
+                // One entry per followed list, in grab order, with the first page of the
+                // books it has ready. The count is the list's real total.
+                sections = plan.BySource.Select((source, index) => new
                 {
-                    queued = totals.TryGetValue(string.Empty, out var libraryTotal)
-                        ? libraryTotal
-                        : (upcoming.TryGetValue(LibraryKey, out var fromLibrary) ? fromLibrary.Count : 0),
-                    next = (upcoming.TryGetValue(LibraryKey, out var libraryRows) ? libraryRows : [])
+                    key = KeyOf(source.Kind, source.SectionId),
+                    kind = source.Kind,
+                    sectionId = source.SectionId,
+                    label = source.Label,
+                    position = index + 1,
+                    ready = source.Available,
+                    next = plan.Candidates
+                        .Select((candidate, order) => (candidate, order))
+                        .Where(x => string.Equals(
+                            KeyOf(x.candidate.SourceKind, SectionOf(x.candidate, plan)),
+                            KeyOf(source.Kind, source.SectionId),
+                            StringComparison.OrdinalIgnoreCase))
                         .Take(UpcomingPerSection)
-                        .Select(x => new
-                        {
-                            asin = x.book.Asin,
-                            title = x.book.Title,
-                            position = x.index + 1,
-                            dueAt = x.book.DueAt == DateTime.MinValue ? (DateTime?)null : x.book.DueAt,
-                            dueNow = dueNow.Contains(x.book.Asin) || x.book.DueAt <= DateTime.UtcNow,
-                            etaAt = x.book.EtaAt
-                        })
-                }
+                        .Select(x => Row(x.candidate, x.order))
+                })
             });
         }
 
-        /// <summary>
-        /// How many of a list's coming books the queue response carries.
-        ///
-        /// <para>
-        /// Only the first page: the rest is fetched by <c>GET queue/books</c> as the page
-        /// scrolls, so a list of thousands costs the same first paint as a list of ten.
-        /// </para>
-        /// </summary>
-        private const int UpcomingPerSection = 20;
-
-        /// <summary>The largest page <c>GET queue/books</c> will return.</summary>
-        private const int MaxPageSize = 200;
-
-        /// <summary>The bucket for books queued from the library rather than a followed list.</summary>
-        private const string LibraryKey = "__library";
+        /// <summary>A list's key, as the grab order writes it.</summary>
+        private static string KeyOf(string kind, string? sectionId) =>
+            string.IsNullOrWhiteSpace(sectionId) ? kind : $"{kind}:{sectionId}";
 
         /// <summary>
-        /// One page of a list's coming books, so a list of thousands can be scrolled
-        /// rather than truncated to whatever the queue response had room for.
+        /// The section a candidate came from. The candidate carries its kind and the
+        /// label it was given, not the id, so the id is recovered from the counts by
+        /// matching that label - the pairing PreviewAsync built them from.
         /// </summary>
-        /// <param name="section">The list's key, or <c>__library</c> for the library's own books.</param>
-        /// <param name="skip">How many to pass over.</param>
-        /// <param name="take">How many to return, capped.</param>
+        private static string? SectionOf(AutoGrabCandidate candidate, AutoGrabPlan plan) =>
+            plan.BySource.FirstOrDefault(source =>
+                string.Equals(source.Kind, candidate.SourceKind, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(source.Label, candidate.SourceLabel, StringComparison.Ordinal))?.SectionId;
+
+        /// <summary>One book as the queue shows it: what will be sent, from where, and what it costs.</summary>
+        private static object Row(AutoGrabCandidate candidate, int order) => new
+        {
+            asin = candidate.Asin,
+            title = candidate.Title,
+            author = candidate.Author,
+            releaseTitle = candidate.ReleaseTitle,
+            indexer = candidate.IndexerName,
+            sizeBytes = candidate.SizeBytes,
+            // A Newznab grab costs nothing; an abook.link post costs a rationed public
+            // thank, which is why the free ones are sent first and why a queue of
+            // thousands drains at a hundred and twenty an hour.
+            needsThank = string.Equals(candidate.IndexerName, "Abook.link", StringComparison.OrdinalIgnoreCase),
+            position = order + 1
+        };
+
+        /// <summary>
+        /// One page of a list's books that are ready to grab, so a list of hundreds can
+        /// be scrolled rather than truncated.
+        /// </summary>
         [HttpGet("books")]
-        public ActionResult<object> Books(
+        public async Task<ActionResult<object>> Books(
             [FromQuery] string section,
             [FromQuery] int skip = 0,
-            [FromQuery] int take = 50)
+            [FromQuery] int take = 50,
+            CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(section))
             {
                 return BadRequest(new { message = "A list is named by its key." });
             }
 
-            var wanted = string.Equals(section, LibraryKey, StringComparison.OrdinalIgnoreCase)
-                ? string.Empty
-                : section;
-            // The index is taken before filtering, so a row's number is its place in the
-            // whole queue rather than in the page or the list.
-            var rows = (checker?.Forecast ?? [])
-                .Select((book, index) => (book, index))
-                .Where(x => string.Equals(x.book.SourceKey ?? string.Empty, wanted, StringComparison.OrdinalIgnoreCase))
+            var plan = await autoGrab.PreviewAsync(cancellationToken);
+            var rows = plan.Candidates
+                .Select((candidate, order) => (candidate, order))
+                .Where(x => string.Equals(
+                    KeyOf(x.candidate.SourceKind, SectionOf(x.candidate, plan)),
+                    section,
+                    StringComparison.OrdinalIgnoreCase))
                 .ToList();
 
             var from = Math.Max(0, skip);
             var count = Math.Clamp(take, 1, MaxPageSize);
-            var now = DateTime.UtcNow;
             return Ok(new
             {
                 section,
                 total = rows.Count,
                 skip = from,
-                // The page numbers each row by its place in this list, which is the order
-                // the list is taken in. A number across every list implied one queue they
-                // all draw from, and there is no such queue.
-                books = rows.Skip(from).Take(count).Select(x => new
-                {
-                    asin = x.book.Asin,
-                    title = x.book.Title,
-                    position = x.index + 1,
-                    dueAt = x.book.DueAt == DateTime.MinValue ? (DateTime?)null : x.book.DueAt,
-                    dueNow = x.book.DueAt <= now,
-                    etaAt = x.book.EtaAt
-                })
+                books = rows.Skip(from).Take(count).Select(x => Row(x.candidate, x.order))
             });
         }
+
+        /// <summary>How many of a list's ready books travel with the queue; the rest page in.</summary>
+        private const int UpcomingPerSection = 20;
+
+        /// <summary>The largest page <c>GET queue/books</c> will return.</summary>
+        private const int MaxPageSize = 200;
 
         /// <summary>The thank ceiling as the settings ask for it, defaulted the same way the budget does.</summary>
         private static int ThankCeiling(ApplicationSettings settings) =>
