@@ -1181,8 +1181,12 @@ export interface AcquisitionQueueBook {
   sizeBytes: number | null
   /** Its place in the run's own order. */
   position: number
-  /** When the run is expected to send it; null when nothing is going to. */
-  etaAt: string | null
+  /**
+   * When the run is expected to send it. Absent, not null, when nothing is going to:
+   * the API omits nulls, so this arrives undefined rather than null and a `=== null`
+   * test would miss it.
+   */
+  etaAt?: string | null
 }
 
 /** A page of one list's ready books. */
@@ -1200,8 +1204,8 @@ export interface AcquisitionQueue {
   available: number
   /** Why there is nothing to grab, when there is nothing. */
   unavailable: string | null
-  /** When the next run starts, which every ETA is measured from. */
-  nextRunAt: string | null
+  /** When the next run starts, which every ETA is measured from. Absent when none will. */
+  nextRunAt?: string | null
   /** False when the background loops are off, which is a real state and not an error. */
   checking: boolean
   inFlight: Array<{

@@ -298,7 +298,7 @@ const slots = computed<SlotRow[]>(() => {
  * at all is one nothing is going to send - auto-grab is off, or the allowance is zero -
  * and saying "paused" is better than an empty cell that reads as a bug.
  */
-function etaLabel(book: { etaAt: string | null }): string {
+function etaLabel(book: { etaAt?: string | null }): string {
   if (!book.etaAt) return 'paused'
   const at = new Date(book.etaAt).getTime()
   if (Number.isNaN(at)) return ''
@@ -307,7 +307,7 @@ function etaLabel(book: { etaAt: string | null }): string {
 }
 
 /** Whether the coming run takes this one, which is what the column highlights. */
-function isNext(book: { etaAt: string | null }): boolean {
+function isNext(book: { etaAt?: string | null }): boolean {
   if (!book.etaAt) return false
   const at = new Date(book.etaAt).getTime()
   return !Number.isNaN(at) && at - now.value <= 30000
