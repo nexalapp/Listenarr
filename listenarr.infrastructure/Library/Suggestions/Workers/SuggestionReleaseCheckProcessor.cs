@@ -181,9 +181,9 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 // "Checking indexers" for as long as it was offered. Measured 2026-11-03:
                 // 2,444 of 2,633 discovered books had never been checked.
                 foreach (var target in InGrabOrder(
-                    DueInLibrary(library, checks, now, notFoundRecheck),
-                    Due(snapshot, checks, now, notFoundRecheck)
-                        .Concat(DueInDiscover(discovered, checks, now, notFoundRecheck)),
+                    DueInLibrary(library, checks, now, order, notFoundRecheck),
+                    Due(snapshot, checks, now, order, notFoundRecheck)
+                        .Concat(DueInDiscover(discovered, checks, now, order, notFoundRecheck)),
                     order))
                 {
                     _work.Enqueue(target);
@@ -197,15 +197,15 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 // happens to be asking about this second. Capped per list: a discover
                 // section holds thousands and the page wants the front of the line.
                 var byList = InGrabOrder(
-                        DueInLibrary(library, checks, now, notFoundRecheck, dueOnly: false),
-                        Due(snapshot, checks, now, notFoundRecheck, dueOnly: false)
-                            .Concat(DueInDiscover(discovered, checks, now, notFoundRecheck, dueOnly: false)),
+                        DueInLibrary(library, checks, now, order, notFoundRecheck, dueOnly: false),
+                        Due(snapshot, checks, now, order, notFoundRecheck, dueOnly: false)
+                            .Concat(DueInDiscover(discovered, checks, now, order, notFoundRecheck, dueOnly: false)),
                         order)
                     .Select(target => new UpcomingBook(
                         target.Asin,
                         target.Title,
                         target.SourceKey,
-                        DueAtFor(target.Asin, checks, notFoundRecheck)))
+                        DueAtFor(target.Asin, target.SourceKey, checks, order, notFoundRecheck)))
                     .GroupBy(book => book.SourceKey ?? string.Empty, StringComparer.OrdinalIgnoreCase)
                     .ToList();
                 _forecastTotals = byList.ToDictionary(

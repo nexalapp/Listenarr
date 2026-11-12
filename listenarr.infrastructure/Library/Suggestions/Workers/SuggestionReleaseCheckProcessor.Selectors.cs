@@ -42,6 +42,7 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
             SuggestionSnapshot snapshot,
             IReadOnlyDictionary<string, SuggestionRelease> checks,
             DateTime now,
+            IReadOnlyDictionary<string, int> order,
             TimeSpan notFoundRecheck,
             bool dueOnly = true)
         {
@@ -51,7 +52,7 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 .Concat(snapshot.Authors.SelectMany(group => group.Missing)
                     .Select(book => (Book: book, Key: AutoGrabSources.Authors)))
                 .Where(pair => !string.IsNullOrWhiteSpace(pair.Book.Asin) && seen.Add(pair.Book.Asin.Trim()))
-                .Where(pair => !dueOnly || IsDue(pair.Book.Asin!.Trim(), checks, now, notFoundRecheck))
+                .Where(pair => !dueOnly || IsDue(pair.Book.Asin!.Trim(), pair.Key, checks, now, order, notFoundRecheck))
                 .Select(pair => new AvailabilityCheckTarget(
                     pair.Book.Asin!.Trim(), pair.Book.Title, pair.Book.Authors,
                     pair.Book.SeriesNumber, pair.Book.Runtime, SourceKey: pair.Key));
@@ -67,6 +68,7 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
             IEnumerable<LibraryAudiobookListItem> library,
             IReadOnlyDictionary<string, SuggestionRelease> checks,
             DateTime now,
+            IReadOnlyDictionary<string, int> order,
             TimeSpan notFoundRecheck,
             bool dueOnly = true)
         {
@@ -74,7 +76,7 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
             return library
                 .Where(item => item.Wanted || item.Unobtainable)
                 .Where(item => !string.IsNullOrWhiteSpace(item.Asin) && seen.Add(item.Asin!.Trim()))
-                .Where(item => !dueOnly || IsDue(item.Asin!.Trim(), checks, now, notFoundRecheck))
+                .Where(item => !dueOnly || IsDue(item.Asin!.Trim(), null, checks, now, order, notFoundRecheck))
                 .Select(item => new AvailabilityCheckTarget(
                     item.Asin!.Trim(),
                     item.Title ?? string.Empty,
@@ -93,6 +95,7 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
             IEnumerable<(SuggestedBook Book, string SourceKey)> discovered,
             IReadOnlyDictionary<string, SuggestionRelease> checks,
             DateTime now,
+            IReadOnlyDictionary<string, int> order,
             TimeSpan notFoundRecheck,
             bool dueOnly = true)
         {
@@ -104,7 +107,7 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
             // order".
             return discovered
                 .Where(pair => !string.IsNullOrWhiteSpace(pair.Book.Asin))
-                .Where(pair => !dueOnly || IsDue(pair.Book.Asin!.Trim(), checks, now, notFoundRecheck))
+                .Where(pair => !dueOnly || IsDue(pair.Book.Asin!.Trim(), pair.SourceKey, checks, now, order, notFoundRecheck))
                 .Select(pair => new AvailabilityCheckTarget(
                     pair.Book.Asin!.Trim(), pair.Book.Title, pair.Book.Authors,
                     pair.Book.SeriesNumber, pair.Book.Runtime, SourceKey: pair.SourceKey));
@@ -178,12 +181,65 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
         /// ago for the answer it gave to be worth asking again.
         /// </summary>
         /// <summary>
+        /// The step by which a ranked list's recheck grows: the first list in the grab
+        /// order waits this long, the second twice as long, and so on.
+        /// </summary>
+        internal static readonly TimeSpan RankedRecheckStep = TimeSpan.FromHours(12);
+
+        /// <summary>
+        /// How long before this book is asked about again.
+        ///
+        /// <para>
+        /// The grab order used to decide only who went first among books that had already
+        /// fallen due, which in practice decided nothing: every list shared one flat
+        /// window, so the list ranked first sat at 136 hours alongside everything else and
+        /// its turn came round no sooner. A list the operator put first is asked again
+        /// soonest - that is what putting it first means.
+        /// </para>
+        ///
+        /// <para>
+        /// Only a book nothing held is paced this way. A found release is confirmed on its
+        /// own schedule and an unknown answer is retried quickly whatever list it came
+        /// from, because neither is a question of priority. Lists the grab order does not
+        /// name - the library's own books, followed authors and series - keep the full
+        /// window, and the ranked step never exceeds it.
+        /// </para>
+        /// </summary>
+        internal static TimeSpan RecheckWindow(
+            string? sourceKey,
+            SuggestionReleaseStatus status,
+            IReadOnlyDictionary<string, int> order,
+            TimeSpan notFoundRecheck)
+        {
+            if (status == SuggestionReleaseStatus.Found)
+            {
+                return FoundRecheck;
+            }
+
+            if (status == SuggestionReleaseStatus.Unknown)
+            {
+                return UnknownRecheck;
+            }
+
+            var rank = Rank(sourceKey, order);
+            if (rank == int.MaxValue)
+            {
+                return notFoundRecheck;
+            }
+
+            var earned = RankedRecheckStep * (rank + 1);
+            return earned < notFoundRecheck ? earned : notFoundRecheck;
+        }
+
+        /// <summary>
         /// When this ASIN next falls due. The past - or the minimum - for one that is due
         /// already, which sorts it to the front of a forecast without a special case.
         /// </summary>
         internal static DateTime DueAtFor(
             string asin,
+            string? sourceKey,
             IReadOnlyDictionary<string, SuggestionRelease> checks,
+            IReadOnlyDictionary<string, int> order,
             TimeSpan notFoundRecheck)
         {
             if (!checks.TryGetValue(asin, out var check))
@@ -191,18 +247,15 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 return DateTime.MinValue;
             }
 
-            return check.CheckedAt + check.Status switch
-            {
-                SuggestionReleaseStatus.Found => FoundRecheck,
-                SuggestionReleaseStatus.Unknown => UnknownRecheck,
-                _ => notFoundRecheck
-            };
+            return check.CheckedAt + RecheckWindow(sourceKey, check.Status, order, notFoundRecheck);
         }
 
         internal static bool IsDue(
             string asin,
+            string? sourceKey,
             IReadOnlyDictionary<string, SuggestionRelease> checks,
             DateTime now,
+            IReadOnlyDictionary<string, int> order,
             TimeSpan notFoundRecheck)
         {
             if (!checks.TryGetValue(asin, out var check))
@@ -210,14 +263,7 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 return true;
             }
 
-            var after = check.Status switch
-            {
-                SuggestionReleaseStatus.Found => FoundRecheck,
-                SuggestionReleaseStatus.Unknown => UnknownRecheck,
-                _ => notFoundRecheck
-            };
-
-            return now - check.CheckedAt > after;
+            return now - check.CheckedAt > RecheckWindow(sourceKey, check.Status, order, notFoundRecheck);
         }
     }
 }

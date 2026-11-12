@@ -55,7 +55,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
             // The grab order keys its lists "kind" or "kind:sectionId"; a target has to
             // say which one it came from or the order cannot be applied to this queue.
             var targets = SuggestionReleaseCheckProcessor
-                .Due(Snapshot([Book("A1")], [Book("S1")]), Checks(), Now, Week)
+                .Due(Snapshot([Book("A1")], [Book("S1")]), Checks(), Now, NoOrder, Week)
                 .ToList();
 
             Assert.Equal("series", targets.Single(t => t.Asin == "S1").SourceKey);
@@ -68,7 +68,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
             var targets = SuggestionReleaseCheckProcessor
                 .DueInDiscover(
                     [(Book("D1"), "discover:18580606011"), (Book("B1"), "abook:9")],
-                    Checks(), Now, Week)
+                    Checks(), Now, NoOrder, Week)
                 .ToList();
 
             Assert.Equal("discover:18580606011", targets.Single(t => t.Asin == "D1").SourceKey);
@@ -81,7 +81,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
             // They are checked first whatever the order says, so they carry no key - and
             // a key would be wrong: no list in the modal names them.
             var targets = SuggestionReleaseCheckProcessor
-                .DueInLibrary([LibraryBook("wanted")], Checks(), Now, Week)
+                .DueInLibrary([LibraryBook("wanted")], Checks(), Now, NoOrder, Week)
                 .ToList();
 
             Assert.All(targets, target => Assert.Null(target.SourceKey));
@@ -101,9 +101,8 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
 
             var targets = SuggestionReleaseCheckProcessor.InGrabOrder(
                 [],
-                SuggestionReleaseCheckProcessor.Due(Snapshot([Book("HWFWM")], []), Checks(), Now, Week)
-                    .Concat(SuggestionReleaseCheckProcessor.DueInDiscover(
-                        [(Book("HWFWM"), "discover:scifi")], Checks(), Now, Week)),
+                SuggestionReleaseCheckProcessor.Due(Snapshot([Book("HWFWM")], []), Checks(), Now, NoOrder, Week)
+                    .Concat(SuggestionReleaseCheckProcessor.DueInDiscover([(Book("HWFWM"), "discover:scifi")], Checks(), Now, NoOrder, Week)),
                 order);
 
             var claimed = Assert.Single(targets, target => target.Asin == "HWFWM");
@@ -125,7 +124,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
                 [],
                 SuggestionReleaseCheckProcessor.DueInDiscover(
                     [(Book("SHARED"), "discover:scifi"), (Book("SHARED"), "abook:9")],
-                    Checks(), Now, Week),
+                    Checks(), Now, order, Week),
                 order);
 
             Assert.Equal("abook:9", Assert.Single(targets).SourceKey);
@@ -141,9 +140,8 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
             };
 
             var targets = SuggestionReleaseCheckProcessor.InGrabOrder(
-                SuggestionReleaseCheckProcessor.DueInLibrary([LibraryBook("MINE")], Checks(), Now, Week),
-                SuggestionReleaseCheckProcessor.DueInDiscover(
-                    [(Book("THEIRS"), "discover:scifi")], Checks(), Now, Week),
+                SuggestionReleaseCheckProcessor.DueInLibrary([LibraryBook("MINE")], Checks(), Now, NoOrder, Week),
+                SuggestionReleaseCheckProcessor.DueInDiscover([(Book("THEIRS"), "discover:scifi")], Checks(), Now, NoOrder, Week),
                 order);
 
             Assert.Equal("MINE", targets[0].Asin);
@@ -160,6 +158,84 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
                 Wanted = wanted,
                 Unobtainable = unobtainable
             };
+
+        [Fact]
+        public void TheListRankedFirstIsAskedAgainSoonest()
+        {
+            // What putting a list first is for. The window grows a step per place, so
+            // the first list always has the shortest time to its next check.
+            var order = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["discover:first"] = 0,
+                ["discover:second"] = 1,
+                ["abook:third"] = 2
+            };
+
+            var first = SuggestionReleaseCheckProcessor.RecheckWindow(
+                "discover:first", SuggestionReleaseStatus.NotFound, order, Week);
+            var second = SuggestionReleaseCheckProcessor.RecheckWindow(
+                "discover:second", SuggestionReleaseStatus.NotFound, order, Week);
+            var third = SuggestionReleaseCheckProcessor.RecheckWindow(
+                "abook:third", SuggestionReleaseStatus.NotFound, order, Week);
+
+            Assert.True(first < second);
+            Assert.True(second < third);
+            Assert.Equal(SuggestionReleaseCheckProcessor.RankedRecheckStep, first);
+        }
+
+        [Fact]
+        public void AListTheGrabOrderDoesNotNameKeepsTheFullWindow()
+        {
+            // The library's own books, followed authors and series: nothing ranks them,
+            // so nothing about them should get faster or slower.
+            var order = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["discover:first"] = 0
+            };
+
+            Assert.Equal(Week, SuggestionReleaseCheckProcessor.RecheckWindow(
+                null, SuggestionReleaseStatus.NotFound, order, Week));
+            Assert.Equal(Week, SuggestionReleaseCheckProcessor.RecheckWindow(
+                "authors", SuggestionReleaseStatus.NotFound, order, Week));
+        }
+
+        [Fact]
+        public void RankNeverStretchesAWindowPastTheConfiguredOne()
+        {
+            // A list ranked twentieth would otherwise earn ten days against a seven-day
+            // setting, which would be the order making things slower than asked for.
+            var order = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["abook:last"] = 19
+            };
+
+            Assert.Equal(Week, SuggestionReleaseCheckProcessor.RecheckWindow(
+                "abook:last", SuggestionReleaseStatus.NotFound, order, Week));
+        }
+
+        [Fact]
+        public void RankDoesNotTouchAFoundOrUnknownAnswer()
+        {
+            // Neither is a question of priority: a found release is confirmed on its own
+            // schedule, and an answer that learned nothing is retried quickly regardless.
+            var order = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["discover:first"] = 0
+            };
+
+            Assert.Equal(
+                SuggestionReleaseCheckProcessor.FoundRecheck,
+                SuggestionReleaseCheckProcessor.RecheckWindow(
+                    "discover:first", SuggestionReleaseStatus.Found, order, Week));
+            Assert.Equal(
+                SuggestionReleaseCheckProcessor.UnknownRecheck,
+                SuggestionReleaseCheckProcessor.RecheckWindow(
+                    "discover:first", SuggestionReleaseStatus.Unknown, order, Week));
+        }
+
+        /// <summary>No list is ranked, so every one keeps the full recheck window.</summary>
+        private static readonly IReadOnlyDictionary<string, int> NoOrder =
+            new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
         private static SuggestedBook Book(string asin, SuggestedRelease? release = null) => new(
             asin, asin, null, ["Author"], [], null, null, "english", null, [], null, null, null, null, null, null,
@@ -181,8 +257,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
         [Fact]
         public void SeriesGapsComeBeforeAuthorCatalogsAndEachBookOnlyOnce()
         {
-            var due = SuggestionReleaseCheckProcessor.Due(
-                Snapshot([Book("A1"), Book("A2")], [Book("A2"), Book("S1")]), Checks(), Now, Week);
+            var due = SuggestionReleaseCheckProcessor.Due(Snapshot([Book("A1"), Book("A2")], [Book("A2"), Book("S1")]), Checks(), Now, NoOrder, Week);
 
             Assert.Equal(["A2", "S1", "A1"], due.Select(book => book.Asin));
         }
@@ -198,6 +273,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
                     Check("fresh-hit", SuggestionReleaseStatus.Found, Now.AddDays(-29)),
                     Check("stale-hit", SuggestionReleaseStatus.Found, Now.AddDays(-31))),
                 Now,
+                NoOrder,
                 Week);
 
             Assert.Equal(["stale-miss", "stale-hit"], due.Select(book => book.Asin));
@@ -217,6 +293,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
                     Check("stale-unknown", SuggestionReleaseStatus.Unknown, Now.AddHours(-7)),
                     Check("fresh-miss", SuggestionReleaseStatus.NotFound, Now.AddHours(-7))),
                 Now,
+                NoOrder,
                 Week);
 
             Assert.Equal(["stale-unknown"], due.Select(book => book.Asin));
@@ -225,7 +302,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
         [Fact]
         public void ABookNothingIsStoredForIsCheckedAtOnce()
         {
-            Assert.True(SuggestionReleaseCheckProcessor.IsDue("never-seen", Checks(), Now, Week));
+            Assert.True(SuggestionReleaseCheckProcessor.IsDue("never-seen", null, Checks(), Now, NoOrder, Week));
         }
 
         /// <summary>
@@ -239,6 +316,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
                 [LibraryBook("wanted"), LibraryBook("hidden", wanted: false, unobtainable: true), LibraryBook("held", wanted: false)],
                 Checks(),
                 Now,
+                NoOrder,
                 Week);
 
             // The book that already has a file is not missing, so it is not asked about.
@@ -251,7 +329,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
             var nameless = LibraryBook("x");
             nameless.Asin = null;
 
-            var due = SuggestionReleaseCheckProcessor.DueInLibrary([nameless], Checks(), Now, Week);
+            var due = SuggestionReleaseCheckProcessor.DueInLibrary([nameless], Checks(), Now, NoOrder, Week);
 
             Assert.Empty(due);
         }
@@ -263,9 +341,9 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
             var checks = Checks(Check("hidden", SuggestionReleaseStatus.NotFound, Now.AddDays(-10)));
 
             Assert.Empty(SuggestionReleaseCheckProcessor.DueInLibrary(
-                [LibraryBook("hidden", wanted: false, unobtainable: true)], checks, Now, TimeSpan.FromDays(14)));
+                [LibraryBook("hidden", wanted: false, unobtainable: true)], checks, Now, NoOrder, TimeSpan.FromDays(14)));
             Assert.Single(SuggestionReleaseCheckProcessor.DueInLibrary(
-                [LibraryBook("hidden", wanted: false, unobtainable: true)], checks, Now, TimeSpan.FromDays(7)));
+                [LibraryBook("hidden", wanted: false, unobtainable: true)], checks, Now, NoOrder, TimeSpan.FromDays(7)));
         }
 
         [Fact]
