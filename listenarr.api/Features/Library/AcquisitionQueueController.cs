@@ -222,10 +222,6 @@ namespace Listenarr.Api.Features.Library
             releaseTitle = candidate.ReleaseTitle,
             indexer = candidate.IndexerName,
             sizeBytes = candidate.SizeBytes,
-            // A Newznab grab costs nothing; an abook.link post costs a rationed public
-            // thank, which is why the free ones are sent first and why a queue of
-            // thousands drains at a hundred and twenty an hour.
-            needsThank = string.Equals(candidate.IndexerName, "Abook.link", StringComparison.OrdinalIgnoreCase),
             position = order + 1
         };
 

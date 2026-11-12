@@ -1179,8 +1179,6 @@ export interface AcquisitionQueueBook {
   releaseTitle: string | null
   indexer: string | null
   sizeBytes: number | null
-  /** abook.link posts cost a rationed public thank; Newznab grabs are free and go first. */
-  needsThank: boolean
   /** Its place in the run's own order. */
   position: number
 }

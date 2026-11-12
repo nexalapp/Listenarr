@@ -104,12 +104,11 @@
             <th class="aq-c-n" scope="col">#</th>
             <th class="aq-c-name" scope="col">Book</th>
             <th class="aq-c-rel" scope="col">Release</th>
-            <th class="aq-c-due" scope="col">Cost</th>
           </tr>
         </thead>
         <tbody v-for="s in sections" :key="s.key" >
           <tr class="aq-cat">
-            <th colspan="4" scope="colgroup">
+            <th colspan="3" scope="colgroup">
               <span class="aq-pos">{{ s.position }}</span>
               <span class="aq-section-name">{{ s.label }}</span>
               <span class="aq-section-kind">{{ kindLabel(s.kind) }}</span>
@@ -126,7 +125,6 @@
               {{ b.releaseTitle ?? '—' }}
               <span v-if="b.sizeBytes" class="aq-size">{{ size(b.sizeBytes) }}</span>
             </td>
-            <td class="aq-c-due" :class="{ now: !b.needsThank }">{{ costLabel(b) }}</td>
           </tr>
           <!-- The sentinel: once it scrolls into view the next page is fetched and
                appended, so a list of thousands costs one page at a time. The button is
@@ -145,13 +143,11 @@
               </button>
             </td>
             <td class="aq-c-rel"></td>
-            <td class="aq-c-due"></td>
           </tr>
           <tr v-else-if="!rowsFor(s.key).length" class="aq-row more">
             <td class="aq-c-n"></td>
             <td class="aq-c-name">Nothing from this list is ready to grab.</td>
             <td class="aq-c-rel"></td>
-            <td class="aq-c-due"></td>
           </tr>
         </tbody>
       </table>
@@ -288,16 +284,6 @@ const slots = computed<SlotRow[]>(() => {
  * already waiting, and "never checked" said plainly rather than shown as a date in
  * 1900, which is what the minimum timestamp would read as.
  */
-/**
- * What sending this release costs.
- *
- * It is the only thing that paces the queue: a Newznab grab is free and goes at once,
- * an abook.link post spends one of a rationed hundred and twenty thanks an hour. A
- * clock here would be a guess; the cost is a fact.
- */
-function costLabel(book: { needsThank: boolean }): string {
-  return book.needsThank ? 'a thank' : 'free'
-}
 
 /** A release's size, for judging what is about to be pulled. */
 function size(bytes: number): string {
@@ -754,9 +740,6 @@ onUnmounted(() => {
   border-collapse: collapse;
   font-size: 13px;
 }
-.aq-table thead th.aq-c-due {
-  text-align: right;
-}
 .aq-table thead th {
   position: sticky;
   top: 0;
@@ -827,17 +810,6 @@ onUnmounted(() => {
   font-size: 11px;
   font-weight: 400;
   color: #6f757c;
-}
-.aq-row td.aq-c-due {
-  color: #6f757c;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  padding-inline-start: 8px;
-  white-space: nowrap;
-}
-.aq-row td.aq-c-due.now {
-  color: #c7a76c;
 }
 .aq-row.more td {
   color: #6f757c;
