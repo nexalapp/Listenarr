@@ -69,6 +69,7 @@ import type {
   AutoGrabPlan,
   AbookThankBudget,
   AcquisitionQueue,
+  AcquisitionQueuePage,
   BackgroundTask,
   WorkLane,
   JobPriorityOrder,
@@ -531,6 +532,20 @@ class ApiService {
    */
   async getAcquisitionQueue(): Promise<AcquisitionQueue> {
     return this.request<AcquisitionQueue>('/autograb/queue')
+  }
+
+  /** One page of a list's coming books, for the queue table's infinite scroll. */
+  async getAcquisitionQueueBooks(
+    section: string,
+    skip: number,
+    take: number,
+  ): Promise<AcquisitionQueuePage> {
+    const query = new URLSearchParams({
+      section,
+      skip: String(skip),
+      take: String(take),
+    })
+    return this.request<AcquisitionQueuePage>(`/autograb/queue/books?${query.toString()}`)
   }
 
   async getAbookThankBudget(): Promise<AbookThankBudget> {

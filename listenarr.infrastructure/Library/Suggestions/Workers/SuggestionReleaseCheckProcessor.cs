@@ -24,7 +24,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Infrastructure.Library.Suggestions.Workers
 {
-    public class SuggestionReleaseCheckProcessor(
+    public partial class SuggestionReleaseCheckProcessor(
         ILogger<SuggestionReleaseCheckProcessor> logger,
         IServiceScopeFactory serviceScopeFactory,
         IAutoGrabTrigger autoGrab,
@@ -67,11 +67,28 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
         private volatile IReadOnlyList<UpcomingBook> _forecast = [];
 
         /// <summary>
-        /// How many of each list's coming books to keep. The page shows fewer; the margin
-        /// is so a section whose first few are taken still has some to show before the
-        /// next rebuild.
+        /// How many each list really holds, before the forecast is capped.
+        ///
+        /// <para>
+        /// Counting the capped list instead reported the cap: every list of more than a
+        /// dozen books said "12 waiting", which is the display limit wearing a number's
+        /// clothes.
+        /// </para>
         /// </summary>
-        private const int ForecastPerSection = 12;
+        private volatile IReadOnlyDictionary<string, int> _forecastTotals =
+            new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// A ceiling on the whole forecast, not on each list.
+        ///
+        /// <para>
+        /// Capping per list meant a list of three thousand reported twelve, and a page
+        /// could never show more than the cap however far it scrolled. The whole thing is
+        /// kept instead - four fields a book, so even the full catalogue is a megabyte or
+        /// so - and this only stops a pathological catalogue from growing without bound.
+        /// </para>
+        /// </summary>
+        private const int ForecastCeiling = 20000;
         private DateTime? _workBuiltAt;
         private DateTime? _lastCheckAt;
         private volatile IReadOnlyList<AvailabilityCheckTarget> _inFlight = [];
@@ -84,6 +101,9 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
 
         /// <summary>What each list will be asked about next, soonest first.</summary>
         public IReadOnlyList<UpcomingBook> Forecast => _forecast;
+
+        /// <summary>How many each list really holds, keyed by source, before the cap.</summary>
+        public IReadOnlyDictionary<string, int> ForecastTotals => _forecastTotals;
 
         /// <summary>The next books in the order they will be taken.</summary>
         public IReadOnlyList<AvailabilityCheckInFlight> Upcoming =>
@@ -184,19 +204,25 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                     .Concat(DueInDiscover(discovered, checks, now, notFoundRecheck, dueOnly: false))
                     .Concat(DueInLibrary(library, checks, now, notFoundRecheck, dueOnly: false));
                 var forecastSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var byList = everything
+                    .Where(target => forecastSeen.Add(target.Asin))
+                    .Select(target => new UpcomingBook(
+                        target.Asin,
+                        target.Title,
+                        target.SourceKey,
+                        DueAtFor(target.Asin, checks, notFoundRecheck)))
+                    .GroupBy(book => book.SourceKey ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                _forecastTotals = byList.ToDictionary(
+                    group => group.Key,
+                    group => group.Count(),
+                    StringComparer.OrdinalIgnoreCase);
                 _forecast =
                 [
-                    .. everything
-                        .Where(target => forecastSeen.Add(target.Asin))
-                        .Select(target => new UpcomingBook(
-                            target.Asin,
-                            target.Title,
-                            target.SourceKey,
-                            DueAtFor(target.Asin, checks, notFoundRecheck)))
-                        .GroupBy(book => book.SourceKey ?? string.Empty, StringComparer.OrdinalIgnoreCase)
-                        .SelectMany(group => group
-                            .OrderBy(book => book.DueAt)
-                            .Take(ForecastPerSection))
+                    .. byList
+                        .OrderBy(group => Rank(group.Key, order))
+                        .SelectMany(group => group.OrderBy(book => book.DueAt))
+                        .Take(ForecastCeiling)
                 ];
             }
 
@@ -327,154 +353,6 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 // page for ever, claiming to be working on a book nothing is working on.
                 progress?.End(next.Asin);
             }
-        }
-
-        /// <summary>
-        /// The books to check: series gaps first, because a missing book in a series the
-        /// library has started is the likeliest add and there are far fewer of them, then
-        /// author catalogs, each in the order the page shows them. Each book once, however
-        /// many groups list it.
-        /// </summary>
-        internal static IEnumerable<AvailabilityCheckTarget> Due(
-            SuggestionSnapshot snapshot,
-            IReadOnlyDictionary<string, SuggestionRelease> checks,
-            DateTime now,
-            TimeSpan notFoundRecheck,
-            bool dueOnly = true)
-        {
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            return snapshot.Series.SelectMany(group => group.Missing)
-                    .Select(book => (Book: book, Key: AutoGrabSources.Series))
-                .Concat(snapshot.Authors.SelectMany(group => group.Missing)
-                    .Select(book => (Book: book, Key: AutoGrabSources.Authors)))
-                .Where(pair => !string.IsNullOrWhiteSpace(pair.Book.Asin) && seen.Add(pair.Book.Asin.Trim()))
-                .Where(pair => !dueOnly || IsDue(pair.Book.Asin!.Trim(), checks, now, notFoundRecheck))
-                .Select(pair => new AvailabilityCheckTarget(
-                    pair.Book.Asin!.Trim(), pair.Book.Title, pair.Book.Authors,
-                    pair.Book.SeriesNumber, pair.Book.Runtime, SourceKey: pair.Key));
-        }
-
-        /// <summary>
-        /// The library's own books that are monitored and have no file: the ones whose
-        /// answer decides whether they stand in the Wanted list or in the collapsed group
-        /// of books nothing holds. A book with no ASIN cannot be asked about by ASIN and
-        /// is left to a manual search.
-        /// </summary>
-        internal static IEnumerable<AvailabilityCheckTarget> DueInLibrary(
-            IEnumerable<LibraryAudiobookListItem> library,
-            IReadOnlyDictionary<string, SuggestionRelease> checks,
-            DateTime now,
-            TimeSpan notFoundRecheck,
-            bool dueOnly = true)
-        {
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            return library
-                .Where(item => item.Wanted || item.Unobtainable)
-                .Where(item => !string.IsNullOrWhiteSpace(item.Asin) && seen.Add(item.Asin!.Trim()))
-                .Where(item => !dueOnly || IsDue(item.Asin!.Trim(), checks, now, notFoundRecheck))
-                .Select(item => new AvailabilityCheckTarget(
-                    item.Asin!.Trim(),
-                    item.Title ?? string.Empty,
-                    item.Authors ?? [],
-                    item.SeriesNumber,
-                    item.Runtime,
-                    item.Id));
-        }
-
-        /// <summary>
-        /// The books the discovery tabs offer. They are asked about on the same terms as
-        /// anything else; what kept them out was simply that nothing put them in the
-        /// queue.
-        /// </summary>
-        internal static IEnumerable<AvailabilityCheckTarget> DueInDiscover(
-            IEnumerable<(SuggestedBook Book, string SourceKey)> discovered,
-            IReadOnlyDictionary<string, SuggestionRelease> checks,
-            DateTime now,
-            TimeSpan notFoundRecheck,
-            bool dueOnly = true)
-        {
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            return discovered
-                .Where(pair => !string.IsNullOrWhiteSpace(pair.Book.Asin) && seen.Add(pair.Book.Asin!.Trim()))
-                .Where(pair => !dueOnly || IsDue(pair.Book.Asin!.Trim(), checks, now, notFoundRecheck))
-                .Select(pair => new AvailabilityCheckTarget(
-                    pair.Book.Asin!.Trim(), pair.Book.Title, pair.Book.Authors,
-                    pair.Book.SeriesNumber, pair.Book.Runtime, SourceKey: pair.SourceKey));
-        }
-
-        /// <summary>A followed list's key, as auto-grab and the grab-order modal key it.</summary>
-        private static string KeyOf(AutoGrabSource source) =>
-            string.IsNullOrWhiteSpace(source.SectionId)
-                ? source.Kind
-                : $"{source.Kind}:{source.SectionId}";
-
-        /// <summary>
-        /// Where a book's list sits in the order. A list the order does not name goes
-        /// after every list it does, rather than ahead of them: an unticked board should
-        /// not outrank the ones somebody chose.
-        /// </summary>
-        private static int Rank(string? sourceKey, IReadOnlyDictionary<string, int> order) =>
-            sourceKey is not null && order.TryGetValue(sourceKey, out var index)
-                ? index
-                : int.MaxValue;
-
-        /// <summary>The recheck window for a book nothing held, as the settings ask for it.</summary>
-        internal static TimeSpan NotFoundRecheckFrom(int configuredDays)
-        {
-            if (configuredDays <= 0)
-            {
-                return DefaultNotFoundRecheck;
-            }
-
-            var requested = TimeSpan.FromDays(configuredDays);
-            return requested < MinimumNotFoundRecheck ? MinimumNotFoundRecheck : requested;
-        }
-
-        /// <summary>
-        /// Whether this ASIN is due another check: never checked, or checked long enough
-        /// ago for the answer it gave to be worth asking again.
-        /// </summary>
-        /// <summary>
-        /// When this ASIN next falls due. The past - or the minimum - for one that is due
-        /// already, which sorts it to the front of a forecast without a special case.
-        /// </summary>
-        internal static DateTime DueAtFor(
-            string asin,
-            IReadOnlyDictionary<string, SuggestionRelease> checks,
-            TimeSpan notFoundRecheck)
-        {
-            if (!checks.TryGetValue(asin, out var check))
-            {
-                return DateTime.MinValue;
-            }
-
-            return check.CheckedAt + check.Status switch
-            {
-                SuggestionReleaseStatus.Found => FoundRecheck,
-                SuggestionReleaseStatus.Unknown => UnknownRecheck,
-                _ => notFoundRecheck
-            };
-        }
-
-        internal static bool IsDue(
-            string asin,
-            IReadOnlyDictionary<string, SuggestionRelease> checks,
-            DateTime now,
-            TimeSpan notFoundRecheck)
-        {
-            if (!checks.TryGetValue(asin, out var check))
-            {
-                return true;
-            }
-
-            var after = check.Status switch
-            {
-                SuggestionReleaseStatus.Found => FoundRecheck,
-                SuggestionReleaseStatus.Unknown => UnknownRecheck,
-                _ => notFoundRecheck
-            };
-
-            return now - check.CheckedAt > after;
         }
     }
 }

@@ -74,13 +74,17 @@ namespace Listenarr.Api.Features.Library
             var dueNow = (checker?.Upcoming ?? [])
                 .Select(book => book.Asin)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            // Kept in the processor's own order - grab rank, then soonest due within a
+            // list - and numbered within each list. A number spanning every list implied
+            // one queue they all draw from, so a book sitting at 90 under the list ranked
+            // first read as skipped when it was simply not due for another five days.
+            var totals = checker?.ForecastTotals
+                ?? new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             var upcoming = (checker?.Forecast ?? [])
-                .OrderBy(book => book.DueAt)
-                .Select((book, index) => (book, index))
-                .GroupBy(x => x.book.SourceKey ?? LibraryKey, StringComparer.OrdinalIgnoreCase)
+                .GroupBy(book => book.SourceKey ?? LibraryKey, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(
                     group => group.Key,
-                    group => group.ToList(),
+                    group => group.Select((book, index) => (book, index)).ToList(),
                     StringComparer.OrdinalIgnoreCase);
 
             var all = await checks.GetAllAsync(cancellationToken);
@@ -178,6 +182,7 @@ namespace Listenarr.Api.Features.Library
                         : $"{source.Kind}:{source.SectionId}";
                     upcoming.TryGetValue(key, out var queueForSection);
                     var rows = queueForSection ?? [];
+                    var total = totals.TryGetValue(key, out var exact) ? exact : rows.Count;
                     return new
                     {
                         key,
@@ -185,7 +190,7 @@ namespace Listenarr.Api.Features.Library
                         sectionId = source.SectionId,
                         position = index + 1,
                         enabled = source.Enabled,
-                        queued = rows.Count,
+                        queued = total,
                         // Capped: a section can hold thousands and a page cannot show
                         // them, but "next" is the question being asked, so the first
                         // handful in order answers it and the count carries the rest.
@@ -206,7 +211,9 @@ namespace Listenarr.Api.Features.Library
                 // they would otherwise be invisible on a page made of sections.
                 library = new
                 {
-                    queued = upcoming.TryGetValue(LibraryKey, out var fromLibrary) ? fromLibrary.Count : 0,
+                    queued = totals.TryGetValue(string.Empty, out var libraryTotal)
+                        ? libraryTotal
+                        : (upcoming.TryGetValue(LibraryKey, out var fromLibrary) ? fromLibrary.Count : 0),
                     next = (upcoming.TryGetValue(LibraryKey, out var libraryRows) ? libraryRows : [])
                         .Take(UpcomingPerSection)
                         .Select(x => new
@@ -221,11 +228,68 @@ namespace Listenarr.Api.Features.Library
             });
         }
 
-        /// <summary>How many of a section's queue to name. Beyond this the count speaks.</summary>
-        private const int UpcomingPerSection = 8;
+        /// <summary>
+        /// How many of a list's coming books the queue response carries.
+        ///
+        /// <para>
+        /// Only the first page: the rest is fetched by <c>GET queue/books</c> as the page
+        /// scrolls, so a list of thousands costs the same first paint as a list of ten.
+        /// </para>
+        /// </summary>
+        private const int UpcomingPerSection = 20;
+
+        /// <summary>The largest page <c>GET queue/books</c> will return.</summary>
+        private const int MaxPageSize = 200;
 
         /// <summary>The bucket for books queued from the library rather than a followed list.</summary>
         private const string LibraryKey = "__library";
+
+        /// <summary>
+        /// One page of a list's coming books, so a list of thousands can be scrolled
+        /// rather than truncated to whatever the queue response had room for.
+        /// </summary>
+        /// <param name="section">The list's key, or <c>__library</c> for the library's own books.</param>
+        /// <param name="skip">How many to pass over.</param>
+        /// <param name="take">How many to return, capped.</param>
+        [HttpGet("books")]
+        public ActionResult<object> Books(
+            [FromQuery] string section,
+            [FromQuery] int skip = 0,
+            [FromQuery] int take = 50)
+        {
+            if (string.IsNullOrWhiteSpace(section))
+            {
+                return BadRequest(new { message = "A list is named by its key." });
+            }
+
+            var wanted = string.Equals(section, LibraryKey, StringComparison.OrdinalIgnoreCase)
+                ? string.Empty
+                : section;
+            var rows = (checker?.Forecast ?? [])
+                .Where(book => string.Equals(book.SourceKey ?? string.Empty, wanted, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            var from = Math.Max(0, skip);
+            var count = Math.Clamp(take, 1, MaxPageSize);
+            var now = DateTime.UtcNow;
+            return Ok(new
+            {
+                section,
+                total = rows.Count,
+                skip = from,
+                // The page numbers each row by its place in this list, which is the order
+                // the list is taken in. A number across every list implied one queue they
+                // all draw from, and there is no such queue.
+                books = rows.Skip(from).Take(count).Select((book, index) => new
+                {
+                    asin = book.Asin,
+                    title = book.Title,
+                    position = from + index + 1,
+                    dueAt = book.DueAt == DateTime.MinValue ? (DateTime?)null : book.DueAt,
+                    dueNow = book.DueAt <= now
+                })
+            });
+        }
 
         /// <summary>The thank ceiling as the settings ask for it, defaulted the same way the budget does.</summary>
         private static int ThankCeiling(ApplicationSettings settings) =>

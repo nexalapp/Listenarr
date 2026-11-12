@@ -94,31 +94,50 @@
          never checked" is a question the page should answer. -->
     <section class="aq-section">
       <h3 class="aq-h">Lists, in grab order</h3>
-      <ol v-if="sections.length" class="aq-sections">
-        <li v-for="s in sections" :key="s.key" class="aq-section-row" :class="{ off: !s.enabled }">
-          <div class="aq-section-head">
-            <span class="aq-pos">{{ s.position }}</span>
-            <span class="aq-section-name">{{ sourceName(s.key) }}</span>
-            <span class="aq-section-kind">{{ kindLabel(s.kind) }}</span>
-            <span v-if="!s.enabled" class="aq-section-off">not grabbed from</span>
-            <span v-else-if="s.queued" class="aq-section-count">{{ s.queued }} waiting</span>
-          </div>
-          <!-- The books this list will actually be asked about, in the order they will
-               be taken. The number is each book's place in the whole run, so two lists
-               can be read against each other. -->
-          <ol v-if="s.next.length" class="aq-next">
-            <li v-for="b in s.next" :key="b.asin" class="aq-next-row">
-              <span class="aq-next-pos">{{ b.position }}</span>
-              <span class="aq-next-title">{{ b.title }}</span>
-              <span class="aq-due" :class="{ now: b.dueNow }">{{ dueLabel(b) }}</span>
-            </li>
-            <li v-if="s.queued > s.next.length" class="aq-next-more">
-              and {{ s.queued - s.next.length }} more
-            </li>
-          </ol>
-          <p v-else-if="s.enabled" class="aq-next-empty">Nothing from this list is due.</p>
-        </li>
-      </ol>
+      <!-- One table, a sticky header row per list. The list is the heading and the
+           book is the row, so a long list scrolls under its own name instead of the
+           name scrolling away and leaving anonymous titles. -->
+      <table v-if="sections.length" class="aq-table">
+        <tbody v-for="s in sections" :key="s.key" :class="{ off: !s.enabled }">
+          <tr class="aq-cat">
+            <th colspan="3" scope="colgroup">
+              <span class="aq-pos">{{ s.position }}</span>
+              <span class="aq-section-name">{{ sourceName(s.key) }}</span>
+              <span class="aq-section-kind">{{ kindLabel(s.kind) }}</span>
+              <span v-if="!s.enabled" class="aq-section-off">not grabbed from</span>
+              <span v-else class="aq-section-count">{{ s.queued }} in this list</span>
+            </th>
+          </tr>
+          <tr v-for="b in rowsFor(s.key)" :key="b.asin" class="aq-row">
+            <td class="aq-c-name">{{ b.title }}</td>
+            <td class="aq-c-n">{{ b.position }}</td>
+            <td class="aq-c-due" :class="{ now: b.dueNow }">{{ dueLabel(b) }}</td>
+          </tr>
+          <!-- The sentinel: once it scrolls into view the next page is fetched and
+               appended, so a list of thousands costs one page at a time. The button is
+               the same action, for anyone who cannot scroll it into view. -->
+          <tr v-if="s.enabled && hasMore(s.key)" class="aq-row more">
+            <td class="aq-c-name">
+              <button
+                :ref="(el) => bindSentinel(el as Element | null, s.key)"
+                type="button"
+                class="aq-more-btn"
+                :disabled="isLoading(s.key)"
+                @click="loadMore(s.key)"
+              >
+                {{ isLoading(s.key) ? 'Loading…' : `Show more (${remaining(s.key)} left)` }}
+              </button>
+            </td>
+            <td class="aq-c-n"></td>
+            <td class="aq-c-due"></td>
+          </tr>
+          <tr v-else-if="s.enabled && !rowsFor(s.key).length" class="aq-row more">
+            <td class="aq-c-name">Nothing from this list is pending.</td>
+            <td class="aq-c-n"></td>
+            <td class="aq-c-due"></td>
+          </tr>
+        </tbody>
+      </table>
       <p v-else class="aq-empty">No list is followed yet.</p>
     </section>
 
@@ -127,16 +146,30 @@
         From your library
         <span class="aq-pill">{{ queue.library.queued }}</span>
       </h3>
-      <ol class="aq-next">
-        <li v-for="b in queue.library.next" :key="b.asin" class="aq-next-row">
-          <span class="aq-next-pos">{{ b.position }}</span>
-          <span class="aq-next-title">{{ b.title }}</span>
-          <span class="aq-due" :class="{ now: b.dueNow }">{{ dueLabel(b) }}</span>
-        </li>
-        <li v-if="queue.library.queued > queue.library.next.length" class="aq-next-more">
-          and {{ queue.library.queued - queue.library.next.length }} more
-        </li>
-      </ol>
+      <table class="aq-table">
+        <tbody>
+          <tr v-for="b in rowsFor(LibraryKey)" :key="b.asin" class="aq-row">
+            <td class="aq-c-name">{{ b.title }}</td>
+            <td class="aq-c-n">{{ b.position }}</td>
+            <td class="aq-c-due" :class="{ now: b.dueNow }">{{ dueLabel(b) }}</td>
+          </tr>
+          <tr v-if="hasMore(LibraryKey)" class="aq-row more">
+            <td class="aq-c-name">
+              <button
+                :ref="(el) => bindSentinel(el as Element | null, LibraryKey)"
+                type="button"
+                class="aq-more-btn"
+                :disabled="isLoading(LibraryKey)"
+                @click="loadMore(LibraryKey)"
+              >
+                {{ isLoading(LibraryKey) ? 'Loading…' : `Show more (${remaining(LibraryKey)} left)` }}
+              </button>
+            </td>
+            <td class="aq-c-n"></td>
+            <td class="aq-c-due"></td>
+          </tr>
+        </tbody>
+      </table>
     </section>
   </div>
 </template>
@@ -146,7 +179,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { PhSpinner } from '@phosphor-icons/vue'
 import { apiService } from '@/services/api'
 import { useAutoGrabStore } from '@/stores/autoGrab'
-import type { AcquisitionQueue } from '@/types'
+import type { AcquisitionQueue, AcquisitionQueueBook } from '@/types'
 
 /**
  * How often the queue is re-read. Five seconds: the in-flight list turns over in
@@ -170,6 +203,82 @@ const sections = computed(() => queue.value?.sections ?? [])
  */
 const now = ref(Date.now())
 let clockTimer: number | null = null
+
+/** The key the API uses for books queued from the library rather than a followed list. */
+const LibraryKey = '__library'
+
+/** How many rows a scroll fetches. */
+const PageSize = 50
+
+/**
+ * The rows each list is showing, grown as the table scrolls.
+ *
+ * Held here rather than read straight off the queue response because the response
+ * carries only the first page: a list can be thousands long, and re-sending all of it
+ * every five seconds to show twenty would be absurd. A poll refreshes the first page
+ * in place and leaves anything already scrolled past alone.
+ */
+const rows = ref<Record<string, AcquisitionQueueBook[]>>({})
+const totals = ref<Record<string, number>>({})
+const loading = ref<Record<string, boolean>>({})
+const observers = new Map<string, IntersectionObserver>()
+
+function rowsFor(key: string): AcquisitionQueueBook[] {
+  return rows.value[key] ?? []
+}
+function isLoading(key: string): boolean {
+  return loading.value[key] === true
+}
+function remaining(key: string): number {
+  return Math.max(0, (totals.value[key] ?? 0) - rowsFor(key).length)
+}
+function hasMore(key: string): boolean {
+  return remaining(key) > 0
+}
+
+/** Fetch the next page of a list and append it, ignoring a second call while one runs. */
+async function loadMore(key: string) {
+  if (isLoading(key) || !hasMore(key)) return
+  loading.value = { ...loading.value, [key]: true }
+  try {
+    const page = await apiService.getAcquisitionQueueBooks(key, rowsFor(key).length, PageSize)
+    // Re-read after the await: a poll may have replaced the first page meanwhile, and
+    // appending to the array as it was would duplicate or drop rows.
+    const seen = new Set(rowsFor(key).map((b) => b.asin))
+    rows.value = {
+      ...rows.value,
+      [key]: [...rowsFor(key), ...page.books.filter((b) => !seen.has(b.asin))],
+    }
+    totals.value = { ...totals.value, [key]: page.total }
+  } catch {
+    // Left as it is: a failed page should not empty what is already on screen.
+  } finally {
+    loading.value = { ...loading.value, [key]: false }
+  }
+}
+
+/**
+ * Watch a list's "show more" button and fetch when it comes into view.
+ *
+ * Vue hands null when the row is removed, which is when the observer is dropped - an
+ * observer kept on a detached node holds the node and fires for ever.
+ */
+function bindSentinel(el: Element | null, key: string) {
+  const existing = observers.get(key)
+  if (existing) {
+    existing.disconnect()
+    observers.delete(key)
+  }
+  if (!el || typeof IntersectionObserver === 'undefined') return
+  const observer = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) void loadMore(key)
+    },
+    { rootMargin: '200px' },
+  )
+  observer.observe(el)
+  observers.set(key, observer)
+}
 
 type Slot = AcquisitionQueue['inFlight'][number]
 
@@ -344,9 +453,32 @@ function clock(iso: string): string {
     : at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
+/** Seed or refresh each list's first page from a queue reading. */
+function seed(q: AcquisitionQueue) {
+  const next: Record<string, AcquisitionQueueBook[]> = {}
+  const nextTotals: Record<string, number> = {}
+  for (const section of q.sections) {
+    nextTotals[section.key] = section.queued
+    const held = rows.value[section.key] ?? []
+    // Keep whatever has been scrolled to; replace only the part the response covers,
+    // so a poll refreshes due times without collapsing the table back to one page.
+    next[section.key] =
+      held.length > section.next.length ? [...section.next, ...held.slice(section.next.length)] : section.next
+  }
+  nextTotals[LibraryKey] = q.library.queued
+  const heldLibrary = rows.value[LibraryKey] ?? []
+  next[LibraryKey] =
+    heldLibrary.length > q.library.next.length
+      ? [...q.library.next, ...heldLibrary.slice(q.library.next.length)]
+      : q.library.next
+  rows.value = next
+  totals.value = nextTotals
+}
+
 async function read() {
   try {
     queue.value = await apiService.getAcquisitionQueue()
+    seed(queue.value)
     error.value = null
   } catch (e) {
     // Kept on screen rather than clearing the last good reading: a page that empties
@@ -366,6 +498,8 @@ onMounted(async () => {
 onUnmounted(() => {
   if (timer !== null) window.clearInterval(timer)
   if (clockTimer !== null) window.clearInterval(clockTimer)
+  for (const observer of observers.values()) observer.disconnect()
+  observers.clear()
 })
 </script>
 
@@ -480,11 +614,6 @@ onUnmounted(() => {
 }
 
 .aq-flight,
-.aq-sections {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
 
 .aq-flight-row {
   display: flex;
@@ -508,13 +637,6 @@ onUnmounted(() => {
   flex: none;
 }
 
-.aq-section-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 5px 0;
-  font-size: 13px;
-}
 
 .aq-section-row.off {
   color: #6f757b;
@@ -609,39 +731,6 @@ onUnmounted(() => {
   margin-left: auto;
   font-variant-numeric: tabular-nums;
 }
-.aq-next {
-  list-style: none;
-  margin: 4px 0 2px 26px;
-  padding: 0;
-}
-.aq-next-row {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 2px 0;
-  font-size: 12.5px;
-}
-.aq-next-pos {
-  font-size: 10.5px;
-  color: #6f757c;
-  font-variant-numeric: tabular-nums;
-  min-width: 26px;
-  text-align: right;
-  flex: none;
-}
-.aq-next-title {
-  color: #c8ccd0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.aq-next-more,
-.aq-next-empty {
-  font-size: 11.5px;
-  color: #6f757c;
-  margin: 2px 0 2px 26px;
-  list-style: none;
-}
 
 .aq-due {
   font-size: 10.5px;
@@ -652,5 +741,87 @@ onUnmounted(() => {
 }
 .aq-due.now {
   color: #c7a76c;
+}
+
+/* One table for every list. The category row sticks so a long list scrolls under its
+   own name; `position: sticky` on a <th> needs the cell itself, not the row. */
+.aq-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.aq-cat th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #1b1d20;
+  text-align: left;
+  font-weight: 500;
+  padding: 7px 0 5px;
+  border-bottom: 1px solid #2a2d31;
+}
+.aq-cat th > * {
+  margin-right: 9px;
+}
+.aq-table tbody.off .aq-cat th,
+.aq-table tbody.off .aq-row td {
+  opacity: 0.5;
+}
+.aq-row td {
+  padding: 3px 0;
+  border-bottom: 1px solid #202326;
+}
+.aq-c-name {
+  color: #c8ccd0;
+  max-width: 0;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aq-c-n {
+  color: #6f757c;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  padding-right: 14px;
+  white-space: nowrap;
+}
+.aq-c-due {
+  color: #6f757c;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.aq-c-due.now {
+  color: #c7a76c;
+}
+.aq-row.more td {
+  color: #6f757c;
+  font-size: 11.5px;
+  border-bottom: none;
+}
+.aq-section-count {
+  font-size: 11.5px;
+  color: #9aa0a6;
+  font-variant-numeric: tabular-nums;
+}
+
+.aq-more-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-size: 11.5px;
+  color: #8fb0c7;
+  cursor: pointer;
+}
+.aq-more-btn:disabled {
+  color: #6f757c;
+  cursor: default;
+}
+.aq-more-btn:hover:not(:disabled) {
+  text-decoration: underline;
 }
 </style>

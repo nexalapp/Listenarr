@@ -1170,6 +1170,25 @@ export interface AbookThankBudget {
  * from four requests taken at four moments cannot be relied on to be consistent with
  * itself.
  */
+/** One book a list will be asked about, with when it next falls due. */
+export interface AcquisitionQueueBook {
+  asin: string
+  title: string
+  /** Its place in its own list, which is the order that list is taken in. */
+  position: number
+  /** When it next falls due. Null for one never checked, which is due now. */
+  dueAt: string | null
+  dueNow: boolean
+}
+
+/** A page of one list's coming books. */
+export interface AcquisitionQueuePage {
+  section: string
+  total: number
+  skip: number
+  books: AcquisitionQueueBook[]
+}
+
 export interface AcquisitionQueue {
   /** False when the background loops are off, which is a real state and not an error. */
   checking: boolean
@@ -1230,27 +1249,11 @@ export interface AcquisitionQueue {
     enabled: boolean
     /** How many of this list's books are waiting. */
     queued: number
-    /** The first few, soonest first; `position` is across the whole run. */
-    next: Array<{
-      asin: string
-      title: string
-      position: number
-      /** When it next falls due. Null for one never checked, which is due now. */
-      dueAt: string | null
-      dueNow: boolean
-    }>
+    /** The first page, soonest first. The rest is fetched as the table scrolls. */
+    next: AcquisitionQueueBook[]
   }>
   /** Books queued from the library itself, which belong to no followed list. */
-  library: {
-    queued: number
-    next: Array<{
-      asin: string
-      title: string
-      position: number
-      dueAt: string | null
-      dueNow: boolean
-    }>
-  }
+  library: { queued: number; next: AcquisitionQueueBook[] }
 }
 
 export type AutoGrabKind = 'authors' | 'series' | 'discover' | 'abook'

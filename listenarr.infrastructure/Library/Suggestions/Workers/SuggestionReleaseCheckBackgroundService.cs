@@ -131,6 +131,9 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
         /// </para>
         /// </summary>
         IReadOnlyList<UpcomingBook> Forecast { get; }
+
+        /// <summary>How many each list really holds, before the forecast is capped.</summary>
+        IReadOnlyDictionary<string, int> ForecastTotals { get; }
     }
 
 }
