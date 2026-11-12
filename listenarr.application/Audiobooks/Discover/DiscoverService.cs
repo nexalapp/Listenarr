@@ -35,11 +35,22 @@ namespace Listenarr.Application.Audiobooks.Discover
         IConfigurationService configuration,
         IDiscoverRefreshService refresh,
         DiscoverSectionCatalogCache sectionCatalog,
-        IEnumerable<IDiscoverSourceReader> readers) : IDiscoverService
+        IEnumerable<IDiscoverSourceReader> readers,
+        ISuggestionReleaseRepository? releases = null) : IDiscoverService
     {
         public async Task<DiscoverFeed> GetFeedAsync(string source, CancellationToken cancellationToken = default)
         {
             var reader = ReaderFor(source);
+            // What the release check has learned about these books.
+            //
+            // Discover never read it, so every card on the page said "Checking
+            // indexers…" for ever - including books checked minutes earlier that nothing
+            // had. A list reading as permanently mid-check cannot be told from one that
+            // has been asked and answered, which is the difference between "wait" and
+            // "nobody has this".
+            var checks = releases is null
+                ? new Dictionary<string, SuggestionRelease>(StringComparer.OrdinalIgnoreCase)
+                : await releases.GetAllAsync(cancellationToken);
             var settings = await configuration.GetApplicationSettingsAsync();
             var selection = DiscoverSettings.Read(settings.DiscoverSettingsJson, source);
             var unavailable = await reader.UnavailableReasonAsync(cancellationToken);
@@ -100,7 +111,7 @@ namespace Listenarr.Application.Audiobooks.Discover
                         item.SourceUrl,
                         item.SourceNote,
                         item.Enriched,
-                        DiscoverMapping.ToSuggestedBook(book)));
+                        WithRelease(DiscoverMapping.ToSuggestedBook(book), checks)));
                 }
 
                 feeds.Add(new DiscoverSectionFeed(
@@ -117,6 +128,31 @@ namespace Listenarr.Application.Audiobooks.Discover
             return new DiscoverFeed(
                 source, feeds, selection.PagesPerSection, unavailable is null, unavailable, refresh.StatusFor(source));
         }
+
+        /// <summary>
+        /// The book with whatever the release check found for it.
+        ///
+        /// A check that learned nothing is deliberately not reported: an indexer outage
+        /// is not evidence that nobody has the book, and the card should go on saying it
+        /// is still being looked for. Same rule as the suggestions page, which is where
+        /// this came from - the two differed only because Discover never asked.
+        /// </summary>
+        private static SuggestedBook WithRelease(
+            SuggestedBook book,
+            IReadOnlyDictionary<string, SuggestionRelease> checks) =>
+            book.Asin is { Length: > 0 } asin
+            && checks.TryGetValue(asin.Trim(), out var check)
+            && check.Status != SuggestionReleaseStatus.Unknown
+                ? book with
+                {
+                    Release = new SuggestedRelease(
+                        check.Status == SuggestionReleaseStatus.Found,
+                        check.IndexerName,
+                        check.ReleaseTitle,
+                        check.SizeBytes,
+                        check.CheckedAt)
+                }
+                : book;
 
         public async Task<DiscoverSectionCatalog> GetSectionsAsync(string source, CancellationToken cancellationToken = default)
         {
