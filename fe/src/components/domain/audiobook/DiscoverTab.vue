@@ -122,6 +122,15 @@
         <p v-if="section.entries.length === 0 && section.pagesFetched === 0" class="group-empty">
           Nothing read yet. Refresh, or wait for the background fetch.
         </p>
+        <!-- Two different emptinesses. Saying "already yours or ignored" when the
+             books are in fact hidden for having no release blames the wrong thing and
+             sends a reader looking for an ignore list that is not the cause. -->
+        <p v-else-if="section.entries.length === 0 && section.hiddenByRelease > 0" class="group-empty">
+          {{ section.hiddenByRelease }}
+          {{ section.hiddenByRelease === 1 ? 'book is' : 'books are' }} hidden: no indexer holds a
+          release. Tick “Show books with no release found” to see
+          {{ section.hiddenByRelease === 1 ? 'it' : 'them' }}.
+        </p>
         <p v-else-if="section.entries.length === 0" class="group-empty">
           Everything here is already in your library, or ignored.
         </p>
@@ -255,6 +264,8 @@ type DisplaySection = {
   lastFetchedAt?: string
   lastError?: string
   entries: DisplayEntry[]
+  /** How many this section is holding back for having no release found. */
+  hiddenByRelease: number
 }
 
 type SortId = 'default' | 'rating' | 'ratings' | 'newest' | 'title'
@@ -336,6 +347,7 @@ const displaySections = computed<DisplaySection[]>(() => {
           .filter((entry) => keepsBook(entry.book))
           .map((entry) => ({ ...entry, sections: [section.sectionName] })),
       ),
+      hiddenByRelease: section.books.filter((entry) => entry.book.release?.found === false).length,
     }))
   }
 
@@ -352,6 +364,11 @@ const displaySections = computed<DisplaySection[]>(() => {
         .at(-1),
       lastError: sections.find((section) => section.lastError)?.lastError,
       entries: sorted(merged.value),
+      hiddenByRelease: sections.reduce(
+        (total, section) =>
+          total + section.books.filter((entry) => entry.book.release?.found === false).length,
+        0,
+      ),
     },
   ]
 })
