@@ -1232,7 +1232,8 @@ export interface AcquisitionQueue {
     lanes: Array<{
       key: string
       label: string
-      limit: number | null
+      /** Absent, not null, when a lane is unlimited: the API omits nulls. */
+      limit?: number | null
       running: number
       waiting: number
       note?: string | null

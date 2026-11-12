@@ -415,8 +415,10 @@ const budgets = computed(() => {
     cards.push({
       key: `lane:${lane.key}`,
       label: lane.label,
-      open: lane.limit === null || lane.running < lane.limit,
-      figure: lane.limit === null ? `${lane.running} running` : `${lane.running} / ${lane.limit}`,
+      // `== null`, not `=== null`: the API omits a null rather than sending it, so an
+      // unlimited lane arrives as undefined and the strict test rendered "0 / undefined".
+      open: lane.limit == null || lane.running < lane.limit,
+      figure: lane.limit == null ? `${lane.running} running` : `${lane.running} / ${lane.limit}`,
       note: lane.waiting > 0 ? `${lane.waiting} waiting.` : (lane.note ?? 'Nothing waiting.'),
     })
   }
@@ -796,10 +798,13 @@ onUnmounted(() => {
   padding-block: 3px;
   border-bottom: 1px solid #202326;
 }
+/* Two elastic columns sharing the row. `width: 100%` here took all of it and left
+   the release title eight characters wide; percentages that sum to the elastic space
+   divide it instead. Both keep max-width: 0 so the ellipsis works in a table cell. */
 .aq-c-name {
   color: #c8ccd0;
   max-width: 0;
-  width: 100%;
+  width: 52%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -866,7 +871,7 @@ onUnmounted(() => {
   color: #6f757c;
   font-size: 11.5px;
   max-width: 0;
-  width: 42%;
+  width: 48%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
