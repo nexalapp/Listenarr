@@ -17,7 +17,6 @@
  */
 using Listenarr.Application.Audiobooks.AutoGrab;
 using Listenarr.Application.Audiobooks.Suggestions;
-using Listenarr.Application.Common.Contracts;
 using Listenarr.Infrastructure.Library.Suggestions.Workers;
 using Microsoft.AspNetCore.Mvc;
 
@@ -46,7 +45,8 @@ namespace Listenarr.Api.Features.Library
         // Absent when the background loops are switched off, which is a real state and
         // not an error: nothing is being checked, so the honest answer is an empty queue
         // rather than a failed request.
-        ISuggestionReleaseCheckProcessor? checker = null) : ControllerBase
+        ISuggestionReleaseCheckProcessor? checker = null,
+        ICheckProgress? progress = null) : ControllerBase
     {
         [HttpGet]
         public async Task<ActionResult<object>> Get(CancellationToken cancellationToken)
@@ -60,6 +60,20 @@ namespace Listenarr.Api.Features.Library
             var pool = await tokens.GetConfiguredPoolStatusAsync(cancellationToken);
             var live = pool.Where(key => !key.KeyDeleted).ToList();
 
+            var steps = progress?.Snapshot() ?? [];
+            var intervalSeconds = settings.SuggestionReleaseCheckIntervalSeconds;
+            var concurrency = Math.Clamp(settings.SuggestionReleaseCheckConcurrency, 1, 16);
+
+            // The upcoming books, grouped by the list each came from, so a section can
+            // show its own queue in the order it will actually be taken.
+            var upcoming = (checker?.Upcoming ?? [])
+                .Select((book, index) => (book, index))
+                .GroupBy(x => x.book.SourceKey ?? LibraryKey, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(
+                    group => group.Key,
+                    group => group.ToList(),
+                    StringComparer.OrdinalIgnoreCase);
+
             var all = await checks.GetAllAsync(cancellationToken);
             var now = DateTime.UtcNow;
             var hour = now.AddHours(-1);
@@ -70,13 +84,39 @@ namespace Listenarr.Api.Features.Library
             {
                 // What is happening this second.
                 checking = checker is not null,
-                inFlight = (checker?.InFlight ?? []).Select(x => new
+                inFlight = (checker?.InFlight ?? []).Select(x =>
                 {
-                    asin = x.Asin,
-                    title = x.Title,
-                    sourceKey = x.SourceKey
+                    // The step comes from the check itself; a book in flight that has not
+                    // reported one yet is still starting, which is a true answer and not
+                    // an empty cell.
+                    var step = steps.FirstOrDefault(entry =>
+                        string.Equals(entry.Asin, x.Asin, StringComparison.OrdinalIgnoreCase));
+                    return new
+                    {
+                        asin = x.Asin,
+                        title = x.Title,
+                        sourceKey = x.SourceKey,
+                        step = step?.Step ?? CheckSteps.Starting,
+                        detail = step?.Detail,
+                        startedAt = step?.StartedAt,
+                        stepAt = step?.StepAt,
+                        indexersAsked = step?.IndexersAsked ?? 0,
+                        indexersTotal = step?.IndexersTotal ?? 0
+                    };
                 }),
                 queued = checker?.Queued ?? 0,
+
+                // What paces it: the interval the loop honours, when it last took a
+                // batch, and therefore when it may take the next. At interval 0 there is
+                // no wait to count down - the honest answer is "as soon as work is due" -
+                // so nextCheckAt is null rather than now, which would tick to zero and
+                // sit there looking stuck.
+                concurrency = concurrency,
+                intervalSeconds = intervalSeconds,
+                lastCheckAt = checker?.LastCheckAt,
+                nextCheckAt = intervalSeconds > 0 && checker?.LastCheckAt is DateTime last
+                    ? last.AddSeconds(intervalSeconds)
+                    : (DateTime?)null,
 
                 // What is holding it back, if anything. Each budget pauses only the books
                 // that need it: a run of NZBgeek books is not stopped by a spent thank
@@ -122,18 +162,52 @@ namespace Listenarr.Api.Features.Library
 
                 // The sections in the order the grab-order modal sets, which is now the
                 // order they are checked in as well.
-                sections = order.Sources.Select((source, index) => new
+                sections = order.Sources.Select((source, index) =>
                 {
-                    key = string.IsNullOrWhiteSpace(source.SectionId)
+                    var key = string.IsNullOrWhiteSpace(source.SectionId)
                         ? source.Kind
-                        : $"{source.Kind}:{source.SectionId}",
-                    kind = source.Kind,
-                    sectionId = source.SectionId,
-                    position = index + 1,
-                    enabled = source.Enabled
-                })
+                        : $"{source.Kind}:{source.SectionId}";
+                    upcoming.TryGetValue(key, out var queueForSection);
+                    var rows = queueForSection ?? [];
+                    return new
+                    {
+                        key,
+                        kind = source.Kind,
+                        sectionId = source.SectionId,
+                        position = index + 1,
+                        enabled = source.Enabled,
+                        queued = rows.Count,
+                        // Capped: a section can hold thousands and a page cannot show
+                        // them, but "next" is the question being asked, so the first
+                        // handful in order answers it and the count carries the rest.
+                        next = rows.Take(UpcomingPerSection).Select(x => new
+                        {
+                            asin = x.book.Asin,
+                            title = x.book.Title,
+                            // Its place in the whole run, not just this section, so two
+                            // sections' lists can be read against each other.
+                            position = x.index + 1
+                        })
+                    };
+                }),
+
+                // Books queued from the library itself belong to no followed list, so
+                // they would otherwise be invisible on a page made of sections.
+                library = new
+                {
+                    queued = upcoming.TryGetValue(LibraryKey, out var fromLibrary) ? fromLibrary.Count : 0,
+                    next = (upcoming.TryGetValue(LibraryKey, out var libraryRows) ? libraryRows : [])
+                        .Take(UpcomingPerSection)
+                        .Select(x => new { asin = x.book.Asin, title = x.book.Title, position = x.index + 1 })
+                }
             });
         }
+
+        /// <summary>How many of a section's queue to name. Beyond this the count speaks.</summary>
+        private const int UpcomingPerSection = 8;
+
+        /// <summary>The bucket for books queued from the library rather than a followed list.</summary>
+        private const string LibraryKey = "__library";
 
         /// <summary>The thank ceiling as the settings ask for it, defaulted the same way the budget does.</summary>
         private static int ThankCeiling(ApplicationSettings settings) =>

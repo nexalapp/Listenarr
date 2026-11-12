@@ -135,6 +135,9 @@ public static class InfrastructureStartupCompositionExtensions
         // and the host threw on every request - which is what the API tests were doing.
         services.TryAddSingleton<IWorkerScheduleRegistry, WorkerScheduleRegistry>();
         services.TryAddSingleton<ILaneRegistry, LaneRegistry>();
+        services.TryAddSingleton<
+            Listenarr.Application.Common.Contracts.ICheckProgress,
+            Listenarr.Infrastructure.Library.Suggestions.Workers.CheckProgress>();
         services.AddHostedService<LibraryFilesystemStartupReconciliationService>();
 
         if (!disableHostedServices)

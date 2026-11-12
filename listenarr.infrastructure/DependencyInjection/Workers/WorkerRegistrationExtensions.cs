@@ -32,6 +32,9 @@ internal static class WorkerRegistrationExtensions
         // things that run with the loops turned off read them.
         services.TryAddSingleton<IWorkerScheduleRegistry, WorkerScheduleRegistry>();
         services.TryAddSingleton<ILaneRegistry, LaneRegistry>();
+        // Read by the queue page and written by whichever check is running, so it is a
+        // singleton for the same reason the lane registry is: one process, one truth.
+        services.TryAddSingleton<ICheckProgress, CheckProgress>();
         services.AddHostedService<LaneObservers>();
         services.AddSingleton<IWorkerCycleRunner, WorkerCycleRunner>();
 

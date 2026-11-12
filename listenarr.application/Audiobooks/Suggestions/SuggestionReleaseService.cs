@@ -69,7 +69,8 @@ namespace Listenarr.Application.Audiobooks.Suggestions
         IDownloadService downloads,
         IAbookLinkBrowser abook,
         ILogger<SuggestionReleaseService> logger,
-        IReleaseBlocklistRepository? releaseBlocklist = null) : ISuggestionReleaseService
+        IReleaseBlocklistRepository? releaseBlocklist = null,
+        ICheckProgress? progress = null) : ISuggestionReleaseService
     {
         private const string AbookLinkImplementation = "AbookLink";
 
@@ -109,6 +110,7 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             var query = SuggestionReleaseMatch.QueryFor(title, authors);
             var enabled = await indexers.GetEnabledAsync(isAutomaticSearch: false, cancellationToken);
             var profile = await qualityProfiles.GetDefaultAsync();
+            progress?.Step(asin, CheckSteps.Blocklist);
 
             // What this book has already tried and lost. Without it the check re-finds the
             // release that just failed and stores it again, which is how one unrepairable
@@ -126,10 +128,13 @@ namespace Listenarr.Application.Audiobooks.Suggestions
 
             var asked = new List<string>();
             var answered = new List<string>();
+            progress?.Indexers(asin, 0, ordered.Count);
             foreach (var indexer in ordered)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 asked.Add(indexer.Name);
+                progress?.Step(asin, CheckSteps.Searching, indexer.Name);
+                progress?.Indexers(asin, asked.Count, ordered.Count);
 
                 List<IndexerSearchResult> results;
                 try
@@ -150,6 +155,11 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                     .Where(result => SuggestionReleaseMatch.CouldBeTheRecording(result.Size, runtimeMinutes))
                     .ToList();
 
+                if (IsAbookLink(indexer))
+                {
+                    progress?.Step(asin, CheckSteps.Matching, indexer.Name);
+                }
+
                 var matching = IsAbookLink(indexer)
                     ? await ConfirmAbookMatchesAsync(
                         AbookShortlist(plausible, asin, title, authors, seriesNumber),
@@ -158,9 +168,11 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                         SuggestionReleaseMatch.TitleAndAuthorMatch(
                             result.Title, title, authors, seriesNumber))];
 
+                progress?.Step(asin, CheckSteps.Choosing, indexer.Name);
                 var best = await BestAsync(matching, profile, blocked, runtimeMinutes);
                 if (best != null)
                 {
+                    progress?.Step(asin, CheckSteps.Saving, indexer.Name);
                     return await SaveAsync(new SuggestionRelease
                     {
                         Asin = asin,
@@ -181,6 +193,7 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             // made by an indexer that actually answered. When none did, the honest answer
             // is that nothing was learned - see SuggestionReleaseStatus.Unknown.
             var learnedNothing = asked.Count > 0 && answered.Count == 0;
+            progress?.Step(asin, CheckSteps.Saving);
             return await SaveAsync(new SuggestionRelease
             {
                 Asin = asin,

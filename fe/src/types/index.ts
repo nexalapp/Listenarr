@@ -1173,8 +1173,27 @@ export interface AbookThankBudget {
 export interface AcquisitionQueue {
   /** False when the background loops are off, which is a real state and not an error. */
   checking: boolean
-  inFlight: Array<{ asin: string; title: string; sourceKey: string | null }>
+  inFlight: Array<{
+    asin: string
+    title: string
+    sourceKey: string | null
+    /** Where the check has got to: starting, blocklist, searching, matching, choosing, resolving, saving. */
+    step: string
+    /** What the step is working on - an indexer's name, a lane's label. */
+    detail: string | null
+    startedAt: string | null
+    stepAt: string | null
+    indexersAsked: number
+    indexersTotal: number
+  }>
   queued: number
+  /** How many checks may run at once. */
+  concurrency: number
+  /** The deliberate wait between batches. Zero means "as soon as work is due". */
+  intervalSeconds: number
+  lastCheckAt: string | null
+  /** Null at interval 0, where there is no wait to count down. */
+  nextCheckAt: string | null
   budgets: {
     abookThanks: {
       usedThisHour: number
@@ -1209,7 +1228,13 @@ export interface AcquisitionQueue {
     sectionId: string | null
     position: number
     enabled: boolean
+    /** How many of this list's books are waiting. */
+    queued: number
+    /** The first few, in the order they will be taken; `position` is across the whole run. */
+    next: Array<{ asin: string; title: string; position: number }>
   }>
+  /** Books queued from the library itself, which belong to no followed list. */
+  library: { queued: number; next: Array<{ asin: string; title: string; position: number }> }
 }
 
 export type AutoGrabKind = 'authors' | 'series' | 'discover' | 'abook'
