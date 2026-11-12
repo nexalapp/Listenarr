@@ -81,6 +81,12 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
     /// <param name="SourceKey">The followed list it came from, or null for a library book.</param>
     public sealed record AvailabilityCheckInFlight(string Asin, string Title, string? SourceKey);
 
+    /// <param name="Asin">The book.</param>
+    /// <param name="Title">Its title, so a page need not look it up.</param>
+    /// <param name="SourceKey">The followed list it came from, or null for a library book.</param>
+    /// <param name="DueAt">When it next falls due. In the past for one already due.</param>
+    public sealed record UpcomingBook(string Asin, string Title, string? SourceKey, DateTime DueAt);
+
     public interface ISuggestionReleaseCheckProcessor
     {
         Task RunCycleAsync(CancellationToken cancellationToken);
@@ -110,6 +116,21 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
 
         /// <summary>When the last batch was taken, for a page that counts down to the next.</summary>
         DateTime? LastCheckAt { get; }
+
+        /// <summary>
+        /// What each list will be asked about next, soonest first, whether or not it is
+        /// due yet.
+        ///
+        /// <para>
+        /// <see cref="Upcoming"/> holds only what is due this moment, and measured
+        /// against the live instance that is empty almost always - 43 polls over two and
+        /// a half minutes never caught a book waiting - because the work list is built
+        /// from what has fallen due and drained within the same cycle. A page asking
+        /// "what is next for this list" would show nothing nearly every time it was
+        /// looked at. This answers that question instead.
+        /// </para>
+        /// </summary>
+        IReadOnlyList<UpcomingBook> Forecast { get; }
     }
 
 }

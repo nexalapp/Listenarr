@@ -110,6 +110,7 @@
             <li v-for="b in s.next" :key="b.asin" class="aq-next-row">
               <span class="aq-next-pos">{{ b.position }}</span>
               <span class="aq-next-title">{{ b.title }}</span>
+              <span class="aq-due" :class="{ now: b.dueNow }">{{ dueLabel(b) }}</span>
             </li>
             <li v-if="s.queued > s.next.length" class="aq-next-more">
               and {{ s.queued - s.next.length }} more
@@ -130,6 +131,7 @@
         <li v-for="b in queue.library.next" :key="b.asin" class="aq-next-row">
           <span class="aq-next-pos">{{ b.position }}</span>
           <span class="aq-next-title">{{ b.title }}</span>
+          <span class="aq-due" :class="{ now: b.dueNow }">{{ dueLabel(b) }}</span>
         </li>
         <li v-if="queue.library.queued > queue.library.next.length" class="aq-next-more">
           and {{ queue.library.queued - queue.library.next.length }} more
@@ -187,6 +189,19 @@ const slots = computed<SlotRow[]>(() => {
   for (let i = rows.length; i < q.concurrency; i++) rows.push({ asin: null })
   return rows
 })
+
+/**
+ * When a coming book falls due. "due now" rather than a negative countdown for one
+ * already waiting, and "never checked" said plainly rather than shown as a date in
+ * 1900, which is what the minimum timestamp would read as.
+ */
+function dueLabel(book: { dueAt: string | null; dueNow: boolean }): string {
+  if (book.dueNow) return 'due now'
+  if (!book.dueAt) return 'never checked'
+  const at = new Date(book.dueAt).getTime()
+  if (Number.isNaN(at)) return ''
+  return `in ${duration(Math.round((at - now.value) / 1000))}`
+}
 
 /** The pacing line in the header: a countdown where there is one, else the real cadence. */
 const cadence = computed(() => {
@@ -626,5 +641,16 @@ onUnmounted(() => {
   color: #6f757c;
   margin: 2px 0 2px 26px;
   list-style: none;
+}
+
+.aq-due {
+  font-size: 10.5px;
+  color: #6f757c;
+  margin-left: auto;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.aq-due.now {
+  color: #c7a76c;
 }
 </style>

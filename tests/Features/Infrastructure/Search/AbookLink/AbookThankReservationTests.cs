@@ -16,8 +16,6 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-using Listenarr.Application.Search.Contracts;
-using Listenarr.Infrastructure.Persistence;
 using Listenarr.Infrastructure.Search.AbookLink;
 using Listenarr.Tests.Common;
 using Microsoft.Data.Sqlite;

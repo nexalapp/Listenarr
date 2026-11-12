@@ -1230,11 +1230,27 @@ export interface AcquisitionQueue {
     enabled: boolean
     /** How many of this list's books are waiting. */
     queued: number
-    /** The first few, in the order they will be taken; `position` is across the whole run. */
-    next: Array<{ asin: string; title: string; position: number }>
+    /** The first few, soonest first; `position` is across the whole run. */
+    next: Array<{
+      asin: string
+      title: string
+      position: number
+      /** When it next falls due. Null for one never checked, which is due now. */
+      dueAt: string | null
+      dueNow: boolean
+    }>
   }>
   /** Books queued from the library itself, which belong to no followed list. */
-  library: { queued: number; next: Array<{ asin: string; title: string; position: number }> }
+  library: {
+    queued: number
+    next: Array<{
+      asin: string
+      title: string
+      position: number
+      dueAt: string | null
+      dueNow: boolean
+    }>
+  }
 }
 
 export type AutoGrabKind = 'authors' | 'series' | 'discover' | 'abook'

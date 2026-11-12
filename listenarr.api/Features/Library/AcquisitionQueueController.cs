@@ -64,9 +64,18 @@ namespace Listenarr.Api.Features.Library
             var intervalSeconds = settings.SuggestionReleaseCheckIntervalSeconds;
             var concurrency = Math.Clamp(settings.SuggestionReleaseCheckConcurrency, 1, 16);
 
-            // The upcoming books, grouped by the list each came from, so a section can
-            // show its own queue in the order it will actually be taken.
-            var upcoming = (checker?.Upcoming ?? [])
+            // What each list will be asked about next, grouped by the list it came from.
+            //
+            // The work list alone could not answer this: it holds only what is due this
+            // second and drains within the cycle, so measured against the live instance
+            // it was empty on all 43 polls of a two-and-a-half-minute sample. The
+            // forecast keeps the same order with the due filter lifted, so a section has
+            // something true to show between batches.
+            var dueNow = (checker?.Upcoming ?? [])
+                .Select(book => book.Asin)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var upcoming = (checker?.Forecast ?? [])
+                .OrderBy(book => book.DueAt)
                 .Select((book, index) => (book, index))
                 .GroupBy(x => x.book.SourceKey ?? LibraryKey, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(
@@ -186,7 +195,9 @@ namespace Listenarr.Api.Features.Library
                             title = x.book.Title,
                             // Its place in the whole run, not just this section, so two
                             // sections' lists can be read against each other.
-                            position = x.index + 1
+                            position = x.index + 1,
+                            dueAt = x.book.DueAt == DateTime.MinValue ? (DateTime?)null : x.book.DueAt,
+                            dueNow = dueNow.Contains(x.book.Asin) || x.book.DueAt <= DateTime.UtcNow
                         })
                     };
                 }),
@@ -198,7 +209,14 @@ namespace Listenarr.Api.Features.Library
                     queued = upcoming.TryGetValue(LibraryKey, out var fromLibrary) ? fromLibrary.Count : 0,
                     next = (upcoming.TryGetValue(LibraryKey, out var libraryRows) ? libraryRows : [])
                         .Take(UpcomingPerSection)
-                        .Select(x => new { asin = x.book.Asin, title = x.book.Title, position = x.index + 1 })
+                        .Select(x => new
+                        {
+                            asin = x.book.Asin,
+                            title = x.book.Title,
+                            position = x.index + 1,
+                            dueAt = x.book.DueAt == DateTime.MinValue ? (DateTime?)null : x.book.DueAt,
+                            dueNow = dueNow.Contains(x.book.Asin) || x.book.DueAt <= DateTime.UtcNow
+                        })
                 }
             });
         }
