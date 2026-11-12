@@ -1179,6 +1179,8 @@ export interface AcquisitionQueueBook {
   /** When it next falls due. Null for one never checked, which is due now. */
   dueAt: string | null
   dueNow: boolean
+  /** When the checker is expected to reach it, given what is ahead and how fast it is going. */
+  etaAt: string
 }
 
 /** A page of one list's coming books. */

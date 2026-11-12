@@ -145,6 +145,51 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
         /// Fiction and Fantasy showed 6 of its 18 books.
         /// </para>
         /// </summary>
+        /// <summary>
+        /// When each book is expected to be reached, given what is ahead of it and how
+        /// fast the checker is actually going.
+        ///
+        /// <para>
+        /// The service order is the real one: a book is taken when it is due, and among
+        /// books due at the same moment the grab order decides. So the list is walked in
+        /// that order against a clock that cannot run before a book's due time and cannot
+        /// serve two books in the same instant. The result increases down the list, which
+        /// is what makes an order legible - a column of "due now" repeated ninety times
+        /// says nothing about what happens first.
+        /// </para>
+        ///
+        /// <para>
+        /// The rate is measured, not assumed: how many checks actually completed in the
+        /// last hour. A fresh process has none, so it falls back to a rate that is slow
+        /// rather than flattering - an ETA that proves pessimistic is a better failure
+        /// than one that promises a book in a minute and delivers it in a day.
+        /// </para>
+        /// </summary>
+        internal static List<UpcomingBook> WithEta(
+            IEnumerable<UpcomingBook> books,
+            IReadOnlyDictionary<string, int> order,
+            DateTime now,
+            double checksPerHour)
+        {
+            var rate = checksPerHour > 0 ? checksPerHour : FallbackChecksPerHour;
+            var service = TimeSpan.FromHours(1) / rate;
+            var clock = now;
+            var projected = new List<UpcomingBook>();
+            foreach (var book in books
+                .OrderBy(book => book.DueAt < now ? now : book.DueAt)
+                .ThenBy(book => Rank(book.SourceKey, order)))
+            {
+                var startsAt = book.DueAt > clock ? book.DueAt : clock;
+                projected.Add(book with { EtaAt = startsAt });
+                clock = startsAt + service;
+            }
+
+            return projected;
+        }
+
+        /// <summary>The rate assumed before an hour of checks has been measured.</summary>
+        private const double FallbackChecksPerHour = 60;
+
         internal static List<AvailabilityCheckTarget> InGrabOrder(
             IEnumerable<AvailabilityCheckTarget> fromLibrary,
             IEnumerable<AvailabilityCheckTarget> followed,

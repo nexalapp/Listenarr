@@ -105,7 +105,7 @@
           <tr>
             <th class="aq-c-n" scope="col">#</th>
             <th class="aq-c-name" scope="col">Book</th>
-            <th class="aq-c-due" scope="col">Due</th>
+            <th class="aq-c-due" scope="col">ETA</th>
           </tr>
         </thead>
         <tbody v-for="s in sections" :key="s.key" :class="{ off: !s.enabled }">
@@ -161,7 +161,7 @@
           <tr>
             <th class="aq-c-n" scope="col">#</th>
             <th class="aq-c-name" scope="col">Book</th>
-            <th class="aq-c-due" scope="col">Due</th>
+            <th class="aq-c-due" scope="col">ETA</th>
           </tr>
         </thead>
         <tbody>
@@ -321,12 +321,13 @@ const slots = computed<SlotRow[]>(() => {
  * already waiting, and "never checked" said plainly rather than shown as a date in
  * 1900, which is what the minimum timestamp would read as.
  */
-function dueLabel(book: { dueAt: string | null; dueNow: boolean }): string {
-  if (book.dueNow) return 'due now'
-  if (!book.dueAt) return 'never checked'
-  const at = new Date(book.dueAt).getTime()
+function dueLabel(book: { etaAt: string }): string {
+  const at = new Date(book.etaAt).getTime()
   if (Number.isNaN(at)) return ''
-  return `in ${duration(Math.round((at - now.value) / 1000))}`
+  const seconds = Math.round((at - now.value) / 1000)
+  // Everything ahead of it still has to be checked, so "now" is never the answer for
+  // anything but the very front of the queue.
+  return seconds <= 30 ? 'next' : `in ${duration(seconds)}`
 }
 
 /** The pacing line in the header: a countdown where there is one, else the real cadence. */

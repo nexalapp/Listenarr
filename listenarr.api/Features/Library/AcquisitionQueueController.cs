@@ -206,7 +206,10 @@ namespace Listenarr.Api.Features.Library
                             // sections' lists can be read against each other.
                             position = x.index + 1,
                             dueAt = x.book.DueAt == DateTime.MinValue ? (DateTime?)null : x.book.DueAt,
-                            dueNow = dueNow.Contains(x.book.Asin) || x.book.DueAt <= DateTime.UtcNow
+                            dueNow = dueNow.Contains(x.book.Asin) || x.book.DueAt <= DateTime.UtcNow,
+                            // When it is expected to be reached, which is what a reader
+                            // wants: "due now" ninety times over is not a schedule.
+                            etaAt = x.book.EtaAt
                         })
                     };
                 }),
@@ -226,7 +229,8 @@ namespace Listenarr.Api.Features.Library
                             title = x.book.Title,
                             position = x.index + 1,
                             dueAt = x.book.DueAt == DateTime.MinValue ? (DateTime?)null : x.book.DueAt,
-                            dueNow = dueNow.Contains(x.book.Asin) || x.book.DueAt <= DateTime.UtcNow
+                            dueNow = dueNow.Contains(x.book.Asin) || x.book.DueAt <= DateTime.UtcNow,
+                            etaAt = x.book.EtaAt
                         })
                 }
             });
@@ -293,7 +297,8 @@ namespace Listenarr.Api.Features.Library
                     title = x.book.Title,
                     position = x.index + 1,
                     dueAt = x.book.DueAt == DateTime.MinValue ? (DateTime?)null : x.book.DueAt,
-                    dueNow = x.book.DueAt <= now
+                    dueNow = x.book.DueAt <= now,
+                    etaAt = x.book.EtaAt
                 })
             });
         }

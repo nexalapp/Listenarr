@@ -196,7 +196,7 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 // a list can show what it will ask about next rather than only what it
                 // happens to be asking about this second. Capped per list: a discover
                 // section holds thousands and the page wants the front of the line.
-                var byList = InGrabOrder(
+                var byBook = InGrabOrder(
                         DueInLibrary(library, checks, now, order, notFoundRecheck, dueOnly: false),
                         Due(snapshot, checks, now, order, notFoundRecheck, dueOnly: false)
                             .Concat(DueInDiscover(discovered, checks, now, order, notFoundRecheck, dueOnly: false)),
@@ -205,7 +205,20 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                         target.Asin,
                         target.Title,
                         target.SourceKey,
-                        DueAtFor(target.Asin, target.SourceKey, checks, order, notFoundRecheck)))
+                        DueAtFor(target.Asin, target.SourceKey, checks, order, notFoundRecheck),
+                        DateTime.MinValue))
+                    .ToList();
+
+                // How fast it is actually going, from the checks themselves, so the
+                // projection below is measured rather than hoped for.
+                var checksLastHour = checks.Values.Count(check => check.CheckedAt > now.AddHours(-1));
+                var projected = WithEta(byBook, order, now, checksLastHour);
+
+                // Ordered by when each will be reached, which is the order the checker
+                // serves them in: a book becomes eligible, and among those eligible the
+                // grab order decides. Grouping by list afterwards keeps every list's own
+                // rows increasing, instead of "due now" repeated down the page.
+                var byList = projected
                     .GroupBy(book => book.SourceKey ?? string.Empty, StringComparer.OrdinalIgnoreCase)
                     .ToList();
                 _forecastTotals = byList.ToDictionary(
@@ -219,12 +232,9 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 // Re-sorting them by Rank was wrong: the library's group is keyed on the
                 // empty string, which is in no grab order, so it ranked last and the
                 // forecast disagreed with the queue about what comes first.
-                _forecast =
-                [
-                    .. byList
-                        .SelectMany(group => group.OrderBy(book => book.DueAt))
-                        .Take(ForecastCeiling)
-                ];
+                // The flat order is the projected service order, so a position means
+                // "this many books are served before it" and the ETAs increase with it.
+                _forecast = [.. projected.Take(ForecastCeiling)];
             }
 
             // As many as the ceiling allows, together. Each one waits on the lanes and

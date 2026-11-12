@@ -85,7 +85,22 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
     /// <param name="Title">Its title, so a page need not look it up.</param>
     /// <param name="SourceKey">The followed list it came from, or null for a library book.</param>
     /// <param name="DueAt">When it next falls due. In the past for one already due.</param>
-    public sealed record UpcomingBook(string Asin, string Title, string? SourceKey, DateTime DueAt);
+    /// <param name="EtaAt">
+    /// When the checker is expected to reach it, not merely when it becomes eligible.
+    ///
+    /// <para>
+    /// Due time alone collapsed every overdue book to "due now" - ninety of them at once
+    /// across several lists - which reads as no ordering at all and claims a throughput
+    /// nothing has. This is a projection: a book cannot be checked before it is due, nor
+    /// before everything ahead of it has been.
+    /// </para>
+    /// </param>
+    public sealed record UpcomingBook(
+        string Asin,
+        string Title,
+        string? SourceKey,
+        DateTime DueAt,
+        DateTime EtaAt);
 
     public interface ISuggestionReleaseCheckProcessor
     {

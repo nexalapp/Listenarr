@@ -233,6 +233,63 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
                     "discover:first", SuggestionReleaseStatus.Unknown, order, Week));
         }
 
+        [Fact]
+        public void EveryOverdueBookCannotBeCheckedAtOnce()
+        {
+            // Ninety books reading "due now" claims a throughput nothing has. The
+            // projection spreads them at the rate actually measured.
+            var books = Enumerable.Range(0, 10)
+                .Select(i => new UpcomingBook($"A{i}", $"Book {i}", "discover:first", Now.AddDays(-1), DateTime.MinValue))
+                .ToList();
+            var order = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["discover:first"] = 0 };
+
+            var projected = SuggestionReleaseCheckProcessor.WithEta(books, order, Now, checksPerHour: 60);
+
+            Assert.Equal(Now, projected[0].EtaAt);
+            // One a minute at sixty an hour, so the tenth is nine minutes out, not now.
+            Assert.Equal(Now.AddMinutes(9), projected[9].EtaAt);
+            Assert.True(projected.Zip(projected.Skip(1)).All(pair => pair.First.EtaAt <= pair.Second.EtaAt));
+        }
+
+        [Fact]
+        public void NothingIsProjectedBeforeItIsDue()
+        {
+            // Capacity going spare does not make a book eligible sooner.
+            var books = new List<UpcomingBook>
+            {
+                new("SOON", "Soon", "discover:first", Now.AddHours(5), DateTime.MinValue),
+                new("NOW", "Now", "discover:first", Now.AddMinutes(-1), DateTime.MinValue)
+            };
+            var order = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["discover:first"] = 0 };
+
+            var projected = SuggestionReleaseCheckProcessor.WithEta(books, order, Now, checksPerHour: 60);
+
+            Assert.Equal("NOW", projected[0].Asin);
+            Assert.Equal(Now, projected[0].EtaAt);
+            Assert.Equal("SOON", projected[1].Asin);
+            Assert.Equal(Now.AddHours(5), projected[1].EtaAt);
+        }
+
+        [Fact]
+        public void AmongBooksDueTogetherTheGrabOrderGoesFirst()
+        {
+            var books = new List<UpcomingBook>
+            {
+                new("B", "Second list", "discover:second", Now.AddDays(-1), DateTime.MinValue),
+                new("A", "First list", "discover:first", Now.AddDays(-1), DateTime.MinValue)
+            };
+            var order = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["discover:first"] = 0,
+                ["discover:second"] = 1
+            };
+
+            var projected = SuggestionReleaseCheckProcessor.WithEta(books, order, Now, checksPerHour: 60);
+
+            Assert.Equal("A", projected[0].Asin);
+            Assert.Equal("B", projected[1].Asin);
+        }
+
         /// <summary>No list is ranked, so every one keeps the full recheck window.</summary>
         private static readonly IReadOnlyDictionary<string, int> NoOrder =
             new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
