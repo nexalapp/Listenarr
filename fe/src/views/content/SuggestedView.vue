@@ -106,6 +106,7 @@
       :source="activeTab === 'discover' ? 'charts' : 'abook'"
       :added-keys="addedKeys"
       :adding-keys="addingKeys"
+      :show-unavailable="showUnavailable"
       @add="quickAdd"
       @search="searchFor"
       @open="openAdd"

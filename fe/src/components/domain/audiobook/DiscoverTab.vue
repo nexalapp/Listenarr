@@ -170,6 +170,14 @@ const props = defineProps<{
   /** Keys of books added during this visit, so a card can show "Added". */
   addedKeys: Set<string>
   addingKeys: Set<string>
+  /**
+   * Whether to keep books the release check came back empty on.
+   *
+   * The suggestions tabs have hidden these behind the same checkbox for as long as
+   * it has existed; Discover never honoured it, so a chart of books nobody holds
+   * stayed at full length however it was set.
+   */
+  showUnavailable: boolean
 }>()
 
 const emit = defineEmits<{
@@ -177,6 +185,15 @@ const emit = defineEmits<{
   search: [book: SuggestedBook]
   open: [book: SuggestedBook]
 }>()
+
+/**
+ * A book the check came back empty on is hidden unless asked for, exactly as the
+ * suggestions tabs hide it. A book with no verdict yet is kept: not knowing is not
+ * the same as knowing nobody has it.
+ */
+function keepsBook(book: SuggestedBook): boolean {
+  return props.showUnavailable || book.release?.found !== false
+}
 
 const toast = useToast()
 const autoGrab = useAutoGrabStore()
@@ -315,7 +332,9 @@ const displaySections = computed<DisplaySection[]>(() => {
       lastFetchedAt: section.lastFetchedAt,
       lastError: section.lastError,
       entries: sorted(
-        section.books.map((entry) => ({ ...entry, sections: [section.sectionName] })),
+        section.books
+          .filter((entry) => keepsBook(entry.book))
+          .map((entry) => ({ ...entry, sections: [section.sectionName] })),
       ),
     }))
   }
@@ -343,6 +362,7 @@ const merged = computed<DisplayEntry[]>(() => {
 
   for (const section of feed.value?.sections ?? []) {
     for (const entry of section.books) {
+      if (!keepsBook(entry.book)) continue
       const key = bookKey(entry.book)
       const existing = byBook.get(key)
       if (!existing) {
