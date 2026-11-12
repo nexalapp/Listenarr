@@ -1241,6 +1241,11 @@ export interface AcquisitionQueue {
     }>
   }
   rates: { checkedLastHour: number; foundLastHour: number }
+  /**
+   * The soonest-due books across every list, which is what is actually asked about
+   * next. A list's own order is not the order of the run.
+   */
+  nextUp: Array<AcquisitionQueueBook & { sourceKey: string | null }>
   sections: Array<{
     key: string
     kind: string

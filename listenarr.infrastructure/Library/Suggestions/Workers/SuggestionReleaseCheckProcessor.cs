@@ -180,17 +180,13 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 // a book that appeared only there was never asked about and sat on
                 // "Checking indexers" for as long as it was offered. Measured 2026-11-03:
                 // 2,444 of 2,633 discovered books had never been checked.
-                var followed = Due(snapshot, checks, now, notFoundRecheck)
-                    .Concat(DueInDiscover(discovered, checks, now, notFoundRecheck))
-                    .OrderBy(target => Rank(target.SourceKey, order));
-
-                foreach (var target in DueInLibrary(library, checks, now, notFoundRecheck)
-                    .Concat(followed))
+                foreach (var target in InGrabOrder(
+                    DueInLibrary(library, checks, now, notFoundRecheck),
+                    Due(snapshot, checks, now, notFoundRecheck)
+                        .Concat(DueInDiscover(discovered, checks, now, notFoundRecheck)),
+                    order))
                 {
-                    if (seen.Add(target.Asin))
-                    {
-                        _work.Enqueue(target);
-                    }
+                    _work.Enqueue(target);
                 }
 
                 _workBuiltAt = now;
@@ -200,12 +196,11 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 // a list can show what it will ask about next rather than only what it
                 // happens to be asking about this second. Capped per list: a discover
                 // section holds thousands and the page wants the front of the line.
-                var everything = Due(snapshot, checks, now, notFoundRecheck, dueOnly: false)
-                    .Concat(DueInDiscover(discovered, checks, now, notFoundRecheck, dueOnly: false))
-                    .Concat(DueInLibrary(library, checks, now, notFoundRecheck, dueOnly: false));
-                var forecastSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var byList = everything
-                    .Where(target => forecastSeen.Add(target.Asin))
+                var byList = InGrabOrder(
+                        DueInLibrary(library, checks, now, notFoundRecheck, dueOnly: false),
+                        Due(snapshot, checks, now, notFoundRecheck, dueOnly: false)
+                            .Concat(DueInDiscover(discovered, checks, now, notFoundRecheck, dueOnly: false)),
+                        order)
                     .Select(target => new UpcomingBook(
                         target.Asin,
                         target.Title,

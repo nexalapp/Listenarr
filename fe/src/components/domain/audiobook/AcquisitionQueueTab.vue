@@ -92,8 +92,27 @@
     <!-- The lists, in the order the grab-order modal sets, which is the order they are
          checked in. A list the order disables is still shown, greyed: "why is this one
          never checked" is a question the page should answer. -->
+    <!-- What is next, which no list can answer on its own: the checker takes whatever
+         has fallen due and the grab order only breaks ties among those. -->
+    <section v-if="queue && queue.nextUp.length" class="aq-section">
+      <h3 class="aq-h">Next to be checked</h3>
+      <table class="aq-table">
+        <tbody>
+          <tr v-for="(b, i) in queue.nextUp" :key="b.asin" class="aq-row">
+            <td class="aq-c-name">{{ b.title }}</td>
+            <td class="aq-c-from">{{ sourceName(b.sourceKey) }}</td>
+            <td class="aq-c-n">{{ i + 1 }}</td>
+            <td class="aq-c-due" :class="{ now: b.dueNow }">{{ dueLabel(b) }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
     <section class="aq-section">
-      <h3 class="aq-h">Lists, in grab order</h3>
+      <h3 class="aq-h">
+        Lists, in grab order
+        <span class="aq-h-note">each list in its own order, soonest due first</span>
+      </h3>
       <!-- One table, a sticky header row per list. The list is the heading and the
            book is the row, so a long list scrolls under its own name instead of the
            name scrolling away and leaving anonymous titles. -->
@@ -784,8 +803,23 @@ onUnmounted(() => {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   text-align: right;
-  padding-right: 14px;
+  /* Its own gutter on both sides: against the due column with padding alone the two
+     rendered as "1in 136h 45m". */
+  padding: 3px 16px 3px 20px;
   white-space: nowrap;
+}
+.aq-c-from {
+  color: #6f757c;
+  font-size: 11px;
+  text-align: right;
+  padding-left: 16px;
+  white-space: nowrap;
+}
+.aq-h-note {
+  margin-left: 10px;
+  font-size: 11px;
+  font-weight: 400;
+  color: #6f757c;
 }
 .aq-c-due {
   color: #6f757c;

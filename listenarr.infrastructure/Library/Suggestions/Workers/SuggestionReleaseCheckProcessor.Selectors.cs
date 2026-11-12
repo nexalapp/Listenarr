@@ -96,9 +96,14 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
             TimeSpan notFoundRecheck,
             bool dueOnly = true)
         {
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // Deliberately not deduplicated here. Sections are what the grab order ranks,
+            // so a book offered by two of them must reach InGrabOrder with both of its
+            // sections intact for the order to choose between them. Removing the
+            // duplicate here gave it to whichever section the feed happened to yield
+            // first, which is the opposite of "the first section it appears in the grab
+            // order".
             return discovered
-                .Where(pair => !string.IsNullOrWhiteSpace(pair.Book.Asin) && seen.Add(pair.Book.Asin!.Trim()))
+                .Where(pair => !string.IsNullOrWhiteSpace(pair.Book.Asin))
                 .Where(pair => !dueOnly || IsDue(pair.Book.Asin!.Trim(), checks, now, notFoundRecheck))
                 .Select(pair => new AvailabilityCheckTarget(
                     pair.Book.Asin!.Trim(), pair.Book.Title, pair.Book.Authors,
@@ -116,6 +121,41 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
         /// after every list it does, rather than ahead of them: an unticked board should
         /// not outrank the ones somebody chose.
         /// </summary>
+        /// <summary>
+        /// Library first, then the followed lists in grab order, each book kept once and
+        /// claimed by the first list that names it.
+        ///
+        /// <para>
+        /// The ordering has to happen before the deduplication, not after. A book on two
+        /// lists is claimed by whichever occurrence is seen first, so deduplicating an
+        /// unsorted concatenation hands it to whatever happened to be concatenated
+        /// first - and `authors` and `series` are not in the grab order at all, so they
+        /// rank last and should claim nothing another list wants. Grouping first and
+        /// ranking the groups afterwards looks equivalent and is not: the book has
+        /// already been given away by then.
+        /// </para>
+        ///
+        /// <para>
+        /// One definition, called by both the work list and the forecast, because they
+        /// had one each and drifted: the queue checked a book as part of the list the
+        /// grab order put first while the page filed it under `authors`, so Science
+        /// Fiction and Fantasy showed 6 of its 18 books.
+        /// </para>
+        /// </summary>
+        internal static List<AvailabilityCheckTarget> InGrabOrder(
+            IEnumerable<AvailabilityCheckTarget> fromLibrary,
+            IEnumerable<AvailabilityCheckTarget> followed,
+            IReadOnlyDictionary<string, int> order)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            return
+            [
+                .. fromLibrary
+                    .Concat(followed.OrderBy(target => Rank(target.SourceKey, order)))
+                    .Where(target => seen.Add(target.Asin))
+            ];
+        }
+
         private static int Rank(string? sourceKey, IReadOnlyDictionary<string, int> order) =>
             sourceKey is not null && order.TryGetValue(sourceKey, out var index)
                 ? index

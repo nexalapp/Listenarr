@@ -87,6 +87,69 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
             Assert.All(targets, target => Assert.Null(target.SourceKey));
         }
 
+        [Fact]
+        public void ABookOnTwoListsIsClaimedByTheOneTheGrabOrderPutsFirst()
+        {
+            // The rule the operator stated: grab it from the first section it appears in
+            // the grab order. He Who Fights with Monsters is both a followed author's
+            // book and a Science Fiction & Fantasy chart entry; the chart is ranked and
+            // `authors` is not in the order at all, so the chart claims it.
+            var order = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["discover:scifi"] = 0
+            };
+
+            var targets = SuggestionReleaseCheckProcessor.InGrabOrder(
+                [],
+                SuggestionReleaseCheckProcessor.Due(Snapshot([Book("HWFWM")], []), Checks(), Now, Week)
+                    .Concat(SuggestionReleaseCheckProcessor.DueInDiscover(
+                        [(Book("HWFWM"), "discover:scifi")], Checks(), Now, Week)),
+                order);
+
+            var claimed = Assert.Single(targets, target => target.Asin == "HWFWM");
+            Assert.Equal("discover:scifi", claimed.SourceKey);
+        }
+
+        [Fact]
+        public void RankingHappensBeforeDeduplicationNotAfter()
+        {
+            // Deduplicating an unsorted concatenation gives the book to whatever was
+            // concatenated first, which is how the page came to show 6 of a list's 18.
+            var order = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["abook:9"] = 0,
+                ["discover:scifi"] = 1
+            };
+
+            var targets = SuggestionReleaseCheckProcessor.InGrabOrder(
+                [],
+                SuggestionReleaseCheckProcessor.DueInDiscover(
+                    [(Book("SHARED"), "discover:scifi"), (Book("SHARED"), "abook:9")],
+                    Checks(), Now, Week),
+                order);
+
+            Assert.Equal("abook:9", Assert.Single(targets).SourceKey);
+        }
+
+        [Fact]
+        public void TheLibraryLeadsWhateverTheGrabOrderSays()
+        {
+            // Documented behaviour, asserted so the shared rule cannot quietly lose it.
+            var order = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["discover:scifi"] = 0
+            };
+
+            var targets = SuggestionReleaseCheckProcessor.InGrabOrder(
+                SuggestionReleaseCheckProcessor.DueInLibrary([LibraryBook("MINE")], Checks(), Now, Week),
+                SuggestionReleaseCheckProcessor.DueInDiscover(
+                    [(Book("THEIRS"), "discover:scifi")], Checks(), Now, Week),
+                order);
+
+            Assert.Equal("MINE", targets[0].Asin);
+            Assert.Null(targets[0].SourceKey);
+        }
+
         private static LibraryAudiobookListItem LibraryBook(
             string asin, bool wanted = true, bool unobtainable = false) => new()
             {
