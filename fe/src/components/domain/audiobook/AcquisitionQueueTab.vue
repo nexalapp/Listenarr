@@ -92,30 +92,6 @@
     <!-- The lists, in the order the grab-order modal sets, which is the order they are
          checked in. A list the order disables is still shown, greyed: "why is this one
          never checked" is a question the page should answer. -->
-    <!-- What is next, which no list can answer on its own: the checker takes whatever
-         has fallen due and the grab order only breaks ties among those. -->
-    <section v-if="queue && queue.nextUp.length" class="aq-section">
-      <h3 class="aq-h">Next to be checked</h3>
-      <table class="aq-table">
-        <thead>
-          <tr>
-            <th class="aq-c-n" scope="col">#</th>
-            <th class="aq-c-name" scope="col">Book</th>
-            <th class="aq-c-from" scope="col">List</th>
-            <th class="aq-c-due" scope="col">Due</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="(b, i) in queue.nextUp" :key="b.asin" class="aq-row">
-            <td class="aq-c-n">{{ i + 1 }}</td>
-            <td class="aq-c-name">{{ b.title }}</td>
-            <td class="aq-c-from">{{ sourceName(b.sourceKey) }}</td>
-            <td class="aq-c-due" :class="{ now: b.dueNow }">{{ dueLabel(b) }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
-
     <section class="aq-section">
       <h3 class="aq-h">
         Lists, in grab order
@@ -791,6 +767,9 @@ onUnmounted(() => {
   border-collapse: collapse;
   font-size: 13px;
 }
+.aq-table thead th.aq-c-due {
+  text-align: right;
+}
 .aq-table thead th {
   position: sticky;
   top: 0;
@@ -805,10 +784,6 @@ onUnmounted(() => {
   padding-block: 4px 5px;
   border-bottom: 1px solid #2a2d31;
   white-space: nowrap;
-}
-.aq-table thead th.aq-c-due,
-.aq-table thead th.aq-c-from {
-  text-align: right;
 }
 .aq-cat th {
   position: sticky;
@@ -855,13 +830,6 @@ onUnmounted(() => {
   text-align: right;
   width: 1%;
   padding-inline: 0 14px;
-  white-space: nowrap;
-}
-.aq-row td.aq-c-from {
-  color: #6f757c;
-  font-size: 11px;
-  text-align: right;
-  padding-inline-start: 18px;
   white-space: nowrap;
 }
 .aq-h-note {

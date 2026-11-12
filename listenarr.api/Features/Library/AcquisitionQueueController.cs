@@ -170,26 +170,6 @@ namespace Listenarr.Api.Features.Library
                         note = lane.Note
                     })
                 },
-
-                // What is actually asked about next, across every list.
-                //
-                // A list's own order is not the order of the run: the checker takes
-                // whatever has fallen due, and the grab order only breaks ties among
-                // those. So the book at the top of the first list read as "next" when it
-                // was 587th by due time, five days out. This answers the question the
-                // lists cannot.
-                nextUp = (checker?.Forecast ?? [])
-                    .OrderBy(book => book.DueAt)
-                    .Take(NextUpCount)
-                    .Select(book => new
-                    {
-                        asin = book.Asin,
-                        title = book.Title,
-                        sourceKey = book.SourceKey,
-                        dueAt = book.DueAt == DateTime.MinValue ? (DateTime?)null : book.DueAt,
-                        dueNow = book.DueAt <= DateTime.UtcNow
-                    }),
-
                 // How fast it is going, for the header and for each section.
                 rates = new
                 {
@@ -261,9 +241,6 @@ namespace Listenarr.Api.Features.Library
         /// </para>
         /// </summary>
         private const int UpcomingPerSection = 20;
-
-        /// <summary>How many of the soonest-due books to name as coming next.</summary>
-        private const int NextUpCount = 8;
 
         /// <summary>The largest page <c>GET queue/books</c> will return.</summary>
         private const int MaxPageSize = 200;
