@@ -212,10 +212,16 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                     group => group.Key,
                     group => group.Count(),
                     StringComparer.OrdinalIgnoreCase);
+                // InGrabOrder already put these in the order the work list takes them -
+                // library first, then the lists by rank - and GroupBy keeps the order the
+                // keys first appeared in, so the groups are not re-sorted here.
+                //
+                // Re-sorting them by Rank was wrong: the library's group is keyed on the
+                // empty string, which is in no grab order, so it ranked last and the
+                // forecast disagreed with the queue about what comes first.
                 _forecast =
                 [
                     .. byList
-                        .OrderBy(group => Rank(group.Key, order))
                         .SelectMany(group => group.OrderBy(book => book.DueAt))
                         .Take(ForecastCeiling)
                 ];

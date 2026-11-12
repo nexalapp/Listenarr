@@ -97,11 +97,19 @@
     <section v-if="queue && queue.nextUp.length" class="aq-section">
       <h3 class="aq-h">Next to be checked</h3>
       <table class="aq-table">
+        <thead>
+          <tr>
+            <th class="aq-c-n" scope="col">#</th>
+            <th class="aq-c-name" scope="col">Book</th>
+            <th class="aq-c-from" scope="col">List</th>
+            <th class="aq-c-due" scope="col">Due</th>
+          </tr>
+        </thead>
         <tbody>
           <tr v-for="(b, i) in queue.nextUp" :key="b.asin" class="aq-row">
+            <td class="aq-c-n">{{ i + 1 }}</td>
             <td class="aq-c-name">{{ b.title }}</td>
             <td class="aq-c-from">{{ sourceName(b.sourceKey) }}</td>
-            <td class="aq-c-n">{{ i + 1 }}</td>
             <td class="aq-c-due" :class="{ now: b.dueNow }">{{ dueLabel(b) }}</td>
           </tr>
         </tbody>
@@ -117,6 +125,13 @@
            book is the row, so a long list scrolls under its own name instead of the
            name scrolling away and leaving anonymous titles. -->
       <table v-if="sections.length" class="aq-table">
+        <thead>
+          <tr>
+            <th class="aq-c-n" scope="col">#</th>
+            <th class="aq-c-name" scope="col">Book</th>
+            <th class="aq-c-due" scope="col">Due</th>
+          </tr>
+        </thead>
         <tbody v-for="s in sections" :key="s.key" :class="{ off: !s.enabled }">
           <tr class="aq-cat">
             <th colspan="3" scope="colgroup">
@@ -128,14 +143,15 @@
             </th>
           </tr>
           <tr v-for="b in rowsFor(s.key)" :key="b.asin" class="aq-row">
-            <td class="aq-c-name">{{ b.title }}</td>
             <td class="aq-c-n">{{ b.position }}</td>
+            <td class="aq-c-name">{{ b.title }}</td>
             <td class="aq-c-due" :class="{ now: b.dueNow }">{{ dueLabel(b) }}</td>
           </tr>
           <!-- The sentinel: once it scrolls into view the next page is fetched and
                appended, so a list of thousands costs one page at a time. The button is
                the same action, for anyone who cannot scroll it into view. -->
           <tr v-if="s.enabled && hasMore(s.key)" class="aq-row more">
+            <td class="aq-c-n"></td>
             <td class="aq-c-name">
               <button
                 :ref="(el) => bindSentinel(el as Element | null, s.key)"
@@ -147,12 +163,11 @@
                 {{ isLoading(s.key) ? 'Loading…' : `Show more (${remaining(s.key)} left)` }}
               </button>
             </td>
-            <td class="aq-c-n"></td>
             <td class="aq-c-due"></td>
           </tr>
           <tr v-else-if="s.enabled && !rowsFor(s.key).length" class="aq-row more">
-            <td class="aq-c-name">Nothing from this list is pending.</td>
             <td class="aq-c-n"></td>
+            <td class="aq-c-name">Nothing from this list is pending.</td>
             <td class="aq-c-due"></td>
           </tr>
         </tbody>
@@ -166,13 +181,21 @@
         <span class="aq-pill">{{ queue.library.queued }}</span>
       </h3>
       <table class="aq-table">
+        <thead>
+          <tr>
+            <th class="aq-c-n" scope="col">#</th>
+            <th class="aq-c-name" scope="col">Book</th>
+            <th class="aq-c-due" scope="col">Due</th>
+          </tr>
+        </thead>
         <tbody>
           <tr v-for="b in rowsFor(LibraryKey)" :key="b.asin" class="aq-row">
-            <td class="aq-c-name">{{ b.title }}</td>
             <td class="aq-c-n">{{ b.position }}</td>
+            <td class="aq-c-name">{{ b.title }}</td>
             <td class="aq-c-due" :class="{ now: b.dueNow }">{{ dueLabel(b) }}</td>
           </tr>
           <tr v-if="hasMore(LibraryKey)" class="aq-row more">
+            <td class="aq-c-n"></td>
             <td class="aq-c-name">
               <button
                 :ref="(el) => bindSentinel(el as Element | null, LibraryKey)"
@@ -184,7 +207,6 @@
                 {{ isLoading(LibraryKey) ? 'Loading…' : `Show more (${remaining(LibraryKey)} left)` }}
               </button>
             </td>
-            <td class="aq-c-n"></td>
             <td class="aq-c-due"></td>
           </tr>
         </tbody>
@@ -769,9 +791,29 @@ onUnmounted(() => {
   border-collapse: collapse;
   font-size: 13px;
 }
-.aq-cat th {
+.aq-table thead th {
   position: sticky;
   top: 0;
+  z-index: 2;
+  background: #141619;
+  text-align: left;
+  font-weight: 500;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #6f757c;
+  padding-block: 4px 5px;
+  border-bottom: 1px solid #2a2d31;
+  white-space: nowrap;
+}
+.aq-table thead th.aq-c-due,
+.aq-table thead th.aq-c-from {
+  text-align: right;
+}
+.aq-cat th {
+  position: sticky;
+  /* Below the column headers, which own top: 0. */
+  top: 22px;
   z-index: 1;
   background: #1b1d20;
   text-align: left;
@@ -786,8 +828,12 @@ onUnmounted(() => {
 .aq-table tbody.off .aq-row td {
   opacity: 0.5;
 }
+/* Vertical only. The horizontal gutters belong to each column and are set below at
+   a specificity this cannot beat: `.aq-row td` is (0,1,1) and a bare `.aq-c-n` is
+   (0,1,0), so `padding: 3px 0` silently won and the position ran into the due time
+   as "2in 136h 14m". */
 .aq-row td {
-  padding: 3px 0;
+  padding-block: 3px;
   border-bottom: 1px solid #202326;
 }
 .aq-c-name {
@@ -798,21 +844,24 @@ onUnmounted(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.aq-c-n {
+/* The number leads, so it is right-aligned in a narrow fixed column with its own
+   gutter before the title. Specificity beats `.aq-row td` (0,1,1) deliberately: a
+   bare `.aq-c-n` is (0,1,0) and lost, which rendered "2in 136h 14m". */
+.aq-table thead th.aq-c-n,
+.aq-row td.aq-c-n {
   color: #6f757c;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   text-align: right;
-  /* Its own gutter on both sides: against the due column with padding alone the two
-     rendered as "1in 136h 45m". */
-  padding: 3px 16px 3px 20px;
+  width: 1%;
+  padding-inline: 0 14px;
   white-space: nowrap;
 }
-.aq-c-from {
+.aq-row td.aq-c-from {
   color: #6f757c;
   font-size: 11px;
   text-align: right;
-  padding-left: 16px;
+  padding-inline-start: 18px;
   white-space: nowrap;
 }
 .aq-h-note {
@@ -821,14 +870,15 @@ onUnmounted(() => {
   font-weight: 400;
   color: #6f757c;
 }
-.aq-c-due {
+.aq-row td.aq-c-due {
   color: #6f757c;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   text-align: right;
+  padding-inline-start: 8px;
   white-space: nowrap;
 }
-.aq-c-due.now {
+.aq-row td.aq-c-due.now {
   color: #c7a76c;
 }
 .aq-row.more td {

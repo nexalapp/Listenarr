@@ -80,11 +80,16 @@ namespace Listenarr.Api.Features.Library
             // first read as skipped when it was simply not due for another five days.
             var totals = checker?.ForecastTotals
                 ?? new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            // Numbered by its place in the whole forecast, which is the order the work
+            // list takes books in: library first, then the lists in grab order, each by
+            // soonest due. A number within one list could not answer "where am I in the
+            // queue", which is the question being asked of it.
             var upcoming = (checker?.Forecast ?? [])
-                .GroupBy(book => book.SourceKey ?? LibraryKey, StringComparer.OrdinalIgnoreCase)
+                .Select((book, index) => (book, index))
+                .GroupBy(x => x.book.SourceKey ?? LibraryKey, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(
                     group => group.Key,
-                    group => group.Select((book, index) => (book, index)).ToList(),
+                    group => group.ToList(),
                     StringComparer.OrdinalIgnoreCase);
 
             var all = await checks.GetAllAsync(cancellationToken);
@@ -287,8 +292,11 @@ namespace Listenarr.Api.Features.Library
             var wanted = string.Equals(section, LibraryKey, StringComparison.OrdinalIgnoreCase)
                 ? string.Empty
                 : section;
+            // The index is taken before filtering, so a row's number is its place in the
+            // whole queue rather than in the page or the list.
             var rows = (checker?.Forecast ?? [])
-                .Where(book => string.Equals(book.SourceKey ?? string.Empty, wanted, StringComparison.OrdinalIgnoreCase))
+                .Select((book, index) => (book, index))
+                .Where(x => string.Equals(x.book.SourceKey ?? string.Empty, wanted, StringComparison.OrdinalIgnoreCase))
                 .ToList();
 
             var from = Math.Max(0, skip);
@@ -302,13 +310,13 @@ namespace Listenarr.Api.Features.Library
                 // The page numbers each row by its place in this list, which is the order
                 // the list is taken in. A number across every list implied one queue they
                 // all draw from, and there is no such queue.
-                books = rows.Skip(from).Take(count).Select((book, index) => new
+                books = rows.Skip(from).Take(count).Select(x => new
                 {
-                    asin = book.Asin,
-                    title = book.Title,
-                    position = from + index + 1,
-                    dueAt = book.DueAt == DateTime.MinValue ? (DateTime?)null : book.DueAt,
-                    dueNow = book.DueAt <= now
+                    asin = x.book.Asin,
+                    title = x.book.Title,
+                    position = x.index + 1,
+                    dueAt = x.book.DueAt == DateTime.MinValue ? (DateTime?)null : x.book.DueAt,
+                    dueNow = x.book.DueAt <= now
                 })
             });
         }
