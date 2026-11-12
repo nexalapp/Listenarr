@@ -61,23 +61,41 @@
       </h3>
       <!-- One row per parallel slot, idle ones included: "three of four busy" is a
            different thing from "three books are being checked", and only the first
-           tells you whether there is room to go faster. -->
-      <ul v-if="slots.length" class="aq-flight">
-        <li
-          v-for="(slot, i) in slots"
-          :key="slot.asin ?? `idle-${i}`"
-          class="aq-flight-row"
-          :class="{ idle: !slot.asin }"
-        >
-          <PhSpinner v-if="slot.asin" class="ph-spin" :size="13" />
-          <span v-else class="aq-slot-idle" />
-          <span class="aq-slot-n">{{ i + 1 }}</span>
-          <span class="aq-flight-title">{{ slot.asin ? slot.title : 'idle' }}</span>
-          <span v-if="slot.asin" class="aq-step">{{ stepLabel(slot) }}</span>
-          <span v-if="slot.asin" class="aq-flight-from">{{ sourceName(slot.sourceKey) }}</span>
-          <span v-if="slot.asin" class="aq-elapsed">{{ since(slot.startedAt) }}</span>
-        </li>
-      </ul>
+           tells you whether there is room to go faster.
+
+           A table, like the queue below it, because these were four slots laid side by
+           side on one line and every title was cut to "De…" and "Full…" to fit. A row
+           each costs three lines of height and keeps the one field that identifies the
+           book. -->
+      <table v-if="slots.length" class="aq-table">
+        <thead>
+          <tr>
+            <th class="aq-c-n" scope="col">#</th>
+            <th class="aq-c-name" scope="col">Book</th>
+            <th class="aq-c-step" scope="col">Step</th>
+            <th class="aq-c-from" scope="col">List</th>
+            <th class="aq-c-eta" scope="col">Elapsed</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="(slot, i) in slots"
+            :key="slot.asin ?? `idle-${i}`"
+            class="aq-row"
+            :class="{ idle: !slot.asin }"
+          >
+            <td class="aq-c-n">{{ i + 1 }}</td>
+            <td class="aq-c-name" :title="slot.asin ? slot.title : ''">
+              <PhSpinner v-if="slot.asin" class="ph-spin" :size="12" />
+              <span v-else class="aq-slot-idle" />
+              {{ slot.asin ? slot.title : 'idle' }}
+            </td>
+            <td class="aq-c-step">{{ slot.asin ? stepLabel(slot) : '' }}</td>
+            <td class="aq-c-from">{{ slot.asin ? sourceName(slot.sourceKey) : '' }}</td>
+            <td class="aq-c-eta">{{ slot.asin ? since(slot.startedAt) : '' }}</td>
+          </tr>
+        </tbody>
+      </table>
       <p v-if="!inFlight.length" class="aq-empty">
         {{
           queue && !queue.checking
@@ -633,24 +651,6 @@ onUnmounted(() => {
   letter-spacing: 0;
 }
 
-.aq-flight,
-
-.aq-flight-row {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 5px 0;
-  font-size: 13px;
-}
-
-.aq-flight-title {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.aq-flight-from,
 .aq-section-kind {
   font-size: 11.5px;
   color: #9aa0a6;
@@ -693,6 +693,7 @@ onUnmounted(() => {
   animation: aq-spin 0.9s linear infinite;
   color: #9aa0a6;
   flex: none;
+  vertical-align: -2px;
 }
 
 @keyframes aq-spin {
@@ -703,35 +704,38 @@ onUnmounted(() => {
 
 /* A slot with nothing in it is still a slot: dimmed, never hidden, so the ceiling is
    visible even when the pipeline is idle. */
-.aq-flight-row.idle {
+.aq-row.idle {
   opacity: 0.45;
 }
 .aq-slot-idle {
-  width: 13px;
-  height: 13px;
+  display: inline-block;
+  width: 12px;
+  height: 12px;
   border: 1px dashed #4a4f55;
   border-radius: 50%;
-  flex: none;
+  vertical-align: -2px;
 }
-.aq-slot-n {
-  font-size: 10.5px;
-  color: #6f757c;
-  font-variant-numeric: tabular-nums;
-  min-width: 12px;
-  flex: none;
-}
-.aq-step {
-  font-size: 11.5px;
+
+/* What the check is doing, and which list sent it. Both are short and must not be the
+   column that gives way: the title is the one worth ellipsing. */
+.aq-row td.aq-c-step {
   color: #c7a76c;
-  flex: none;
-  white-space: nowrap;
-}
-.aq-elapsed {
   font-size: 11.5px;
+  white-space: nowrap;
+  width: 1%;
+  padding-inline-start: 8px;
+}
+.aq-row td.aq-c-from {
   color: #9aa0a6;
-  font-variant-numeric: tabular-nums;
-  margin-left: auto;
-  flex: none;
+  font-size: 11.5px;
+  white-space: nowrap;
+  width: 1%;
+  padding-inline-start: 8px;
+}
+.aq-table thead th.aq-c-step,
+.aq-table thead th.aq-c-from {
+  white-space: nowrap;
+  padding-inline-start: 8px;
 }
 .aq-cadence {
   margin-left: auto;
