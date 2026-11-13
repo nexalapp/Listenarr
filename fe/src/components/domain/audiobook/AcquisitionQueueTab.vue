@@ -26,7 +26,33 @@
           <span class="aq-dot" :class="b.open ? 'ok' : 'shut'" />
           <span class="aq-budget-name">{{ b.label }}</span>
         </div>
-        <div class="aq-budget-figure">{{ b.figure }}</div>
+        <div class="aq-budget-figure">
+          <template v-if="b.editable && editingCeiling">
+            <input
+              ref="ceilingInput"
+              v-model.number="ceiling"
+              class="aq-ceiling"
+              type="number"
+              min="1"
+              max="1000"
+              aria-label="Thanks an hour"
+              @keyup.enter="saveCeiling"
+              @keyup.esc="editingCeiling = false"
+              @blur="saveCeiling"
+            />
+            <span class="aq-ceiling-unit">an hour</span>
+          </template>
+          <button
+            v-else-if="b.editable"
+            type="button"
+            class="aq-ceiling-btn"
+            title="Change how many thanks an hour"
+            @click="startEditingCeiling"
+          >
+            {{ b.figure }}
+          </button>
+          <template v-else>{{ b.figure }}</template>
+        </div>
         <div class="aq-budget-note">{{ b.note }}</div>
       </div>
     </div>
@@ -114,20 +140,6 @@
         <span class="aq-h-note">in your grab order</span>
         <span class="aq-cadence">{{ grabPace }}</span>
       </h3>
-      <!-- The order, whole, before any of the books. Every group of the queue fits in
-           a line or two, where the rows themselves do not: the library's own books run
-           to thousands, so a reader scrolling for the second group would never reach
-           it, and "is it going in the order I set" is the question this answers. -->
-      <ol v-if="groups.length" class="aq-order">
-        <li v-for="g in groups" :key="g.key" class="aq-order-item">
-          <span class="aq-pos">{{ g.position }}</span>
-          <span class="aq-order-name">{{ sourceName(g.key) }}</span>
-          <span v-if="!g.key" class="aq-order-note">checked first, whatever the order says</span>
-          <span class="aq-order-count">{{ g.waiting.toLocaleString() }}</span>
-          <span class="aq-order-from">from #{{ g.from.toLocaleString() }}</span>
-        </li>
-      </ol>
-
       <!-- One table, because there is one queue, with a heading wherever it moves on to
            the next list. The numbering stays the queue's own throughout: a position is
            how many books are served before this one, not its place within its group. -->
@@ -145,7 +157,9 @@
           <template v-for="b in rows" :key="b.asin">
             <tr v-if="startsGroup(b)" class="aq-cat">
               <th colspan="5" scope="colgroup">
+                <span class="aq-pos">{{ positionOf(b.sourceKey) }}</span>
                 <span class="aq-section-name">{{ sourceName(b.sourceKey) }}</span>
+                <span class="aq-section-kind">{{ tabOf(b.sourceKey) }}</span>
                 <span class="aq-section-count">{{ waitingIn(b.sourceKey) }} waiting</span>
               </th>
             </tr>
@@ -188,9 +202,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { PhSpinner } from '@phosphor-icons/vue'
 import { apiService } from '@/services/api'
+import { useToast } from '@/services/toastService'
+import { describeApiError } from '@/utils/apiError'
 import { useAutoGrabStore } from '@/stores/autoGrab'
 import type { AcquisitionQueue, AcquisitionQueueBook } from '@/types'
 
@@ -202,6 +218,7 @@ import type { AcquisitionQueue, AcquisitionQueueBook } from '@/types'
 const PollMs = 10000
 
 const autoGrab = useAutoGrabStore()
+const toast = useToast()
 const queue = ref<AcquisitionQueue | null>(null)
 const error = ref<string | null>(null)
 let timer: number | null = null
@@ -251,8 +268,28 @@ function startsGroup(book: AcquisitionQueueBook): boolean {
 
 /** How many that list has waiting in the whole queue, not just on this page. */
 function waitingIn(key: string | null | undefined): string {
-  const group = groups.value.find((g) => (g.key || '') === (key || ''))
-  return (group?.waiting ?? 0).toLocaleString()
+  return (groupFor(key)?.waiting ?? 0).toLocaleString()
+}
+
+/** Its place in the order, which is what the grab-order modal sets. */
+function positionOf(key: string | null | undefined): number {
+  return groupFor(key)?.position ?? 0
+}
+
+/**
+ * Which tab the list lives on.
+ *
+ * A board's name - "Horror", "General Fiction" - does not say where it came from, and
+ * two tabs can hold a list with the same sort of name. The queue is the one place both
+ * are mixed together, so it is the one place that has to say.
+ */
+function tabOf(key: string | null | undefined): string {
+  if (!key) return 'Your library'
+  return whichTab[key.split(':')[0]] ?? ''
+}
+
+function groupFor(key: string | null | undefined) {
+  return groups.value.find((g) => (g.key || '') === (key || ''))
 }
 
 const remaining = computed(() => Math.max(0, total.value - rows.value.length))
@@ -394,6 +431,40 @@ const cadence = computed(() => {
       : 'thanks spent for this hour'
 })
 
+/**
+ * The allowance, changed from where it is watched.
+ *
+ * It paces the whole abook.link half of the queue, and every ETA under it, so being
+ * able to see it and not change it was the odd part. Settings still holds the same
+ * number; this writes the one field rather than the whole settings object.
+ */
+const editingCeiling = ref(false)
+const ceiling = ref(0)
+const ceilingInput = ref<HTMLInputElement | null>(null)
+
+function startEditingCeiling() {
+  ceiling.value = queue.value?.budgets.abookThanks.perHour ?? 0
+  editingCeiling.value = true
+  void nextTick(() => ceilingInput.value?.select())
+}
+
+async function saveCeiling() {
+  if (!editingCeiling.value) return
+  editingCeiling.value = false
+  const wanted = Math.round(ceiling.value)
+  if (!Number.isFinite(wanted) || wanted === queue.value?.budgets.abookThanks.perHour) return
+  if (wanted < 1 || wanted > 1000) {
+    toast.error('That allowance is out of range', 'Between 1 and 1000 thanks an hour.')
+    return
+  }
+  try {
+    await apiService.setThankCeiling(wanted)
+    await read()
+  } catch (e) {
+    toast.error('The allowance did not change', describeApiError(e, 'Nothing was saved.'))
+  }
+}
+
 /** Seconds as a clock a person reads at a glance. */
 function duration(seconds: number): string {
   const s = Math.max(0, seconds)
@@ -461,11 +532,15 @@ const budgets = computed(() => {
       key: 'thanks',
       label: 'abook.link thanks',
       open: t.allowed,
-      figure: `${t.usedThisHour} / ${t.perHour} this hour`,
+      // "in the last hour", not "this hour": the budget counts a sliding sixty
+      // minutes, so slots come back one at a time as each thank ages out rather
+      // than all together on the hour.
+      figure: `${t.usedThisHour} / ${t.perHour} in the last hour`,
+      editable: true,
       note: t.allowed
         ? `${t.usedToday} today.`
-        : (t.reason ?? 'Spent for this hour.') +
-          (t.nextAllowedAt ? ` Next at ${clock(t.nextAllowedAt)}.` : ''),
+        : (t.reason ?? 'All spent.') +
+          (t.nextAllowedAt ? ` One frees at ${clock(t.nextAllowedAt)}.` : ''),
     },
     {
       key: 'nzbking',
@@ -871,37 +946,32 @@ onUnmounted(() => {
   padding-inline: 0 14px;
   white-space: nowrap;
 }
-/* The order, as a strip of its own. Deliberately not a table: it is a list of lists,
-   and the rows below are the books. */
-.aq-order {
-  list-style: none;
-  margin: 0 0 10px;
+/* The one figure on these cards that is a setting rather than a reading. */
+.aq-ceiling-btn {
+  background: none;
+  border: none;
+  border-bottom: 1px dashed #4a4f55;
   padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 18px;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
 }
-.aq-order-item {
-  display: flex;
-  align-items: baseline;
-  gap: 7px;
+.aq-ceiling-btn:hover {
+  border-bottom-color: #9aa0a6;
+}
+.aq-ceiling {
+  width: 4.5ch;
+  font: inherit;
+  color: inherit;
+  background: #15181b;
+  border: 1px solid #4a4f55;
+  border-radius: 4px;
+  padding: 0 4px;
+}
+.aq-ceiling-unit {
   font-size: 12px;
-}
-.aq-order-name {
-  color: #d6dade;
-}
-.aq-order-note {
-  color: #c7a76c;
-  font-size: 11px;
-}
-.aq-order-count {
   color: #9aa0a6;
-  font-variant-numeric: tabular-nums;
-}
-.aq-order-from {
-  color: #6f757c;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
+  margin-left: 6px;
 }
 
 .aq-h-note {

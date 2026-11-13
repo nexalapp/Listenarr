@@ -156,6 +156,36 @@ namespace Listenarr.Api.Features.Library
         /// is the difference between "waiting" and "broken", which has not always been
         /// obvious from the outside.
         /// </summary>
+        /// <summary>
+        /// Changes the thank allowance, and nothing else.
+        ///
+        /// <para>
+        /// Its own endpoint rather than the settings page's: that one takes the whole
+        /// settings object and writes it back, so a page sending one field would have to
+        /// hold every other field correct meanwhile. This is the number the queue is
+        /// paced by, so it is changed from where the pacing is watched.
+        /// </para>
+        /// </summary>
+        [HttpPut("thanks")]
+        public async Task<ActionResult<object>> SetThankCeiling(
+            [FromBody] ThankCeilingRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            if (request is null || request.PerHour < 1 || request.PerHour > 1000)
+            {
+                return BadRequest(new { message = "An allowance is between 1 and 1000 thanks an hour." });
+            }
+
+            var settings = await configuration.GetApplicationSettingsAsync();
+            settings.AbookThanksPerHour = request.PerHour;
+            await configuration.SaveApplicationSettingsAsync(settings);
+
+            return await Thanks(cancellationToken);
+        }
+
+        /// <param name="PerHour">How many abook.link posts may be thanked in any sixty minutes.</param>
+        public sealed record ThankCeilingRequest(int PerHour);
+
         [HttpGet("thanks")]
         public async Task<ActionResult<object>> Thanks(CancellationToken cancellationToken = default)
         {

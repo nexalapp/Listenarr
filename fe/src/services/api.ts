@@ -535,6 +535,14 @@ class ApiService {
   }
 
   /** One page of a list's coming books, for the queue table's infinite scroll. */
+  /** Changes how many abook.link posts may be thanked in any sixty minutes. */
+  async setThankCeiling(perHour: number): Promise<void> {
+    await this.request('/autograb/thanks', {
+      method: 'PUT',
+      body: JSON.stringify({ perHour }),
+    })
+  }
+
   /** One page of the queue, in the order the runners will take it. */
   async getAcquisitionQueueBooks(skip: number, take: number): Promise<AcquisitionQueuePage> {
     return this.request<AcquisitionQueuePage>(`/autograb/queue/books?skip=${skip}&take=${take}`)

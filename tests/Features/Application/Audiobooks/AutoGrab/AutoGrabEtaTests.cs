@@ -74,18 +74,21 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
         }
 
         [Fact]
-        public void Project_SpreadsThanksOverTheHoursTheAllowanceTakesToComeBack()
+        public void Project_LetsTheAllowanceBackOneThankAtATime()
         {
             var candidates = Enumerable.Repeat(Thanked, 5).ToList();
 
-            // A fast pace, so the allowance is the only thing holding them.
+            // A fast pace, so the allowance is the only thing holding them. Two an hour
+            // means a slot every thirty minutes, because the budget counts the last sixty
+            // minutes and each thank frees its own slot as it ages out. Whole-hour
+            // buckets gave the first hundred and twenty books one identical time.
             var etas = Project(candidates, servedPerHour: 3600, thanksLeftThisHour: 2, thanksPerHour: 2);
 
             Assert.Equal(Now.AddSeconds(1), etas[0]);
             Assert.Equal(Now.AddSeconds(2), etas[1]);
-            Assert.Equal(Now.AddHours(1), etas[2]);
-            Assert.Equal(Now.AddHours(1), etas[3]);
-            Assert.Equal(Now.AddHours(2), etas[4]);
+            Assert.Equal(Now.AddMinutes(30), etas[2]);
+            Assert.Equal(Now.AddMinutes(60), etas[3]);
+            Assert.Equal(Now.AddMinutes(90), etas[4]);
         }
 
         [Fact]
@@ -98,6 +101,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
 
             var etas = Project(candidates, servedPerHour: 100, thanksLeftThisHour: 0, thanksPerHour: 120);
 
+            // The allowance would let it through in half a minute; four hundred books
+            // ahead of it at a hundred an hour will not.
             Assert.Equal(Now.AddHours(4).AddMinutes(0.6), etas[400]);
         }
 

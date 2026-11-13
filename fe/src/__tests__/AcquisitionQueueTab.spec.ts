@@ -196,17 +196,20 @@ describe('AcquisitionQueueTab: the queue', () => {
     expect(books.map((row) => row.find('.aq-c-n').text())).toEqual(['1', '2', '3'])
   })
 
-  it('shows the whole order before the books, so it can be read without scrolling', async () => {
-    const wrapper = await mountTab()
-    const order = wrapper.findAll('.aq-order-item')
+  it('says which tab a list lives on, since a board name does not', async () => {
+    const headings = queueRows(await mountTab()).filter((row) => row.classes().includes('aq-cat'))
 
-    // The library runs to thousands of books; a reader scrolling for the second group
-    // would never reach it.
-    expect(order).toHaveLength(2)
-    expect(order[0].text()).toContain('Your library')
-    expect(order[0].text()).toContain('from #1')
-    expect(order[1].text()).toContain('From your series')
-    expect(order[1].text()).toContain('from #2,325')
+    // "Horror" and "General Fiction" say nothing about where they came from, and the
+    // queue is the one place every tab's lists are mixed together.
+    expect(headings[0].find('.aq-section-kind').text()).toBe('Your library')
+    expect(headings[1].find('.aq-section-kind').text()).toBe('Your library')
+  })
+
+  it('numbers each group by its place in the grab order', async () => {
+    const headings = queueRows(await mountTab()).filter((row) => row.classes().includes('aq-cat'))
+
+    expect(headings[0].find('.aq-pos').text()).toBe('1')
+    expect(headings[1].find('.aq-pos').text()).toBe('2')
   })
 })
 

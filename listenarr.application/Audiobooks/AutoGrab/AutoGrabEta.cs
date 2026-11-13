@@ -30,7 +30,8 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
     /// Two things set it. The pace, counted from books the runners have actually
     /// finished - which already includes however many runners there are, so it is not
     /// divided by them again. And the thank allowance, which no abook.link book can
-    /// outrun however fast the rest go. Each book's ETA is the later of the two.
+    /// outrun however fast the rest go, and which comes back one thank at a time rather
+    /// than in hourly lumps. Each book's ETA is the later of the two.
     /// </para>
     ///
     /// <para>
@@ -92,10 +93,15 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
                 }
                 else if (perHour > 0)
                 {
-                    // Every further hour brings a whole allowance, and this book is in
-                    // the (hour + 1)th of them - unless the pace is slower still, in
-                    // which case the pace is what it waits on.
-                    var byAllowance = now.AddHours(1 + ((thanked - free) / perHour));
+                    // The allowance comes back one thank at a time, not a hundred and
+                    // twenty at once: the budget counts what was spent in the last sixty
+                    // minutes, so a slot frees exactly when each thank turns an hour old.
+                    //
+                    // Modelling it as whole hourly buckets gave every one of the first
+                    // hundred and twenty the same time - a column of "in 59m 59s" that
+                    // said no more than "due now" did before it. Once the window is full
+                    // the real rate is the allowance spread evenly across the hour.
+                    var byAllowance = now + (TimeSpan.FromHours(1) / perHour * (thanked - free + 1));
                     etas[index] = byPace > byAllowance ? byPace : byAllowance;
                 }
                 else
