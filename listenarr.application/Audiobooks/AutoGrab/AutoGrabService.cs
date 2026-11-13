@@ -121,6 +121,20 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
         {
             var startedAt = timeProvider.GetUtcNow().UtcDateTime;
             var plan = await PreviewAsync(cancellationToken);
+
+            // Where a run's time goes was invisible: it logged once, at the end, after
+            // walking every candidate - so a run that had been going twenty minutes and
+            // added nothing could not be told from one that had not started. Planning is
+            // timed on its own because it is the part that shares the Audible and
+            // abook.link lanes with the catalogue worker, and the part most likely to be
+            // what a stalled run is really waiting on.
+            logger.LogInformation(
+                "Auto-grab planned {Candidates} candidate(s) in {Seconds:F1}s",
+                plan.Candidates.Count,
+                (timeProvider.GetUtcNow().UtcDateTime - startedAt).TotalSeconds);
+
+            var walkedFrom = timeProvider.GetUtcNow().UtcDateTime;
+            var taken = 0;
             var outcomes = new List<AutoGrabOutcome>();
             string? stopped = null;
             var deferred = 0;
@@ -129,6 +143,23 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
             foreach (var candidate in plan.Candidates)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+
+                // A line every twenty-five, with the pace so far. Enough to see a run
+                // moving, or see where it stopped, without a line per book in a queue of
+                // two thousand.
+                taken++;
+                if (taken % 25 == 0)
+                {
+                    var minutes = (timeProvider.GetUtcNow().UtcDateTime - walkedFrom).TotalMinutes;
+                    logger.LogInformation(
+                        "Auto-grab at {Taken} of {Total}: {Added} added, {Deferred} deferred, "
+                        + "{PerHour:F0}/hour",
+                        taken,
+                        plan.Candidates.Count,
+                        outcomes.Count(outcome => outcome.Added),
+                        deferred,
+                        minutes > 0 ? taken / minutes * 60 : 0);
+                }
 
                 // Ask before adding, not during the grab. A thank refused halfway through
                 // an add leaves a book in the library that nothing will download, which is
@@ -158,6 +189,7 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
                 }
 
                 var metadata = MetadataFor(candidate);
+                var addStartedAt = timeProvider.GetUtcNow().UtcDateTime;
 
                 try
                 {
@@ -184,6 +216,11 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
                         // What the queue page projects from. Only a real add: a book
                         // already held, or one that would not add, moved nothing.
                         rate.Added();
+                        logger.LogInformation(
+                            "Auto-grab added {Title} in {Seconds:F1}s (sent: {Sent})",
+                            candidate.Title,
+                            (timeProvider.GetUtcNow().UtcDateTime - addStartedAt).TotalSeconds,
+                            downloaded);
                     }
 
                     outcomes.Add(new AutoGrabOutcome(
