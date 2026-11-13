@@ -17,7 +17,6 @@
  */
 using Listenarr.Application.Audiobooks.AutoGrab;
 using Listenarr.Application.Audiobooks.Suggestions;
-using Listenarr.Infrastructure.Library.AutoGrab;
 using Listenarr.Infrastructure.Library.Suggestions.Workers;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
@@ -49,10 +48,9 @@ namespace Listenarr.Api.Features.Library
         // rather than a failed request.
         IAutoGrabService autoGrab,
         IMemoryCache cache,
-        IAutoGrabRate grabRate,
+        IGrabQueuePace pace,
         ISuggestionReleaseCheckProcessor? checker = null,
-        ICheckProgress? progress = null,
-        IAutoGrabProcessor? grabber = null) : ControllerBase
+        ICheckProgress? progress = null) : ControllerBase
     {
         [HttpGet]
         public async Task<ActionResult<object>> Get(CancellationToken cancellationToken)
@@ -141,12 +139,10 @@ namespace Listenarr.Api.Features.Library
                 {
                     checkedLastHour,
                     foundLastHour,
-                    grabbedLastHour = grabRate.PerHour
+                    // Books the runners finished in the last hour, which is what the ETAs
+                    // below are projected at.
+                    servedLastHour = pace.PerHour
                 },
-
-                // When the queue next moves: the run already walking it, or the next one.
-                nextRunAt = plan.Enabled ? grabber?.NextRunAt : null,
-                runningSince = plan.Enabled ? grabber?.RunningSince : null,
 
                 // One entry per followed list, in grab order, with the first page of the
                 // books it has ready. The count is the list's real total.
@@ -250,10 +246,8 @@ namespace Listenarr.Api.Features.Library
             var perHour = ThankCeiling(settings);
             return AutoGrabEta.Project(
                 plan.Candidates,
-                plan.Enabled ? grabber?.RunningSince : null,
-                plan.Enabled ? grabber?.NextRunAt : null,
                 DateTime.UtcNow,
-                grabRate.PerHour,
+                pace.PerHour,
                 perHour - usedThisHour,
                 perHour);
         }

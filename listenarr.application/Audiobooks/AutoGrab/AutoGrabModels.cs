@@ -111,10 +111,18 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
         public string? Author => Book.Authors?.FirstOrDefault();
 
         /// <summary>
-        /// Whether sending this one spends a thank. It is the only thing that paces the
-        /// queue — a Newznab grab is free and goes at once, an abook.link post costs one
-        /// of a rationed allowance per hour — so it is what any projection of when a book
-        /// will be sent has to be built from.
+        /// Whether sending this one spends a thank.
+        ///
+        /// <para>
+        /// Posts already thanked do not, but that is only knowable by reading the post,
+        /// so a book from that source is assumed to cost one. Erring this way spends the
+        /// budget slightly early; erring the other way spends somebody's goodwill.
+        /// </para>
+        ///
+        /// <para>
+        /// It is also the only quota a grab can run out of, so it is what decides whether
+        /// a book is held back while the rest of the queue carries on.
+        /// </para>
         /// </summary>
         public bool NeedsThank =>
             string.Equals(IndexerName, AbookLinkIndexerName, StringComparison.OrdinalIgnoreCase);

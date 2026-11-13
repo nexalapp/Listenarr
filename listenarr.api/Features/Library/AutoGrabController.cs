@@ -38,7 +38,6 @@ namespace Listenarr.Api.Features.Library
         IAutoGrabService autoGrab,
         IAutoGrabBackfillService backfill,
         IAbookThankBudget thanks,
-        IAutoGrabTrigger trigger,
         IWorkerScheduleRegistry schedules,
         ISearchService search,
         IIndexerRepository indexers,
@@ -62,11 +61,10 @@ namespace Listenarr.Api.Features.Library
             settings.AutoGrabSettingsJson = AutoGrabSettingsJson.Write(clean);
             await configuration.SaveApplicationSettingsAsync(settings);
 
-            // Changing what is followed is a person asking for something to happen.
-            // Wake the checker so a newly followed list is asked about, and let the next
-            // auto-grab tick run without waiting out its hour.
-            trigger.RunNow();
-            schedules.Wake("AutoGrabBackgroundService");
+            // Changing what is followed is a person asking for something to happen. The
+            // queue is what makes it happen - it checks and grabs in one pass - so there
+            // is only one worker to wake, and one more to fetch what a newly followed
+            // list holds.
             schedules.Wake("SuggestionReleaseCheckBackgroundService");
             schedules.Wake("DiscoverBackgroundService");
 
@@ -177,11 +175,22 @@ namespace Listenarr.Api.Features.Library
         }
 
         /// <summary>
-        /// Runs now, whatever the interval says. Honours the cap, and the switch: a run
-        /// asked for by hand still only adds what one run may add.
+        /// Starts the queue on its list again, now.
+        ///
+        /// <para>
+        /// There is no run to start any more: the runners take the next book the moment
+        /// they are free, and a grab is the last step of serving one. What a person
+        /// pressing this wants is for a list they have just changed to be looked at
+        /// without waiting for the current list to be worked through, which is what
+        /// waking the worker does - it rebuilds from what is followed now.
+        /// </para>
         /// </summary>
         [HttpPost("run")]
-        public async Task<ActionResult<AutoGrabReport>> Run(CancellationToken cancellationToken = default) =>
-            Ok(await autoGrab.RunAsync(cancellationToken));
+        public ActionResult<object> Run() =>
+            Ok(new
+            {
+                woken = schedules.Wake("SuggestionReleaseCheckBackgroundService"),
+                message = "The queue is working through its list; it will pick up anything new on its next pass."
+            });
     }
 }

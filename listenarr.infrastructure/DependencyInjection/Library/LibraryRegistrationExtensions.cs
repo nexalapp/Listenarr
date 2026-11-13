@@ -81,9 +81,9 @@ internal static class LibraryRegistrationExtensions
         services.AddScoped<ISuggestionReleaseRepository, EfSuggestionReleaseRepository>();
         services.AddScoped<ISuggestionReleaseService, SuggestionReleaseService>();
         services.AddScoped<IAutoGrabService, AutoGrabService>();
-        // One process, one measurement: the run that adds books and the page that
+        // One process, one measurement: the runners that serve books and the page that
         // projects from them have to be looking at the same figure.
-        services.AddSingleton<IAutoGrabRate, AutoGrabRate>();
+        services.AddSingleton<IGrabQueuePace, GrabQueuePace>();
         services.AddScoped<IReleasePreparationService, ReleasePreparationService>();
         services.AddScoped<AuthorAliasApplyService>();
         services.AddSingleton<ISuggestionRefreshService, SuggestionRefreshService>();

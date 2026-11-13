@@ -74,7 +74,6 @@ import type {
   BackgroundTask,
   WorkLane,
   JobPriorityOrder,
-  AutoGrabReport,
   AuthorLookupResponse,
   AuthorMonitoringStatusResponse,
   MonitorAuthorResponse,
@@ -579,8 +578,9 @@ class ApiService {
     )
   }
 
-  async runAutoGrab(): Promise<AutoGrabReport> {
-    return this.request<AutoGrabReport>('/autograb/run', { method: 'POST' })
+  /** Wakes the queue so a list just changed is looked at without waiting its turn. */
+  async wakeQueue(): Promise<{ woken: boolean; message: string }> {
+    return this.request<{ woken: boolean; message: string }>('/autograb/run', { method: 'POST' })
   }
 
   // ---- Discover --------------------------------------------------------------

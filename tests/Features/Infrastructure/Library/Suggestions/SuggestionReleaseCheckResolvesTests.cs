@@ -41,6 +41,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
     public sealed class SuggestionReleaseCheckResolvesTests : BaseTests
     {
         private const string Asin = "B0TESTBOOK";
+        private const int LibraryBookId = 7;
 
         private readonly List<ServiceProvider> _providers = [];
 
@@ -66,29 +67,33 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
         }
 
         [Fact]
-        public async Task AutoGrabIsWokenForABookThatResolved()
+        public async Task TheBookIsGrabbedOnTheSameRunnerOnceItResolves()
         {
             var harness = Harness(ReleasePreparationState.Ready);
 
             await harness.Processor.RunCycleAsync(CancellationToken.None);
 
-            harness.AutoGrab.Verify(t => t.RunNow(), Times.Once);
+            // Not a message to another worker with a list and a timer of its own: the
+            // runner that found it sends it, before it takes another book.
+            harness.Grabs.Verify(
+                g => g.SendForAsync(LibraryBookId, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Theory]
         [InlineData(ReleasePreparationState.NeedsMeteredIndex)]
         [InlineData(ReleasePreparationState.Unresolvable)]
         [InlineData(ReleasePreparationState.NotPrepared)]
-        public async Task AutoGrabIsNotWokenForABookNothingWouldSend(ReleasePreparationState state)
+        public async Task NothingIsGrabbedForABookNothingWouldSend(ReleasePreparationState state)
         {
-            // Waking it on "a post exists" is how the backfill came to report fifteen
-            // skipped and nothing sent, cycle after cycle: it was being told about an
-            // event it does not act on, for books whose articles had expired.
+            // Sending on "a post exists" is how the backfill came to report fifteen
+            // skipped and nothing sent, cycle after cycle: it acted on an event that did
+            // not mean what it needed, for books whose articles had expired.
             var harness = Harness(state);
 
             await harness.Processor.RunCycleAsync(CancellationToken.None);
 
-            harness.AutoGrab.Verify(t => t.RunNow(), Times.Never);
+            harness.Grabs.Verify(
+                g => g.SendForAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
@@ -100,28 +105,30 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
 
             harness.Preparation.Verify(
                 p => p.PrepareAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-            harness.AutoGrab.Verify(t => t.RunNow(), Times.Never);
+            harness.Grabs.Verify(
+                g => g.SendForAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
-        public async Task PreparationSwitchedOffLeavesTheBookWhereTheOldSplitLeftIt()
+        public async Task PreparationSwitchedOffStillGrabsOnFound()
         {
             // An operator's choice, and the one case where half an answer is the right
-            // answer: the standalone worker is what finishes it. Auto-grab is woken on
-            // Found instead, because Ready is never coming.
+            // answer: nothing is going to resolve the NZB, so Found is the best that will
+            // ever be known and the grab goes ahead on it.
             var harness = Harness(ReleasePreparationState.Ready, prepareEnabled: false);
 
             await harness.Processor.RunCycleAsync(CancellationToken.None);
 
             harness.Preparation.Verify(
                 p => p.PrepareAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-            harness.AutoGrab.Verify(t => t.RunNow(), Times.Once);
+            harness.Grabs.Verify(
+                g => g.SendForAsync(LibraryBookId, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         private sealed record TestHarness(
             SuggestionReleaseCheckProcessor Processor,
             Mock<IReleasePreparationService> Preparation,
-            Mock<IAutoGrabTrigger> AutoGrab);
+            Mock<IAutoGrabBackfillService> Grabs);
 
         /// <summary>
         /// One library book, monitored and fileless, never checked - which is the shortest
@@ -154,7 +161,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
             library.Setup(l => l.GetAllAsync()).ReturnsAsync([
                 new LibraryAudiobookListItem
                 {
-                    Id = 7,
+                    Id = LibraryBookId,
                     Title = "A Book",
                     Asin = Asin,
                     Authors = ["Author"],
@@ -183,7 +190,9 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
             preparation.Setup(p => p.PrepareAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(prepared);
 
-            var autoGrab = new Mock<IAutoGrabTrigger>();
+            var grabs = new Mock<IAutoGrabBackfillService>();
+            grabs.Setup(g => g.SendForAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
 
             var services = new ServiceCollection();
             services.AddSingleton(configuration.Object);
@@ -193,16 +202,17 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
             services.AddSingleton(discover.Object);
             services.AddSingleton(checks.Object);
             services.AddSingleton(preparation.Object);
+            services.AddSingleton(grabs.Object);
             var provider = services.BuildServiceProvider();
             _providers.Add(provider);
 
             var processor = new SuggestionReleaseCheckProcessor(
                 NullLogger<SuggestionReleaseCheckProcessor>.Instance,
                 provider.GetRequiredService<IServiceScopeFactory>(),
-                autoGrab.Object,
+                new GrabQueuePace(TimeProvider.System),
                 TimeProvider.System);
 
-            return new TestHarness(processor, preparation, autoGrab);
+            return new TestHarness(processor, preparation, grabs);
         }
     }
 }

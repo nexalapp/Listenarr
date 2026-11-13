@@ -320,7 +320,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
         }
 
         [Fact]
-        public void ACheckedBookWaitsUntilItsAnswerIsStale()
+        public void ABookNobodyHoldsWaitsUntilItsAnswerIsStale()
         {
             var due = SuggestionReleaseCheckProcessor.Due(
                 Snapshot([Book("fresh-miss"), Book("stale-miss"), Book("fresh-hit"), Book("stale-hit")], []),
@@ -333,7 +333,29 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
                 NoOrder,
                 Week);
 
-            Assert.Equal(["stale-miss", "stale-hit"], due.Select(book => book.Asin));
+            // A fresh miss is left alone. Both hits are queued, stale or not: a found
+            // release still being offered has not been grabbed, and grabbing it is the
+            // second half of the job.
+            Assert.Equal(["stale-miss", "fresh-hit", "stale-hit"], due.Select(book => book.Asin));
+        }
+
+        [Fact]
+        public void AFoundBookIsQueuedToBeGrabbedWithoutBeingAskedAboutAgain()
+        {
+            var due = SuggestionReleaseCheckProcessor.Due(
+                Snapshot([Book("fresh-hit"), Book("stale-hit")], []),
+                Checks(
+                    Check("fresh-hit", SuggestionReleaseStatus.Found, Now.AddDays(-29)),
+                    Check("stale-hit", SuggestionReleaseStatus.Found, Now.AddDays(-31))),
+                Now,
+                NoOrder,
+                Week).ToList();
+
+            // The verdict stands, so the indexers are not asked again - that would spend
+            // six queries to learn what is already written down. The stale one is asked,
+            // because thirty days on a post is long enough for it to have been pulled.
+            Assert.False(due.Single(book => book.Asin == "fresh-hit").NeedsCheck);
+            Assert.True(due.Single(book => book.Asin == "stale-hit").NeedsCheck);
         }
 
         /// <summary>

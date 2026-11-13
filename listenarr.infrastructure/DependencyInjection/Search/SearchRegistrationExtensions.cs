@@ -61,7 +61,6 @@ internal static class SearchRegistrationExtensions
             });
         services.AddScoped<IAbookLinkBrowser, AbookLinkBrowser>();
         services.AddScoped<IAbookThankBudget, AbookThankBudget>();
-        services.AddSingleton<IAutoGrabTrigger, AutoGrabTrigger>();
         services.AddScoped<IAutoGrabBackfillService, AutoGrabBackfillService>();
         services.AddScoped<IAbookGrabResolver, AbookGrabResolver>();
         services.AddScoped<AbookDownloadDispatcher>();

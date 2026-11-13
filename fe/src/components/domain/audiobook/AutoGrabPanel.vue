@@ -39,8 +39,8 @@
         <label class="autograb-switch">
           <input type="checkbox" :checked="store.enabled" @change="setEnabled" />
           <span>
-            <strong>Grab from these lists on a schedule</strong>
-            <small>Off, nothing is added until you press Run now.</small>
+            <strong>Grab from these lists</strong>
+            <small>Off, books are still checked but nothing is added.</small>
           </span>
         </label>
 
@@ -126,7 +126,7 @@
             :disabled="running || store.sources.length === 0"
             @click="runNow"
           >
-            {{ running ? 'Running…' : 'Run now' }}
+            {{ running ? 'Starting…' : 'Look now' }}
           </button>
         </div>
       </template>
@@ -251,11 +251,11 @@ async function runNow() {
   running.value = true
   ran.value = null
   try {
-    const report = await apiService.runAutoGrab()
-    ran.value =
-      report.added === 0 && report.failed === 0
-        ? 'Nothing was waiting.'
-        : `Added ${report.added}${report.failed > 0 ? `, ${report.failed} failed` : ''}.`
+    // There is no run to start any more: the queue's runners take the next book the
+    // moment they are free, and grabbing is the last step of serving one. What this
+    // does is put a list just changed in front of them now rather than on the next pass.
+    const woken = await apiService.wakeQueue()
+    ran.value = woken.message
     await store.preview()
   } catch (e) {
     toast.error('Auto-grab did not run', describeApiError(e, 'Nothing was added.'))

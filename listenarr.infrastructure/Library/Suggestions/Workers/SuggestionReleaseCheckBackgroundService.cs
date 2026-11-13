@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+using Listenarr.Application.Audiobooks.Suggestions;
 using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Infrastructure.Library.Suggestions.Workers
@@ -67,6 +68,16 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
     /// can be applied here too. Null for the library's own missing books, which are not a
     /// followed list and are checked first regardless.
     /// </param>
+    /// <param name="NeedsCheck">
+    /// Whether the indexers still have to be asked. False for a book whose verdict
+    /// stands and which is in the queue only to be grabbed: re-asking would spend six
+    /// queries to learn what is already written down.
+    /// </param>
+    /// <param name="Book">
+    /// The suggested book in full, for the grab that follows a found release: adding it
+    /// needs its metadata, not just enough of it to search with. Null for a library book,
+    /// which is already on the shelf and only needs its release sent.
+    /// </param>
     internal sealed record AvailabilityCheckTarget(
         string Asin,
         string Title,
@@ -74,7 +85,9 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
         string? SeriesNumber = null,
         int? RuntimeMinutes = null,
         int? AudiobookId = null,
-        string? SourceKey = null);
+        string? SourceKey = null,
+        SuggestedBook? Book = null,
+        bool NeedsCheck = true);
 
     /// <param name="Asin">The book being checked.</param>
     /// <param name="Title">Its title, so a page need not look it up.</param>

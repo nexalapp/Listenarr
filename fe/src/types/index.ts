@@ -1204,10 +1204,6 @@ export interface AcquisitionQueue {
   available: number
   /** Why there is nothing to grab, when there is nothing. */
   unavailable: string | null
-  /** When the next run starts. Absent when none will. */
-  nextRunAt?: string | null
-  /** When the run now walking the list began; absent when none is. */
-  runningSince?: string | null
   /** False when the background loops are off, which is a real state and not an error. */
   checking: boolean
   inFlight: Array<{
@@ -1250,8 +1246,8 @@ export interface AcquisitionQueue {
   rates: {
     checkedLastHour: number
     foundLastHour: number
-    /** Books seen to leave the queue in the last hour; absent when none have. */
-    grabbedLastHour?: number | null
+    /** Books the runners finished in the last hour; absent when none have. */
+    servedLastHour?: number | null
   }
   sections: Array<{
     key: string
@@ -1315,14 +1311,6 @@ export interface AutoGrabOutcome {
   sourceLabel: string
   added: boolean
   error?: string
-}
-
-export interface AutoGrabReport {
-  startedAt: string
-  finishedAt: string
-  added: number
-  failed: number
-  outcomes: AutoGrabOutcome[]
 }
 
 /** One of the discovery tabs' sources, as the API addresses it. */

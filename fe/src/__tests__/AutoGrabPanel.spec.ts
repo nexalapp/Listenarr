@@ -24,7 +24,7 @@ const api = vi.hoisted(() => ({
   getAutoGrabSettings: vi.fn(),
   saveAutoGrabSettings: vi.fn(),
   getAutoGrabPreview: vi.fn(),
-  runAutoGrab: vi.fn(),
+  wakeQueue: vi.fn(),
   getApplicationSettings: vi.fn(),
   saveApplicationSettings: vi.fn(),
 }))
@@ -91,12 +91,9 @@ describe('AutoGrabPanel', () => {
       prepareReleasesMayUseMeteredIndexes: false,
     }))
     api.saveApplicationSettings.mockImplementation(async (next: unknown) => next)
-    api.runAutoGrab.mockImplementation(async () => ({
-      startedAt: '2026-10-25T12:00:00Z',
-      finishedAt: '2026-10-25T12:00:30Z',
-      added: 9,
-      failed: 1,
-      outcomes: [],
+    api.wakeQueue.mockImplementation(async () => ({
+      woken: true,
+      message: 'The queue is working through its list; it will pick up anything new on its next pass.',
     }))
   })
 
@@ -114,7 +111,7 @@ describe('AutoGrabPanel', () => {
     expect(wrapper.text()).toContain('Would grab 1 of 38 waiting')
     expect(wrapper.text()).toContain('12 from From your series')
     expect(wrapper.text()).toContain('26 from Science Fiction & Fantasy')
-    expect(api.runAutoGrab).not.toHaveBeenCalled()
+    expect(api.wakeQueue).not.toHaveBeenCalled()
   })
 
 
@@ -147,16 +144,17 @@ describe('AutoGrabPanel', () => {
     expect(wrapper.findAll('.autograb-prepare input')[1]!.attributes('disabled')).toBeDefined()
   })
 
-  it('reports what a run did', async () => {
+  it('says the queue has been pointed at the list, there being no run to report', async () => {
     const wrapper = await openPanel()
 
     await wrapper
       .findAll('button')
-      .find((button) => button.text().includes('Run now'))!
+      .find((button) => button.text().includes('Look now'))!
       .trigger('click')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('Added 9, 1 failed.')
+    expect(api.wakeQueue).toHaveBeenCalled()
+    expect(wrapper.text()).toContain('working through its list')
   })
 
   it('turns the schedule off without forgetting the lists', async () => {

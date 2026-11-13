@@ -41,8 +41,20 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
         /// </summary>
         Task<AutoGrabPlan> PreviewAsync(CancellationToken cancellationToken = default);
 
-        /// <summary>Adds up to the configured number of books, newest list first.</summary>
-        Task<AutoGrabReport> RunAsync(CancellationToken cancellationToken = default);
+        /// <summary>
+        /// Adds one suggested book and sends the release already found for it.
+        ///
+        /// <para>
+        /// One book, not a list. This used to be a run that walked every candidate from
+        /// end to end on a timer, which is a batch pretending to be a queue: measured on
+        /// the live instance, a run twenty-seven minutes old had added two books and
+        /// nothing could say which of the nineteen hundred behind them was next. The
+        /// queue serves books now, one per runner, and this is what a runner does when
+        /// the check it just made found something.
+        /// </para>
+        /// </summary>
+        Task<AutoGrabOutcome> GrabAsync(
+            AutoGrabCandidate candidate, CancellationToken cancellationToken = default);
     }
 
     public sealed class AutoGrabService(
@@ -52,7 +64,6 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
         ISuggestionReleaseRepository releases,
         ILibraryAddService library,
         IAbookThankBudget thanks,
-        IAutoGrabRate rate,
         TimeProvider timeProvider,
         ILogger<AutoGrabService> logger) : IAutoGrabService
     {
@@ -117,158 +128,90 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
                 candidates.Count == 0 ? "Nothing to grab: every followed list is empty or already in the library." : null);
         }
 
-        public async Task<AutoGrabReport> RunAsync(CancellationToken cancellationToken = default)
+        public async Task<AutoGrabOutcome> GrabAsync(
+            AutoGrabCandidate candidate, CancellationToken cancellationToken = default)
         {
-            var startedAt = timeProvider.GetUtcNow().UtcDateTime;
-            var plan = await PreviewAsync(cancellationToken);
-
-            // Where a run's time goes was invisible: it logged once, at the end, after
-            // walking every candidate - so a run that had been going twenty minutes and
-            // added nothing could not be told from one that had not started. Planning is
-            // timed on its own because it is the part that shares the Audible and
-            // abook.link lanes with the catalogue worker, and the part most likely to be
-            // what a stalled run is really waiting on.
-            logger.LogInformation(
-                "Auto-grab planned {Candidates} candidate(s) in {Seconds:F1}s",
-                plan.Candidates.Count,
-                (timeProvider.GetUtcNow().UtcDateTime - startedAt).TotalSeconds);
-
-            var walkedFrom = timeProvider.GetUtcNow().UtcDateTime;
-            var taken = 0;
-            var outcomes = new List<AutoGrabOutcome>();
-            string? stopped = null;
-            var deferred = 0;
-            var abookIsFull = false;
-
-            foreach (var candidate in plan.Candidates)
+            // Ask before adding, not during the grab. A thank refused halfway through an
+            // add leaves a book in the library that nothing will download, which is how a
+            // backlog of eighty-two of them accumulated unnoticed.
+            //
+            // A book held back here is not a failure and is not retried in place: it
+            // stays found and un-grabbed, so the queue offers it again once the allowance
+            // has come round. Books that need nothing carry on being served meanwhile.
+            // The switch, read fresh. The worker used to be what honoured it; with the
+            // grab moved onto the queue's runners this is the only thing standing
+            // between "off" and a library filling itself.
+            var settings = AutoGrabSettingsJson.Read(
+                (await configuration.GetApplicationSettingsAsync()).AutoGrabSettingsJson);
+            if (!settings.Enabled)
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                return new AutoGrabOutcome(
+                    candidate.Asin, candidate.Title, candidate.SourceLabel, false, false,
+                    "Auto-grab is switched off.");
+            }
 
-                // A line every twenty-five, with the pace so far. Enough to see a run
-                // moving, or see where it stopped, without a line per book in a queue of
-                // two thousand.
-                taken++;
-                if (taken % 25 == 0)
+            if (candidate.NeedsThank)
+            {
+                var budget = await thanks.CheckAsync(cancellationToken);
+                if (!budget.Allowed)
                 {
-                    var minutes = (timeProvider.GetUtcNow().UtcDateTime - walkedFrom).TotalMinutes;
+                    logger.LogDebug(
+                        "Holding '{Title}': {Reason}", candidate.Title, budget.Reason);
+                    return new AutoGrabOutcome(
+                        candidate.Asin, candidate.Title, candidate.SourceLabel, false, false, budget.Reason);
+                }
+            }
+
+            var startedAt = timeProvider.GetUtcNow().UtcDateTime;
+
+            try
+            {
+                // Monitored and AutoSearch both on: that pair is what makes the add path
+                // send the release the check found, which is the whole point.
+                var result = await library.AddToLibraryAsync(
+                    new LibraryAddOperationRequest
+                    {
+                        Metadata = MetadataFor(candidate),
+                        Monitored = true,
+                        AutoSearch = true,
+                        // Nobody asked for this book; a followed list offered it. Its
+                        // failure answers for itself and then leaves the queue.
+                        Automatic = true
+                    },
+                    cancellationToken);
+
+                // Already in the library counts as nothing to do rather than a failure:
+                // two lists offering one book is ordinary.
+                if (result.Added)
+                {
                     logger.LogInformation(
-                        "Auto-grab at {Taken} of {Total}: {Added} added, {Deferred} deferred, "
-                        + "{PerHour:F0}/hour",
-                        taken,
-                        plan.Candidates.Count,
-                        outcomes.Count(outcome => outcome.Added),
-                        deferred,
-                        minutes > 0 ? taken / minutes * 60 : 0);
-                }
-
-                // Ask before adding, not during the grab. A thank refused halfway through
-                // an add leaves a book in the library that nothing will download, which is
-                // how a backlog of eighty-two of them accumulated unnoticed. A book not
-                // added is simply still waiting, and the next run finds it.
-                if (candidate.NeedsThank)
-                {
-                    if (!abookIsFull)
-                    {
-                        var budget = await thanks.CheckAsync(cancellationToken);
-                        if (!budget.Allowed)
-                        {
-                            abookIsFull = true;
-                            stopped = budget.Reason;
-                        }
-                    }
-
-                    if (abookIsFull)
-                    {
-                        // Defer this one and carry on down the list. Ending the run here
-                        // would strand every release further down that needs no thank at
-                        // all, and the order being stable, it would strand the same ones
-                        // next run and the run after.
-                        deferred++;
-                        continue;
-                    }
-                }
-
-                var metadata = MetadataFor(candidate);
-                var addStartedAt = timeProvider.GetUtcNow().UtcDateTime;
-
-                try
-                {
-                    // Monitored and AutoSearch both on: that pair is what makes the add
-                    // path send the release the check found, which is the whole point.
-                    var result = await library.AddToLibraryAsync(
-                        new LibraryAddOperationRequest
-                        {
-                            Metadata = metadata,
-                            Monitored = true,
-                            AutoSearch = true,
-                            // Nobody asked for this book; a followed list offered it. Its
-                            // failure answers for itself and then leaves the queue.
-                            Automatic = true
-                        },
-                        cancellationToken);
-
-                    // Already in the library counts as nothing to do rather than a
-                    // failure: two lists offering one book is ordinary.
-                    var added = result.Added;
-                    var downloaded = result.DownloadSent;
-                    if (added)
-                    {
-                        // What the queue page projects from. Only a real add: a book
-                        // already held, or one that would not add, moved nothing.
-                        rate.Added();
-                        logger.LogInformation(
-                            "Auto-grab added {Title} in {Seconds:F1}s (sent: {Sent})",
-                            candidate.Title,
-                            (timeProvider.GetUtcNow().UtcDateTime - addStartedAt).TotalSeconds,
-                            downloaded);
-                    }
-
-                    outcomes.Add(new AutoGrabOutcome(
-                        candidate.Asin,
+                        "Grabbed {Title} from {List} in {Seconds:F1}s (sent: {Sent})",
                         candidate.Title,
                         candidate.SourceLabel,
-                        added,
-                        downloaded,
-                        added || result.AlreadyExists ? null : Reason(result)));
+                        (timeProvider.GetUtcNow().UtcDateTime - startedAt).TotalSeconds,
+                        result.DownloadSent);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
-                {
-                    // One book that will not add is not a reason to stop the run; the
-                    // next one is unrelated to it.
-                    logger.LogWarning(ex, "Auto-grab could not add {Title} ({Asin})", candidate.Title, candidate.Asin);
-                    outcomes.Add(new AutoGrabOutcome(
-                        candidate.Asin, candidate.Title, candidate.SourceLabel, false, false, ex.Message));
-                }
+
+                return new AutoGrabOutcome(
+                    candidate.Asin,
+                    candidate.Title,
+                    candidate.SourceLabel,
+                    result.Added,
+                    result.DownloadSent,
+                    result.Added || result.AlreadyExists ? null : Reason(result));
             }
-
-            var report = new AutoGrabReport(
-                startedAt,
-                timeProvider.GetUtcNow().UtcDateTime,
-                outcomes.Count(outcome => outcome.Added),
-                outcomes.Count(outcome => outcome.Downloaded),
-                outcomes.Count(outcome => !outcome.Added),
-                outcomes,
-                deferred,
-                stopped);
-
-            if (outcomes.Count > 0 || deferred > 0)
+            catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogInformation(
-                    "Auto-grab added {Added} and sent {Downloaded} download(s) of {Planned} planned; "
-                    + "{Failed} failed, {Deferred} left for next time{Stopped}",
-                    report.Added, report.Downloaded, plan.Candidates.Count, report.Failed, deferred,
-                    stopped is null ? string.Empty : $" because {stopped}");
+                // One book that will not add is not a reason to stop the queue; the next
+                // one is unrelated to it.
+                logger.LogWarning(ex, "Could not grab {Title} ({Asin})", candidate.Title, candidate.Asin);
+                return new AutoGrabOutcome(
+                    candidate.Asin, candidate.Title, candidate.SourceLabel, false, false, ex.Message);
             }
-
-            return report;
         }
 
-        /// <summary>
-        /// Whether grabbing this book means pressing abook.link's thank button. Posts
-        /// already thanked do not, but that is only knowable by reading the post, so a
-        /// book from that source is assumed to cost one. Erring this way spends the
-        /// budget slightly early; erring the other way spends somebody's goodwill.
-        /// </summary>
+
+        /// <summary>What one followed list is offering, and what to call it on the page.</summary>
         private async Task<(string Label, IReadOnlyList<SuggestedBook> Books)> BooksForAsync(
             AutoGrabSource source,
             CancellationToken cancellationToken)

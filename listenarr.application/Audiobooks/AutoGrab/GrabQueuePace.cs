@@ -18,7 +18,7 @@
 namespace Listenarr.Application.Audiobooks.AutoGrab
 {
     /// <summary>
-    /// How fast books are actually leaving the grab queue.
+    /// How fast books are actually leaving the queue.
     ///
     /// <para>
     /// Measured rather than assumed, because assuming it was wrong by two orders of
@@ -30,24 +30,26 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
     /// </para>
     ///
     /// <para>
-    /// Only successful adds count. A candidate deferred for want of a thank has not
-    /// moved and must not read as throughput.
+    /// One record per book served, whatever the answer was: a check that found nothing
+    /// occupied a runner for as long as one that did, and the next book waited for it
+    /// either way. Counting only the successful grabs would measure the library's luck,
+    /// not the queue's pace.
     /// </para>
     /// </summary>
-    public interface IAutoGrabRate
+    public interface IGrabQueuePace
     {
-        /// <summary>One book has left the queue, now.</summary>
-        void Added();
+        /// <summary>A runner has finished with a book and is free, now.</summary>
+        void Served();
 
         /// <summary>
-        /// How many left it in the last hour, or null when nothing has yet been seen to
-        /// leave - which is not the same as a rate of zero and must not be projected from.
+        /// How many were served in the last hour, or null when nothing has been seen to
+        /// finish - which is not the same as a rate of zero and must not be projected from.
         /// </summary>
         int? PerHour { get; }
     }
 
     /// <inheritdoc />
-    public sealed class AutoGrabRate(TimeProvider timeProvider) : IAutoGrabRate
+    public sealed class GrabQueuePace(TimeProvider timeProvider) : IGrabQueuePace
     {
         private static readonly TimeSpan Window = TimeSpan.FromHours(1);
 
@@ -58,19 +60,19 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
         /// </summary>
         private const int MostRemembered = 4096;
 
-        private readonly Queue<DateTime> _added = new();
+        private readonly Queue<DateTime> _served = new();
         private readonly Lock _gate = new();
 
-        public void Added()
+        public void Served()
         {
             var now = timeProvider.GetUtcNow().UtcDateTime;
             lock (_gate)
             {
-                _added.Enqueue(now);
+                _served.Enqueue(now);
                 Prune(now);
-                while (_added.Count > MostRemembered)
+                while (_served.Count > MostRemembered)
                 {
-                    _added.Dequeue();
+                    _served.Dequeue();
                 }
             }
         }
@@ -83,16 +85,16 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
                 lock (_gate)
                 {
                     Prune(now);
-                    return _added.Count == 0 ? null : _added.Count;
+                    return _served.Count == 0 ? null : _served.Count;
                 }
             }
         }
 
         private void Prune(DateTime now)
         {
-            while (_added.Count > 0 && now - _added.Peek() > Window)
+            while (_served.Count > 0 && now - _served.Peek() > Window)
             {
-                _added.Dequeue();
+                _served.Dequeue();
             }
         }
     }

@@ -53,8 +53,6 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
         private readonly List<SuggestedBook> _seriesBooks = [];
         private readonly List<DiscoverSectionFeed> _chartSections = [];
 
-        private readonly AutoGrabRate _rate = new(new FixedClock(Now));
-
         private AutoGrabService BuildService()
         {
             _configuration.Setup(c => c.GetApplicationSettingsAsync()).ReturnsAsync(_settings);
@@ -95,7 +93,6 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
                 _releases.Object,
                 _library.Object,
                 _thanks.Object,
-                _rate,
                 new FixedClock(Now),
                 NullLogger<AutoGrabService>.Instance);
         }
@@ -204,13 +201,13 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
         }
 
         [Fact]
-        public async Task Run_AddsEachBookMonitoredAndSearching()
+        public async Task Grab_AddsTheBookMonitoredAndSearching()
         {
             Configure(enabled: true, new AutoGrabSource(AutoGrabSources.Series));
             Offer(_seriesBooks, "B1", "Drive", author: "James S. A. Corey", image: "https://example.invalid/c.jpg");
             Found("B1");
 
-            var report = await BuildService().RunAsync();
+            var outcome = await GrabFirstAsync();
 
             var request = Assert.Single(_added);
             // Monitored and AutoSearch together are what make the add path send the
@@ -226,14 +223,14 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
             Assert.Equal("B1", request.Metadata.Asin);
             Assert.Equal("Drive", request.Metadata.Title);
             Assert.Equal("James S. A. Corey", Assert.Single(request.Metadata.Authors!));
-            // The catalogue record travels with it: a book added by a run looks like the
-            // same book added by hand.
+            // The catalogue record travels with it: a book grabbed by the queue looks
+            // like the same book added by hand.
             Assert.Equal("https://example.invalid/c.jpg", request.Metadata.ImageUrl);
-            Assert.Equal(1, report.Added);
+            Assert.True(outcome.Added);
         }
 
         [Fact]
-        public async Task Run_StampsEveryBookItAddsAsAutomatic_NotJustTheFirst()
+        public async Task Grab_StampsEveryBookAsAutomatic_NotJustTheFirst()
         {
             Configure(enabled: true, new AutoGrabSource(AutoGrabSources.Series));
             Offer(_seriesBooks, "B1", "Drive");
@@ -241,96 +238,51 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
             Offer(_seriesBooks, "B3", "Afraid");
             Found("B1", "B2", "B3");
 
-            await BuildService().RunAsync();
+            var service = BuildService();
+            foreach (var candidate in (await service.PreviewAsync()).Candidates)
+            {
+                await service.GrabAsync(candidate);
+            }
 
             // NotEmpty before All: a universal claim over an empty list is satisfied by
-            // nothing at all, and this list is built by the run under test, so it is
+            // nothing at all, and this list is built by the code under test, so it is
             // exactly the shape that passes while testing nothing.
             Assert.NotEmpty(_added);
+            Assert.Equal(3, _added.Count);
             Assert.All(_added, request => Assert.True(request.Automatic));
         }
 
         [Fact]
-        public async Task Run_TakesEverythingWaitingWhenTheLanesHaveRoom()
+        public async Task Grab_HoldsABookWhenTheThankBudgetIsSpent()
         {
-            Configure(enabled: true, new AutoGrabSource(AutoGrabSources.Series));
-            for (var index = 1; index <= 10; index++)
-            {
-                Offer(_seriesBooks, $"B{index}", $"Book {index}");
-                Found($"B{index}");
-            }
-
-            var report = await BuildService().RunAsync();
-
-            Assert.Equal(10, _added.Count);
-            Assert.Equal(10, report.Added);
-            Assert.Equal(10, report.Downloaded);
-            Assert.Null(report.StoppedBecause);
-        }
-
-        [Fact]
-        public async Task Run_StopsWhenTheThankBudgetIsSpentRatherThanAddingBooksItCannotFetch()
-        {
-            // The books here all come from abook.link, so each costs a thank. Once the
-            // budget refuses, adding the rest would leave books in the library that
-            // nothing will download - which is exactly the backlog this replaced.
-            Configure(enabled: true, new AutoGrabSource(AutoGrabSources.Series));
-            for (var index = 1; index <= 5; index++)
-            {
-                Offer(_seriesBooks, $"B{index}", $"Book {index}");
-                Found($"B{index}");
-            }
-
-            var service = BuildService();
-            var asked = 0;
-            _thanks
-                .Setup(t => t.CheckAsync(It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => ++asked <= 2
-                    ? new AbookThankDecision(true, null, asked, null)
-                    : new AbookThankDecision(false, "the hourly thank limit", 120, null));
-
-            var report = await service.RunAsync();
-
-            Assert.Equal(2, _added.Count);
-            Assert.Equal(2, report.Added);
-            Assert.Equal(3, report.Deferred);
-            Assert.Equal("the hourly thank limit", report.StoppedBecause);
-        }
-
-        [Fact]
-        public async Task Run_WithTheThankBudgetSpentStillTakesTheReleasesThatNeedNoThank()
-        {
-            // The order is stable, so ending the run at the first refused thank would
-            // strand every Newznab release behind it - this run, and every run after.
+            // This book comes from abook.link, so it costs a thank. Adding it anyway
+            // would leave a book in the library that nothing will download - which is
+            // exactly the backlog this rule replaced. It is held, not failed: it stays
+            // found and un-grabbed, and the queue offers it again when the allowance
+            // comes round.
             Configure(enabled: true, new AutoGrabSource(AutoGrabSources.Series));
             Offer(_seriesBooks, "B1", "Needs a thank");
             Found("B1");
-            Offer(_seriesBooks, "B2", "Needs no thank");
-            _found["B2"] = new SuggestionRelease
-            {
-                Asin = "B2",
-                Status = SuggestionReleaseStatus.Found,
-                IndexerName = "NZBgeek (Prowlarr)",
-                ReleaseTitle = "Some release"
-            };
 
             var service = BuildService();
             _thanks
                 .Setup(t => t.CheckAsync(It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new AbookThankDecision(false, "spent", 120, null));
+                .ReturnsAsync(new AbookThankDecision(false, "the hourly thank limit", 120, null));
 
-            var report = await service.RunAsync();
+            var outcome = await GrabFirstAsync(service);
 
-            Assert.Equal(1, report.Added);
-            Assert.Equal(1, report.Deferred);
-            Assert.Equal("Needs no thank", Assert.Single(_added).Metadata!.Title);
+            Assert.Empty(_added);
+            Assert.False(outcome.Added);
+            Assert.Equal("the hourly thank limit", outcome.Error);
         }
 
         [Fact]
-        public async Task Run_DoesNotSpendTheThankBudgetOnAReleaseThatNeedsNoThank()
+        public async Task Grab_TakesAReleaseThatNeedsNoThankWhileTheBudgetIsSpent()
         {
+            // Holding the whole queue on a spent allowance would strand every Newznab
+            // release behind a rationed one, this pass and every pass after.
             Configure(enabled: true, new AutoGrabSource(AutoGrabSources.Series));
-            Offer(_seriesBooks, "B1", "From a Newznab indexer");
+            Offer(_seriesBooks, "B1", "Needs no thank");
             _found["B1"] = new SuggestionRelease
             {
                 Asin = "B1",
@@ -344,40 +296,57 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
                 .Setup(t => t.CheckAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new AbookThankDecision(false, "spent", 120, null));
 
-            var report = await service.RunAsync();
+            var outcome = await GrabFirstAsync(service);
 
-            // A Newznab release posts nothing to anybody's forum, so a spent thank
-            // budget is none of its business.
-            Assert.Equal(1, report.Added);
-            Assert.Null(report.StoppedBecause);
+            Assert.True(outcome.Added);
+            Assert.Equal("Needs no thank", Assert.Single(_added).Metadata!.Title);
         }
 
         [Fact]
-        public async Task Run_KeepsGoingWhenOneBookWillNotAdd()
+        public async Task Grab_DoesNotSpendTheThankBudgetOnAReleaseThatNeedsNoThank()
+        {
+            Configure(enabled: true, new AutoGrabSource(AutoGrabSources.Series));
+            Offer(_seriesBooks, "B1", "From a Newznab indexer");
+            _found["B1"] = new SuggestionRelease
+            {
+                Asin = "B1",
+                Status = SuggestionReleaseStatus.Found,
+                IndexerName = "NZBgeek (Prowlarr)",
+                ReleaseTitle = "Some release"
+            };
+
+            var outcome = await GrabFirstAsync();
+
+            // A Newznab release posts nothing to anybody's forum, so the thank budget is
+            // none of its business and must not even be asked.
+            Assert.True(outcome.Added);
+            _thanks.Verify(t => t.CheckAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Grab_ReportsABookThatWillNotAddWithoutThrowing()
         {
             Configure(enabled: true, new AutoGrabSource(AutoGrabSources.Series));
             Offer(_seriesBooks, "B1", "Breaks");
-            Offer(_seriesBooks, "B2", "Fine");
-            Found("B1", "B2");
+            Found("B1");
 
             // Built first: the general setup inside would otherwise win over this one,
             // because Moq takes the setup registered last.
             var service = BuildService();
             _library
                 .Setup(l => l.AddToLibraryAsync(
-                    It.Is<LibraryAddOperationRequest>(request => request.Metadata.Asin == "B1"),
-                    It.IsAny<CancellationToken>()))
+                    It.IsAny<LibraryAddOperationRequest>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new InvalidOperationException("no root folder"));
 
-            var report = await service.RunAsync();
+            var outcome = await GrabFirstAsync(service);
 
-            Assert.Equal(1, report.Added);
-            Assert.Equal(1, report.Failed);
-            Assert.Contains(report.Outcomes, outcome => outcome.Error == "no root folder");
+            // One book that will not add must not take the runner down with it.
+            Assert.False(outcome.Added);
+            Assert.Equal("no root folder", outcome.Error);
         }
 
         [Fact]
-        public async Task Run_DoesNotCountABookAlreadyHeldAsAFailure()
+        public async Task Grab_DoesNotCountABookAlreadyHeldAsAFailure()
         {
             Configure(enabled: true, new AutoGrabSource(AutoGrabSources.Series));
             Offer(_seriesBooks, "B1", "Already yours");
@@ -389,10 +358,18 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
                     It.IsAny<LibraryAddOperationRequest>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new LibraryAddOperationResult { Added = false, AlreadyExists = true });
 
-            var report = await service.RunAsync();
+            var outcome = await GrabFirstAsync(service);
 
-            Assert.Equal(0, report.Added);
-            Assert.Null(Assert.Single(report.Outcomes).Error);
+            Assert.False(outcome.Added);
+            Assert.Null(outcome.Error);
+        }
+
+        /// <summary>Grabs the first book the plan offers, which is what a runner does.</summary>
+        private async Task<AutoGrabOutcome> GrabFirstAsync(IAutoGrabService? service = null)
+        {
+            service ??= BuildService();
+            var plan = await service.PreviewAsync();
+            return await service.GrabAsync(plan.Candidates[0]);
         }
 
         private void Configure(bool enabled, params AutoGrabSource[] sources) =>

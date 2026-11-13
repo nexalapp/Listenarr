@@ -52,10 +52,14 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 .Concat(snapshot.Authors.SelectMany(group => group.Missing)
                     .Select(book => (Book: book, Key: AutoGrabSources.Authors)))
                 .Where(pair => !string.IsNullOrWhiteSpace(pair.Book.Asin) && seen.Add(pair.Book.Asin.Trim()))
-                .Where(pair => !dueOnly || IsDue(pair.Book.Asin!.Trim(), pair.Key, checks, now, order, notFoundRecheck))
+                .Where(pair => !dueOnly
+                    || IsDue(pair.Book.Asin!.Trim(), pair.Key, checks, now, order, notFoundRecheck)
+                    || NeedsGrab(pair.Book.Asin!.Trim(), checks))
                 .Select(pair => new AvailabilityCheckTarget(
                     pair.Book.Asin!.Trim(), pair.Book.Title, pair.Book.Authors,
-                    pair.Book.SeriesNumber, pair.Book.Runtime, SourceKey: pair.Key));
+                    pair.Book.SeriesNumber, pair.Book.Runtime, SourceKey: pair.Key,
+                    Book: pair.Book,
+                    NeedsCheck: IsDue(pair.Book.Asin!.Trim(), pair.Key, checks, now, order, notFoundRecheck)));
         }
 
         /// <summary>
@@ -76,14 +80,17 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
             return library
                 .Where(item => item.Wanted || item.Unobtainable)
                 .Where(item => !string.IsNullOrWhiteSpace(item.Asin) && seen.Add(item.Asin!.Trim()))
-                .Where(item => !dueOnly || IsDue(item.Asin!.Trim(), null, checks, now, order, notFoundRecheck))
+                .Where(item => !dueOnly
+                    || IsDue(item.Asin!.Trim(), null, checks, now, order, notFoundRecheck)
+                    || NeedsGrab(item.Asin!.Trim(), checks))
                 .Select(item => new AvailabilityCheckTarget(
                     item.Asin!.Trim(),
                     item.Title ?? string.Empty,
                     item.Authors ?? [],
                     item.SeriesNumber,
                     item.Runtime,
-                    item.Id));
+                    item.Id,
+                    NeedsCheck: IsDue(item.Asin!.Trim(), null, checks, now, order, notFoundRecheck)));
         }
 
         /// <summary>
@@ -107,10 +114,14 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
             // order".
             return discovered
                 .Where(pair => !string.IsNullOrWhiteSpace(pair.Book.Asin))
-                .Where(pair => !dueOnly || IsDue(pair.Book.Asin!.Trim(), pair.SourceKey, checks, now, order, notFoundRecheck))
+                .Where(pair => !dueOnly
+                    || IsDue(pair.Book.Asin!.Trim(), pair.SourceKey, checks, now, order, notFoundRecheck)
+                    || NeedsGrab(pair.Book.Asin!.Trim(), checks))
                 .Select(pair => new AvailabilityCheckTarget(
                     pair.Book.Asin!.Trim(), pair.Book.Title, pair.Book.Authors,
-                    pair.Book.SeriesNumber, pair.Book.Runtime, SourceKey: pair.SourceKey));
+                    pair.Book.SeriesNumber, pair.Book.Runtime, SourceKey: pair.SourceKey,
+                    Book: pair.Book,
+                    NeedsCheck: IsDue(pair.Book.Asin!.Trim(), pair.SourceKey, checks, now, order, notFoundRecheck)));
         }
 
         /// <summary>A followed list's key, as auto-grab and the grab-order modal key it.</summary>
@@ -310,5 +321,26 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
 
             return now - check.CheckedAt > RecheckWindow(sourceKey, check.Status, order, notFoundRecheck);
         }
+
+        /// <summary>
+        /// Whether this book still has to be grabbed.
+        ///
+        /// <para>
+        /// A found release that is still being offered has not been taken: a book that
+        /// had been would be in the library, and the library's own are listed only while
+        /// they are monitored and empty. So Found and still here means the second half of
+        /// the job is outstanding - which is the state 1,941 books were in when grabbing
+        /// was a separate timed run that never got through its list.
+        /// </para>
+        ///
+        /// <para>
+        /// It is deliberately not a reason to ask the indexers again. The verdict is
+        /// fresh; what is missing is the grab, and re-checking first would spend six
+        /// queries to learn what is already written down.
+        /// </para>
+        /// </summary>
+        internal static bool NeedsGrab(
+            string asin, IReadOnlyDictionary<string, SuggestionRelease> checks) =>
+            checks.TryGetValue(asin, out var check) && check.Status == SuggestionReleaseStatus.Found;
     }
 }

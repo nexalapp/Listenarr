@@ -125,11 +125,9 @@ internal static class WorkerRegistrationExtensions
             ISuggestionReleaseCheckProcessor,
             SuggestionReleaseCheckBackgroundService>(services);
 
-        // Auto-grab: adds the books the followed lists offer, a capped handful per run.
-        AddHostedProcessor<
-            AutoGrabProcessor,
-            IAutoGrabProcessor,
-            AutoGrabBackgroundService>(services);
+        // Auto-grab has no worker of its own. A grab is the last step of a queue item,
+        // done by the runner that just checked the book, so there is no second loop to
+        // pace against the first.
 
         // And the books the library is already waiting on: monitored, no file, a release
         // found. Separate from auto-grab because that stops when no list is followed.

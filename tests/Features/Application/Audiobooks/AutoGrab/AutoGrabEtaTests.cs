@@ -31,50 +31,47 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
     public sealed class AutoGrabEtaTests : BaseTests
     {
         private static readonly DateTime Now = new(2026, 11, 12, 21, 0, 0, DateTimeKind.Utc);
-        private static readonly DateTime NextRun = new(2026, 11, 12, 22, 0, 0, DateTimeKind.Utc);
 
         private static IReadOnlyList<DateTime?> Project(
             IReadOnlyList<AutoGrabCandidate> candidates,
-            DateTime? runningSince = null,
-            DateTime? nextRunAt = null,
-            int? grabsPerHour = 60,
+            int? servedPerHour = 60,
             int thanksLeftThisHour = 1000,
             int thanksPerHour = 120) =>
-            AutoGrabEta.Project(
-                candidates, runningSince, nextRunAt ?? NextRun, Now,
-                grabsPerHour, thanksLeftThisHour, thanksPerHour);
+            AutoGrabEta.Project(candidates, Now, servedPerHour, thanksLeftThisHour, thanksPerHour);
 
         [Fact]
         public void Project_SpacesBooksAtTheRateTheQueueIsActuallyGoing()
         {
-            // Sixty an hour is one a minute. Nothing caps a run, which is exactly why an
-            // earlier version put all three in the coming run and was wrong by weeks.
-            var etas = Project([Free("A"), Free("B"), Free("C")], grabsPerHour: 60);
+            // Sixty an hour is one a minute, and the front of the queue waits one book's
+            // worth for a runner to come free. Nothing caps the work, which is why an
+            // earlier version put the whole free half of the queue in the coming hour
+            // and was wrong by weeks.
+            var etas = Project([Free("A"), Free("B"), Free("C")], servedPerHour: 60);
 
-            Assert.Equal(NextRun, etas[0]);
-            Assert.Equal(NextRun.AddMinutes(1), etas[1]);
-            Assert.Equal(NextRun.AddMinutes(2), etas[2]);
+            Assert.Equal(Now.AddMinutes(1), etas[0]);
+            Assert.Equal(Now.AddMinutes(2), etas[1]);
+            Assert.Equal(Now.AddMinutes(3), etas[2]);
         }
 
         [Fact]
-        public void Project_StartsFromNowWhenARunIsAlreadyWalkingTheList()
+        public void Project_CountsTheRunnersOnlyOnce()
         {
-            // The run going now is the one that will reach them; pointing at the next
-            // run puts every book a whole interval away while that run is mid-list.
-            var etas = Project([Free("A"), Free("B")], runningSince: Now.AddMinutes(-10), grabsPerHour: 60);
+            // The measured pace is books finished per hour, which already includes
+            // however many runners there are. Dividing by them again would halve every
+            // ETA on the page.
+            var etas = Project([Free("A")], servedPerHour: 120);
 
-            Assert.Equal(Now, etas[0]);
-            Assert.Equal(Now.AddMinutes(1), etas[1]);
+            Assert.Equal(Now.AddSeconds(30), etas[0]);
         }
 
         [Fact]
-        public void Project_FallsBackToASlowPaceBeforeAnythingHasBeenSeenToLeave()
+        public void Project_FallsBackToASlowPaceBeforeAnythingHasBeenSeenToFinish()
         {
-            var etas = Project([Free("A"), Free("B")], grabsPerHour: null);
+            var etas = Project([Free("A"), Free("B")], servedPerHour: null);
 
-            var step = TimeSpan.FromHours(1) / AutoGrabEta.FallbackGrabsPerHour;
-            Assert.Equal(NextRun, etas[0]);
-            Assert.Equal(NextRun + step, etas[1]);
+            var step = TimeSpan.FromHours(1) / AutoGrabEta.FallbackServedPerHour;
+            Assert.Equal(Now + step, etas[0]);
+            Assert.Equal(Now + step + step, etas[1]);
         }
 
         [Fact]
@@ -83,35 +80,26 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
             var candidates = Enumerable.Range(0, 5).Select(i => Thanked($"T{i}")).ToList();
 
             // A fast pace, so the allowance is the only thing holding them.
-            var etas = Project(candidates, grabsPerHour: 3600, thanksLeftThisHour: 2, thanksPerHour: 2);
+            var etas = Project(candidates, servedPerHour: 3600, thanksLeftThisHour: 2, thanksPerHour: 2);
 
-            Assert.Equal(NextRun, etas[0]);
-            Assert.Equal(NextRun.AddSeconds(1), etas[1]);
-            Assert.Equal(NextRun.AddHours(1), etas[2]);
-            Assert.Equal(NextRun.AddHours(1), etas[3]);
-            Assert.Equal(NextRun.AddHours(2), etas[4]);
+            Assert.Equal(Now.AddSeconds(1), etas[0]);
+            Assert.Equal(Now.AddSeconds(2), etas[1]);
+            Assert.Equal(Now.AddHours(1), etas[2]);
+            Assert.Equal(Now.AddHours(1), etas[3]);
+            Assert.Equal(Now.AddHours(2), etas[4]);
         }
 
         [Fact]
         public void Project_MakesAThankedBookWaitOnWhicheverIsSlower()
         {
-            // The allowance says the next hour; the pace says four hours from now, there
-            // being four hundred books ahead of it at a hundred an hour. The pace wins.
+            // The allowance says the next hour; the pace says four hours, there being
+            // four hundred books ahead of it at a hundred an hour. The pace wins.
             var candidates = Enumerable.Range(0, 400).Select(i => Free($"F{i}")).ToList();
             candidates.Add(Thanked("T0"));
 
-            var etas = Project(candidates, grabsPerHour: 100, thanksLeftThisHour: 0, thanksPerHour: 120);
+            var etas = Project(candidates, servedPerHour: 100, thanksLeftThisHour: 0, thanksPerHour: 120);
 
-            Assert.Equal(NextRun.AddHours(4), etas[400]);
-        }
-
-        [Fact]
-        public void Project_PromisesNothingWhenNoRunIsComing()
-        {
-            var etas = AutoGrabEta.Project(
-                [Free("A"), Thanked("T0")], null, null, Now, 60, 10, 120);
-
-            Assert.All(etas, Assert.Null);
+            Assert.Equal(Now.AddHours(4).AddMinutes(0.6), etas[400]);
         }
 
         [Fact]
@@ -120,7 +108,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
             var etas = Project([Free("A"), Thanked("T0")], thanksLeftThisHour: 0, thanksPerHour: 0);
 
             // That queue is not moving at all; "in 4h" would say it was.
-            Assert.Equal(NextRun, etas[0]);
+            Assert.NotNull(etas[0]);
             Assert.Null(etas[1]);
         }
 

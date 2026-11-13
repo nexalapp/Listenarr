@@ -331,7 +331,6 @@ function etaLabel(book: { etaAt?: string | null }): string {
   // come round yet.
   const q = queue.value
   if (!q?.enabled) return 'paused'
-  if (!q.nextRunAt && !q.runningSince) return 'first run pending'
   return 'no thanks left'
 }
 
@@ -353,11 +352,10 @@ function isNext(book: { etaAt?: string | null }): boolean {
 const grabPace = computed(() => {
   const q = queue.value
   if (!q) return ''
-  const rate = q.rates.grabbedLastHour
-  const going = q.runningSince ? 'a run is going' : 'between runs'
+  const rate = q.rates.servedLastHour
   return rate == null
-    ? `${going} · nothing grabbed in the last hour, so the times below are a slow guess`
-    : `${going} · ${rate} grabbed in the last hour, which is the pace below`
+    ? 'nothing finished in the last hour, so the times below are a slow guess'
+    : `${rate} books an hour, which is the pace below`
 })
 
 /** A release's size, for judging what is about to be pulled. */

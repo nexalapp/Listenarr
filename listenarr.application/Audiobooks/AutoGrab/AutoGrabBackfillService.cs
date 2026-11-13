@@ -37,6 +37,19 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
         /// no download, up to <paramref name="limit"/>.
         /// </summary>
         Task<AutoGrabBackfillReport> RunAsync(int limit, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Sends the release already found for one library book, with the same guards the
+        /// sweep keeps: nothing is sent twice over, and nothing is sent to a book that has
+        /// already failed its allowance of automatic grabs today.
+        ///
+        /// <para>
+        /// The queue calls this directly, because a runner holds a book through every step
+        /// it needs and sending is the last of them. The sweep above remains for the books
+        /// that reach that state by some other route.
+        /// </para>
+        /// </summary>
+        Task<bool> SendForAsync(int audiobookId, CancellationToken cancellationToken = default);
     }
 
     /// <summary>
@@ -91,6 +104,34 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
         private static SuggestionRelease? CheckFor(
             IReadOnlyDictionary<string, SuggestionRelease> checks, string asin) =>
             checks.TryGetValue(asin.Trim(), out var check) ? check : null;
+
+        public async Task<bool> SendForAsync(int audiobookId, CancellationToken cancellationToken = default)
+        {
+            var audiobook = await audiobooks.GetByIdAsync(audiobookId);
+            if (audiobook is null)
+            {
+                return false;
+            }
+
+            // Already being answered: a book with a download in flight does not want a
+            // second one, and the queue can reach a book again before the first has landed.
+            var inFlight = await downloads.GetActiveAudiobookIdsAsync(AlreadyAnswering);
+            if (inFlight.Contains(audiobookId))
+            {
+                return false;
+            }
+
+            if (await HasExhaustedDailyAttemptsAsync(audiobookId, cancellationToken))
+            {
+                logger.LogInformation(
+                    "Not grabbing '{Title}' again: {Limit} automatic grabs have already failed for it today",
+                    audiobook.Title,
+                    DownloadFailurePolicy.MaxAutomaticAttemptsPerDay);
+                return false;
+            }
+
+            return await releases.GrabStoredAsync(audiobook, cancellationToken, automatic: true);
+        }
 
         public async Task<AutoGrabBackfillReport> RunAsync(
             int limit, CancellationToken cancellationToken = default)

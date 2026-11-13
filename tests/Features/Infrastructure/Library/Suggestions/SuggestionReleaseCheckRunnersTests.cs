@@ -180,7 +180,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
             return new SuggestionReleaseCheckProcessor(
                 NullLogger<SuggestionReleaseCheckProcessor>.Instance,
                 provider.GetRequiredService<IServiceScopeFactory>(),
-                new Mock<IAutoGrabTrigger>().Object,
+                new GrabQueuePace(TimeProvider.System),
                 TimeProvider.System);
         }
     }

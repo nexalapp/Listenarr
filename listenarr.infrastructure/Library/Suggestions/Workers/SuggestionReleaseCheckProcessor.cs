@@ -28,7 +28,7 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
     public partial class SuggestionReleaseCheckProcessor(
         ILogger<SuggestionReleaseCheckProcessor> logger,
         IServiceScopeFactory serviceScopeFactory,
-        IAutoGrabTrigger autoGrab,
+        IGrabQueuePace pace,
         TimeProvider timeProvider,
         ICheckProgress? progress = null) : ISuggestionReleaseCheckProcessor
     {
@@ -304,6 +304,10 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
             finally
             {
                 _inFlight.TryRemove(target.Asin, out _);
+                // Whatever the answer was. A check that found nothing held this runner
+                // for as long as one that did, and the next book waited for it either
+                // way, so it is what the queue's pace is made of.
+                pace.Served();
             }
         }
 
@@ -339,14 +343,28 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
             progress?.Begin(next.Asin, next.Title, next.SourceKey);
             try
             {
-                var release = await scope.ServiceProvider
-                    .GetRequiredService<ISuggestionReleaseService>()
-                    .CheckAsync(
-                        next.Asin, next.Title, next.Authors, cancellationToken,
-                        next.SeriesNumber, next.RuntimeMinutes, next.AudiobookId);
+                // A book whose verdict still stands is here for its grab, not to be asked
+                // about again: the answer is written down, and six more queries would buy
+                // the same one. This is the backlog's route through the queue - 1,941
+                // books found and never taken, from when grabbing was a run of its own.
+                var release = next.NeedsCheck
+                    ? await scope.ServiceProvider
+                        .GetRequiredService<ISuggestionReleaseService>()
+                        .CheckAsync(
+                            next.Asin, next.Title, next.Authors, cancellationToken,
+                            next.SeriesNumber, next.RuntimeMinutes, next.AudiobookId)
+                    : await scope.ServiceProvider
+                        .GetRequiredService<ISuggestionReleaseRepository>()
+                        .GetAsync(next.Asin, cancellationToken);
+
+                if (release is null)
+                {
+                    return;
+                }
+
                 logger.LogDebug(
-                    "Release availability check for '{Title}' ({Asin}): {Status} {Detail}",
-                    next.Title, next.Asin, release.Status, release.Detail);
+                    "Release availability for '{Title}' ({Asin}): {Status} {Detail} (asked: {Asked})",
+                    next.Title, next.Asin, release.Status, release.Detail, next.NeedsCheck);
 
                 if (release.Status != SuggestionReleaseStatus.Found)
                 {
@@ -376,17 +394,26 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                         next.Title, next.Asin, prepared);
                 }
 
-                // Auto-grab is woken for a book it can actually send.
+                // And the grab, here, on the same runner, before it is free again.
                 //
-                // It used to be woken on Found, which is how the backfill came to report
-                // fifteen skipped and nothing sent, cycle after cycle: the event it was
-                // told about was not the event it acts on. Ready is. With preparation
-                // switched off there is no Ready to wait for, and Found is the best that
-                // will ever be known, so that is the signal instead.
-                if (prepared == ReleasePreparationState.Ready || !mayPrepare)
+                // This used to wake a separate worker, which then walked its own list of
+                // every candidate from end to end on its own timer. Two queues pacing
+                // each other is how a book could be found in seconds and sent hours
+                // later, and why nothing on the page could say which book was next. A
+                // runner now holds a book until there is nothing left to do to it.
+                //
+                // Ready is the condition, not Found. Found says abook.link has a post;
+                // whether the articles still exist is what resolving answers, and sending
+                // on Found alone is how the backfill came to report fifteen skipped and
+                // nothing sent, cycle after cycle. With preparation switched off there is
+                // no Ready to wait for, so Found is the best that will ever be known.
+                if (prepared != ReleasePreparationState.Ready && mayPrepare)
                 {
-                    autoGrab.RunNow();
+                    return;
                 }
+
+                progress?.Step(next.Asin, CheckSteps.Grabbing);
+                await GrabAsync(scope, next, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -403,5 +430,70 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 progress?.End(next.Asin);
             }
         }
+
+        /// <summary>
+        /// Sends what was found, by whichever of the two routes this book needs.
+        ///
+        /// <para>
+        /// A book the library already holds is monitored and empty and only wants its
+        /// release sent. A book from a followed list is not in the library at all, so it
+        /// is added - and adding it with Monitored and AutoSearch both on is what sends
+        /// the release. Two routes, one step in the queue's eyes.
+        /// </para>
+        ///
+        /// <para>
+        /// A book held back for want of a thank is not retried here. It stays found and
+        /// un-grabbed, which is exactly the state the work list calls due, so the queue
+        /// offers it again when the allowance has come round - and everything that needs
+        /// no allowance carries on being served meanwhile.
+        /// </para>
+        /// </summary>
+        private async Task GrabAsync(
+            IServiceScope scope,
+            AvailabilityCheckTarget next,
+            CancellationToken cancellationToken)
+        {
+            if (next.AudiobookId is { } audiobookId)
+            {
+                await scope.ServiceProvider
+                    .GetRequiredService<IAutoGrabBackfillService>()
+                    .SendForAsync(audiobookId, cancellationToken);
+                return;
+            }
+
+            if (next.Book is not { } book)
+            {
+                // A target with neither a library row nor a book cannot be grabbed by
+                // either route. It can still be checked, which is what it was here for.
+                return;
+            }
+
+            var release = await scope.ServiceProvider
+                .GetRequiredService<ISuggestionReleaseRepository>()
+                .GetAsync(next.Asin, cancellationToken);
+
+            await scope.ServiceProvider
+                .GetRequiredService<IAutoGrabService>()
+                .GrabAsync(
+                    new AutoGrabCandidate(
+                        next.Asin,
+                        book,
+                        SourceKindOf(next.SourceKey),
+                        LabelOf(next.SourceKey),
+                        release?.ReleaseTitle,
+                        release?.IndexerName,
+                        release?.SizeBytes),
+                    cancellationToken);
+        }
+
+        /// <summary>The kind half of a source key, which is all the grab outcome names.</summary>
+        private static string SourceKindOf(string? sourceKey) =>
+            string.IsNullOrWhiteSpace(sourceKey)
+                ? AutoGrabSources.Authors
+                : sourceKey.Split(':')[0];
+
+        /// <summary>The key itself, which is what the page already labels lists by.</summary>
+        private static string LabelOf(string? sourceKey) =>
+            string.IsNullOrWhiteSpace(sourceKey) ? "Your library" : sourceKey;
     }
 }

@@ -51,6 +51,9 @@ namespace Listenarr.Application.Common.Contracts
         /// <summary>Writing the verdict.</summary>
         public const string Saving = "saving";
 
+        /// <summary>Adding the book, or sending the release a library book was waiting for.</summary>
+        public const string Grabbing = "grabbing";
+
         /// <summary>Held at a lane or a budget. The detail names which.</summary>
         public const string Waiting = "waiting";
     }
