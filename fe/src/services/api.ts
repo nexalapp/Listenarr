@@ -535,17 +535,9 @@ class ApiService {
   }
 
   /** One page of a list's coming books, for the queue table's infinite scroll. */
-  async getAcquisitionQueueBooks(
-    section: string,
-    skip: number,
-    take: number,
-  ): Promise<AcquisitionQueuePage> {
-    const query = new URLSearchParams({
-      section,
-      skip: String(skip),
-      take: String(take),
-    })
-    return this.request<AcquisitionQueuePage>(`/autograb/queue/books?${query.toString()}`)
+  /** One page of the queue, in the order the runners will take it. */
+  async getAcquisitionQueueBooks(skip: number, take: number): Promise<AcquisitionQueuePage> {
+    return this.request<AcquisitionQueuePage>(`/autograb/queue/books?skip=${skip}&take=${take}`)
   }
 
   async getAbookThankBudget(): Promise<AbookThankBudget> {

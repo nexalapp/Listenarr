@@ -55,32 +55,32 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
         /// <summary>
         /// One expected time per candidate, in the order the queue serves them.
         /// </summary>
-        /// <param name="candidates">The queue's books, in the order they will be taken.</param>
+        /// <param name="needsThank">One flag per book, in the order the queue will take them.</param>
         /// <param name="now">The clock. The queue is always running, so this is the anchor.</param>
         /// <param name="servedPerHour">Books the runners finished in the last hour; null when none have.</param>
         /// <param name="thanksLeftThisHour">How much of the thank allowance is unspent right now.</param>
         /// <param name="thanksPerHour">The whole allowance, which is what each later hour brings.</param>
         public static IReadOnlyList<DateTime?> Project(
-            IReadOnlyList<AutoGrabCandidate> candidates,
+            IReadOnlyList<bool> needsThank,
             DateTime now,
             int? servedPerHour,
             int thanksLeftThisHour,
             int thanksPerHour)
         {
-            var etas = new DateTime?[candidates.Count];
+            var etas = new DateTime?[needsThank.Count];
             var pace = TimeSpan.FromHours(1) / Math.Max(1, servedPerHour ?? FallbackServedPerHour);
             var free = Math.Max(0, thanksLeftThisHour);
             var perHour = Math.Max(0, thanksPerHour);
             var thanked = 0;
 
-            for (var index = 0; index < candidates.Count; index++)
+            for (var index = 0; index < needsThank.Count; index++)
             {
                 // Everything ahead of it is served first, at the pace the runners are
                 // really going. The one at the front waits only for the next runner to
                 // come free, which is one book's worth of pace.
                 var byPace = now + (pace * (index + 1));
 
-                if (!candidates[index].NeedsThank)
+                if (!needsThank[index])
                 {
                     etas[index] = byPace;
                     continue;

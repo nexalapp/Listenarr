@@ -1174,24 +1174,25 @@ export interface AbookThankBudget {
 export interface AcquisitionQueueBook {
   asin: string
   title: string
-  author: string | null
-  /** The release that would be sent. */
+  /** Which followed list put it in the queue; absent for the library's own books. */
+  sourceKey?: string | null
+  /** The release that would be sent, once one has been found. */
   releaseTitle: string | null
   indexer: string | null
   sizeBytes: number | null
-  /** Its place in the run's own order. */
+  /** Whether taking it will spend a thank, as far as anything knows yet. */
+  needsThank: boolean
+  /** Its place in the queue. */
   position: number
   /**
-   * When the run is expected to send it. Absent, not null, when nothing is going to:
-   * the API omits nulls, so this arrives undefined rather than null and a `=== null`
-   * test would miss it.
+   * When a runner is expected to reach it. Absent, not null, when nothing will: the
+   * API omits nulls, so a `=== null` test would miss it.
    */
   etaAt?: string | null
 }
 
 /** A page of one list's ready books. */
 export interface AcquisitionQueuePage {
-  section: string
   total: number
   skip: number
   books: AcquisitionQueueBook[]
@@ -1200,10 +1201,8 @@ export interface AcquisitionQueuePage {
 export interface AcquisitionQueue {
   /** Whether auto-grab is switched on at all. */
   enabled: boolean
-  /** How many books are ready to grab right now. */
-  available: number
-  /** Why there is nothing to grab, when there is nothing. */
-  unavailable: string | null
+  /** How many books are waiting their turn. */
+  queued: number
   /** False when the background loops are off, which is a real state and not an error. */
   checking: boolean
   inFlight: Array<{
@@ -1249,16 +1248,10 @@ export interface AcquisitionQueue {
     /** Books the runners finished in the last hour; absent when none have. */
     servedLastHour?: number | null
   }
-  sections: Array<{
-    key: string
-    kind: string
-    sectionId: string | null
-    label: string
-    position: number
-    /** How many of this list's books are ready to grab. */
-    ready: number
-    next: AcquisitionQueueBook[]
-  }>
+  /** The front of the queue, in the order the runners will take it. */
+  queue: AcquisitionQueueBook[]
+  /** How much of the queue each followed list is responsible for. */
+  lists: Array<{ key: string; label: string; waiting: number }>
 }
 
 export type AutoGrabKind = 'authors' | 'series' | 'discover' | 'abook'

@@ -19,7 +19,6 @@ using Listenarr.Application.Audiobooks.AutoGrab;
 using Listenarr.Application.Audiobooks.Suggestions;
 using Listenarr.Infrastructure.Library.Suggestions.Workers;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Caching.Memory;
 
 namespace Listenarr.Api.Features.Library
 {
@@ -43,11 +42,6 @@ namespace Listenarr.Api.Features.Library
         INzbKingTokenBudget tokens,
         ILaneRegistry lanes,
         IConfigurationService configuration,
-        // Absent when the background loops are switched off, which is a real state and
-        // not an error: nothing is being checked, so the honest answer is an empty queue
-        // rather than a failed request.
-        IAutoGrabService autoGrab,
-        IMemoryCache cache,
         IGrabQueuePace pace,
         ISuggestionReleaseCheckProcessor? checker = null,
         ICheckProgress? progress = null) : ControllerBase
@@ -65,8 +59,6 @@ namespace Listenarr.Api.Features.Library
             var live = pool.Where(key => !key.KeyDeleted).ToList();
 
             var steps = progress?.Snapshot() ?? [];
-            var plan = await PlanAsync(cancellationToken);
-            var etas = EtasFor(plan, settings, thanksHour);
 
             var all = await checks.GetAllAsync(cancellationToken);
             var now = DateTime.UtcNow;
@@ -74,12 +66,13 @@ namespace Listenarr.Api.Features.Library
             var checkedLastHour = all.Values.Count(r => r.CheckedAt > hour);
             var foundLastHour = all.Values.Count(r => r.CheckedAt > hour && r.Status == SuggestionReleaseStatus.Found);
 
+            var queue = QueueOf(all);
+            var etas = EtasFor(queue, settings, thanksHour);
+
             return Ok(new
             {
                 // Grabbing is what this page is about; checking is how books reach it.
-                enabled = plan.Enabled,
-                available = plan.Available,
-                unavailable = plan.Unavailable,
+                enabled = AutoGrabSettingsJson.Read(settings.AutoGrabSettingsJson).Enabled,
 
                 // What is being looked at this second, with the step each one is on.
                 checking = checker is not null,
@@ -144,108 +137,106 @@ namespace Listenarr.Api.Features.Library
                     servedLastHour = pace.PerHour
                 },
 
-                // One entry per followed list, in grab order, with the first page of the
-                // books it has ready. The count is the list's real total.
-                sections = plan.BySource.Select((source, index) => new
-                {
-                    key = KeyOf(source.Kind, source.SectionId),
-                    kind = source.Kind,
-                    sectionId = source.SectionId,
-                    label = source.Label,
-                    position = index + 1,
-                    ready = source.Available,
-                    next = plan.Candidates
-                        .Select((candidate, order) => (candidate, order))
-                        .Where(x => string.Equals(
-                            KeyOf(x.candidate.SourceKind, SectionOf(x.candidate, plan)),
-                            KeyOf(source.Kind, source.SectionId),
-                            StringComparison.OrdinalIgnoreCase))
-                        .Take(UpcomingPerSection)
-                        .Select(x => Row(x.candidate, x.order, etas[x.order]))
-                })
+                // The queue itself, in the order the runners will take it. Not a list of
+                // lists: there is one queue, and a book's place in it is the only thing
+                // that says when it will be reached.
+                queued = queue.Count,
+                queue = queue.Take(QueuePageSize).Select((item, index) => Row(item, index, etas[index])),
+
+                // How much of the queue each followed list is responsible for, which is
+                // what the grab order is set against.
+                lists = queue
+                    .GroupBy(item => item.SourceKey ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                    .Select(group => new
+                    {
+                        key = group.Key,
+                        label = group.Key.Length == 0 ? "Your library" : group.Key,
+                        waiting = group.Count()
+                    })
             });
         }
 
         /// <summary>
-        /// The plan, recomputed at most every few seconds.
+        /// The queue, as the runners will take it.
         ///
         /// <para>
-        /// Building it walks every followed list and every cached catalogue and measured
-        /// eight seconds against this library. The page polls every five, so uncached it
-        /// asked for a second plan before the first had arrived and the queue read
-        /// "Reading the queue…" indefinitely. The contents change as fast as books are
-        /// found - about three an hour - so a few seconds of staleness costs nothing.
+        /// This is the worker's own list, not a second one built here: what the page
+        /// shows and what the runners serve have to be the same thing, or a position on
+        /// the page means nothing. Empty when the background loops are off, which is a
+        /// real state and not an error.
         /// </para>
         /// </summary>
-        private async Task<AutoGrabPlan> PlanAsync(CancellationToken cancellationToken)
+        private IReadOnlyList<QueuedBook> QueueOf(IReadOnlyDictionary<string, SuggestionRelease> checks)
         {
-            if (cache.TryGetValue(PlanCacheKey, out AutoGrabPlan? cached) && cached is not null)
-            {
-                return cached;
-            }
+            var running = (checker?.InFlight ?? [])
+                .Select(book => book.Asin)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            await PlanGate.WaitAsync(cancellationToken);
-            try
-            {
-                // Checked again inside the gate: several polls can arrive together, and
-                // without this they would each build their own plan behind one another.
-                if (cache.TryGetValue(PlanCacheKey, out AutoGrabPlan? waited) && waited is not null)
-                {
-                    return waited;
-                }
-
-                var plan = await autoGrab.PreviewAsync(cancellationToken);
-                cache.Set(PlanCacheKey, plan, PlanLifetime);
-                return plan;
-            }
-            finally
-            {
-                PlanGate.Release();
-            }
+            return
+            [
+                .. (checker?.Upcoming ?? [])
+                    .Where(book => !running.Contains(book.Asin))
+                    .Select(book =>
+                    {
+                        checks.TryGetValue(book.Asin, out var check);
+                        return new QueuedBook(
+                            book.Asin,
+                            book.Title,
+                            book.SourceKey,
+                            check?.Status == SuggestionReleaseStatus.Found ? check.ReleaseTitle : null,
+                            check?.Status == SuggestionReleaseStatus.Found ? check.IndexerName : null,
+                            check?.Status == SuggestionReleaseStatus.Found ? check.SizeBytes : null,
+                            NeedsThank(check));
+                    })
+            ];
         }
 
-        private const string PlanCacheKey = "acquisition-queue-plan";
-
-        private static readonly TimeSpan PlanLifetime = TimeSpan.FromSeconds(20);
-
-        private static readonly SemaphoreSlim PlanGate = new(1, 1);
-
-        /// <summary>A list's key, as the grab order writes it.</summary>
-        private static string KeyOf(string kind, string? sectionId) =>
-            string.IsNullOrWhiteSpace(sectionId) ? kind : $"{kind}:{sectionId}";
+        /// <summary>One book waiting its turn, with whatever is known about it so far.</summary>
+        private sealed record QueuedBook(
+            string Asin,
+            string Title,
+            string? SourceKey,
+            string? ReleaseTitle,
+            string? IndexerName,
+            long? SizeBytes,
+            bool NeedsThank);
 
         /// <summary>
-        /// The section a candidate came from. The candidate carries its kind and the
-        /// label it was given, not the id, so the id is recovered from the counts by
-        /// matching that label - the pairing PreviewAsync built them from.
+        /// Whether this book's turn will cost a thank, as far as anything knows yet. A
+        /// book nobody has checked might turn out to need one; it is not assumed to,
+        /// because assuming it would hold the whole queue behind an allowance it may
+        /// never touch.
         /// </summary>
-        private static string? SectionOf(AutoGrabCandidate candidate, AutoGrabPlan plan) =>
-            plan.BySource.FirstOrDefault(source =>
-                string.Equals(source.Kind, candidate.SourceKind, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(source.Label, candidate.SourceLabel, StringComparison.Ordinal))?.SectionId;
+        private static bool NeedsThank(SuggestionRelease? check) =>
+            check is { Status: SuggestionReleaseStatus.Found }
+            && string.Equals(
+                check.IndexerName, AutoGrabCandidate.AbookLinkIndexerName, StringComparison.OrdinalIgnoreCase);
 
         /// <summary>One book as the queue shows it: what will be sent, from where, and when.</summary>
-        private static object Row(AutoGrabCandidate candidate, int order, DateTime? etaAt) => new
+        private static object Row(QueuedBook book, int order, DateTime? etaAt) => new
         {
-            asin = candidate.Asin,
-            title = candidate.Title,
-            author = candidate.Author,
-            releaseTitle = candidate.ReleaseTitle,
-            indexer = candidate.IndexerName,
-            sizeBytes = candidate.SizeBytes,
+            asin = book.Asin,
+            title = book.Title,
+            sourceKey = book.SourceKey,
+            list = string.IsNullOrEmpty(book.SourceKey) ? "Your library" : book.SourceKey,
+            releaseTitle = book.ReleaseTitle,
+            indexer = book.IndexerName,
+            sizeBytes = book.SizeBytes,
+            needsThank = book.NeedsThank,
             position = order + 1,
             etaAt
         };
 
         /// <summary>
-        /// When each candidate is expected to be sent, against the two things that pace a
-        /// run: when the next one starts, and how much of the thank allowance is left.
+        /// When each book in the queue is expected to be reached, at the pace the runners
+        /// are really going and under the allowance a thanked book cannot outrun.
         /// </summary>
-        private IReadOnlyList<DateTime?> EtasFor(AutoGrabPlan plan, ApplicationSettings settings, int usedThisHour)
+        private IReadOnlyList<DateTime?> EtasFor(
+            IReadOnlyList<QueuedBook> queue, ApplicationSettings settings, int usedThisHour)
         {
             var perHour = ThankCeiling(settings);
             return AutoGrabEta.Project(
-                plan.Candidates,
+                [.. queue.Select(book => book.NeedsThank)],
                 DateTime.UtcNow,
                 pace.PerHour,
                 perHour - usedThisHour,
@@ -253,46 +244,36 @@ namespace Listenarr.Api.Features.Library
         }
 
         /// <summary>
-        /// One page of a list's books that are ready to grab, so a list of hundreds can
-        /// be scrolled rather than truncated.
+        /// One page of the queue, so a queue of thousands can be scrolled rather than
+        /// truncated.
         /// </summary>
         [HttpGet("books")]
         public async Task<ActionResult<object>> Books(
-            [FromQuery] string section,
             [FromQuery] int skip = 0,
             [FromQuery] int take = 50,
             CancellationToken cancellationToken = default)
         {
-            if (string.IsNullOrWhiteSpace(section))
-            {
-                return BadRequest(new { message = "A list is named by its key." });
-            }
-
-            var plan = await PlanAsync(cancellationToken);
             var settings = await configuration.GetApplicationSettingsAsync();
             var (thanksHour, _) = await thanks.CountsAsync(cancellationToken);
-            var etas = EtasFor(plan, settings, thanksHour);
-            var rows = plan.Candidates
-                .Select((candidate, order) => (candidate, order))
-                .Where(x => string.Equals(
-                    KeyOf(x.candidate.SourceKind, SectionOf(x.candidate, plan)),
-                    section,
-                    StringComparison.OrdinalIgnoreCase))
-                .ToList();
+            var queue = QueueOf(await checks.GetAllAsync(cancellationToken));
+            var etas = EtasFor(queue, settings, thanksHour);
 
             var from = Math.Max(0, skip);
             var count = Math.Clamp(take, 1, MaxPageSize);
             return Ok(new
             {
-                section,
-                total = rows.Count,
+                total = queue.Count,
                 skip = from,
-                books = rows.Skip(from).Take(count).Select(x => Row(x.candidate, x.order, etas[x.order]))
+                books = queue
+                    .Select((book, index) => (book, index))
+                    .Skip(from)
+                    .Take(count)
+                    .Select(x => Row(x.book, x.index, etas[x.index]))
             });
         }
 
-        /// <summary>How many of a list's ready books travel with the queue; the rest page in.</summary>
-        private const int UpcomingPerSection = 20;
+        /// <summary>How much of the queue travels with it; the rest pages in.</summary>
+        private const int QueuePageSize = 50;
 
         /// <summary>The largest page <c>GET queue/books</c> will return.</summary>
         private const int MaxPageSize = 200;

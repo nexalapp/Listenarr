@@ -35,14 +35,10 @@ vi.mock('@/services/toastService', () => ({
 
 import AcquisitionQueueTab from '@/components/domain/audiobook/AcquisitionQueueTab.vue'
 
-const NEXT_RUN = '2026-11-12T18:00:00.000Z'
-
 function queue(overrides: Partial<AcquisitionQueue> = {}): AcquisitionQueue {
   return {
     enabled: true,
-    available: 2,
-    unavailable: null,
-    nextRunAt: NEXT_RUN,
+    queued: 3,
     checking: true,
     concurrency: 4,
     inFlight: [
@@ -81,8 +77,43 @@ function queue(overrides: Partial<AcquisitionQueue> = {}): AcquisitionQueue {
       nzbKing: { keys: 26, tokens: 1500, perHour: 26, nextRefillAt: null },
       lanes: [],
     },
-    rates: { checkedLastHour: 69, foundLastHour: 1 },
-    sections: [],
+    rates: { checkedLastHour: 69, foundLastHour: 1, servedLastHour: 60 },
+    queue: [
+      {
+        asin: 'Q1',
+        title: 'Dealing in Futures',
+        sourceKey: 'series',
+        releaseTitle: 'Dealing.in.Futures.2019.m4b',
+        indexer: 'NZBgeek (Prowlarr)',
+        sizeBytes: 500_000_000,
+        needsThank: false,
+        position: 1,
+        etaAt: '2026-11-12T18:00:30.000Z',
+      },
+      {
+        asin: 'Q2',
+        title: 'The Barsoom Project',
+        sourceKey: 'abook:7',
+        releaseTitle: null,
+        indexer: null,
+        sizeBytes: null,
+        needsThank: false,
+        position: 2,
+        etaAt: '2026-11-12T18:01:00.000Z',
+      },
+      {
+        asin: 'Q3',
+        title: 'Expansion Pack',
+        sourceKey: null,
+        releaseTitle: 'Expansion.Pack.2026.m4b',
+        indexer: 'Abook.link',
+        sizeBytes: 508_000_000,
+        needsThank: true,
+        position: 3,
+        etaAt: '2026-11-12T19:00:00.000Z',
+      },
+    ],
+    lists: [{ key: 'series', label: 'series', waiting: 3 }],
     ...overrides,
   }
 }
@@ -96,6 +127,56 @@ async function mountTab() {
 /** The rows of the first table on the page, which is "checking now". */
 const checkingRows = (wrapper: Awaited<ReturnType<typeof mountTab>>) =>
   wrapper.findAll('table.aq-table')[0].findAll('tbody tr')
+
+/** The rows of the second table, which is the queue itself. */
+const queueRows = (wrapper: Awaited<ReturnType<typeof mountTab>>) =>
+  wrapper.findAll('table.aq-table')[1].findAll('tbody tr')
+
+describe('AcquisitionQueueTab: the queue', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    api.getAcquisitionQueue.mockImplementation(async () => queue())
+    api.getAcquisitionQueueBooks.mockImplementation(async () => ({ total: 3, skip: 0, books: [] }))
+    api.getAutoGrabSettings.mockImplementation(async () => ({
+      enabled: true,
+      intervalMinutes: 60,
+      sources: [],
+    }))
+    api.getDiscoverSections.mockImplementation(async () => ({
+      source: '',
+      options: [],
+      selected: [],
+      pagesPerSection: 1,
+    }))
+  })
+
+  it('is one list in order, not a list per followed list', async () => {
+    const rows = queueRows(await mountTab())
+
+    // Grouping by list said "6 ready" in four places and left "when does mine happen"
+    // unanswerable. One queue, one order, one position per book.
+    expect(rows).toHaveLength(3)
+    expect(rows.map((row) => row.find('.aq-c-n').text())).toEqual(['1', '2', '3'])
+    expect(rows[0].find('.aq-c-name').text()).toContain('Dealing in Futures')
+    expect(rows[2].find('.aq-c-name').text()).toContain('Expansion Pack')
+  })
+
+  it('says a book has not been looked for yet rather than showing an empty release', async () => {
+    const rows = queueRows(await mountTab())
+
+    // The queue holds books nobody has asked about, which is the whole point of it
+    // being one queue: an empty cell would read as a release with no name.
+    expect(rows[1].find('.aq-c-rel').text()).toContain('not looked for yet')
+  })
+
+  it('names the list each book came from, the library included', async () => {
+    const rows = queueRows(await mountTab())
+
+    expect(rows[0].find('.aq-c-from').text()).toBe('From your series')
+    expect(rows[2].find('.aq-c-from').text()).toBe('Your library')
+  })
+})
 
 describe('AcquisitionQueueTab: checking now', () => {
   beforeEach(() => {

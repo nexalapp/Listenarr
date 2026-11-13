@@ -51,9 +51,9 @@ namespace Listenarr.Tests.Features.Api
             // In flight is empty with the loops disabled, but the shape must be there -
             // an absent field reads as "nothing is being checked", which is a claim.
             Assert.Equal(JsonValueKind.Array, root.GetProperty("inFlight").ValueKind);
-            // The queue is what will be grabbed, so its depth is what is ready to send.
-            Assert.True(root.GetProperty("available").GetInt32() >= 0);
-            Assert.Equal(JsonValueKind.Array, root.GetProperty("sections").ValueKind);
+            // One queue, so one depth and one ordered list.
+            Assert.True(root.GetProperty("queued").GetInt32() >= 0);
+            Assert.Equal(JsonValueKind.Array, root.GetProperty("queue").ValueKind);
 
             var budgets = root.GetProperty("budgets");
 
@@ -74,24 +74,41 @@ namespace Listenarr.Tests.Features.Api
             Assert.NotEmpty(budgets.GetProperty("lanes").EnumerateArray());
 
             Assert.True(root.GetProperty("rates").GetProperty("checkedLastHour").GetInt32() >= 0);
-            Assert.Equal(JsonValueKind.Array, root.GetProperty("sections").ValueKind);
+            Assert.Equal(JsonValueKind.Array, root.GetProperty("lists").ValueKind);
         }
 
         [Fact]
-        public async Task TheSectionsComeInTheOrderTheyAreChecked()
+        public async Task TheQueueIsNumberedFromTheFront()
         {
-            // The page and the grab-order modal have to agree, now that the modal's order
-            // governs the checking queue as well as auto-grab's pass.
+            // A position is the whole answer to "when does mine happen", so it has to be
+            // the book's place in the one queue - not its place within its own list.
             using var client = factory.CreateClient();
             var response = await client.GetAsync("/api/v1/autograb/queue");
             using var stream = await response.Content.ReadAsStreamAsync();
             using var document = await JsonDocument.ParseAsync(stream);
 
-            var positions = document.RootElement.GetProperty("sections").EnumerateArray()
-                .Select(section => section.GetProperty("position").GetInt32())
+            var positions = document.RootElement.GetProperty("queue").EnumerateArray()
+                .Select(book => book.GetProperty("position").GetInt32())
                 .ToList();
 
             Assert.Equal(Enumerable.Range(1, positions.Count), positions);
+        }
+
+        [Fact]
+        public async Task ThePagedQueueCarriesOnFromWhereThePageEnds()
+        {
+            using var client = factory.CreateClient();
+            var response = await client.GetAsync("/api/v1/autograb/queue/books?skip=0&take=5");
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+            using var stream = await response.Content.ReadAsStreamAsync();
+            using var document = await JsonDocument.ParseAsync(stream);
+            var root = document.RootElement;
+
+            Assert.True(root.GetProperty("total").GetInt32() >= 0);
+            Assert.Equal(0, root.GetProperty("skip").GetInt32());
+            Assert.Equal(JsonValueKind.Array, root.GetProperty("books").ValueKind);
         }
     }
 }

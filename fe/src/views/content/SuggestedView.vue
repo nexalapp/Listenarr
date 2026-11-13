@@ -467,7 +467,7 @@ let queuePoll: number | null = null
 
 async function readQueueDepth() {
   try {
-    queueDepth.value = (await apiService.getAcquisitionQueue()).available
+    queueDepth.value = (await apiService.getAcquisitionQueue()).queued
   } catch {
     // A badge is not worth an error. Leave the last figure standing.
   }

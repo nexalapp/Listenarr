@@ -16,7 +16,6 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using Listenarr.Application.Audiobooks.AutoGrab;
-using Listenarr.Application.Audiobooks.Suggestions;
 using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
@@ -33,11 +32,11 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
         private static readonly DateTime Now = new(2026, 11, 12, 21, 0, 0, DateTimeKind.Utc);
 
         private static IReadOnlyList<DateTime?> Project(
-            IReadOnlyList<AutoGrabCandidate> candidates,
+            IReadOnlyList<bool> needsThank,
             int? servedPerHour = 60,
             int thanksLeftThisHour = 1000,
             int thanksPerHour = 120) =>
-            AutoGrabEta.Project(candidates, Now, servedPerHour, thanksLeftThisHour, thanksPerHour);
+            AutoGrabEta.Project(needsThank, Now, servedPerHour, thanksLeftThisHour, thanksPerHour);
 
         [Fact]
         public void Project_SpacesBooksAtTheRateTheQueueIsActuallyGoing()
@@ -46,7 +45,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
             // worth for a runner to come free. Nothing caps the work, which is why an
             // earlier version put the whole free half of the queue in the coming hour
             // and was wrong by weeks.
-            var etas = Project([Free("A"), Free("B"), Free("C")], servedPerHour: 60);
+            var etas = Project([Free, Free, Free], servedPerHour: 60);
 
             Assert.Equal(Now.AddMinutes(1), etas[0]);
             Assert.Equal(Now.AddMinutes(2), etas[1]);
@@ -59,7 +58,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
             // The measured pace is books finished per hour, which already includes
             // however many runners there are. Dividing by them again would halve every
             // ETA on the page.
-            var etas = Project([Free("A")], servedPerHour: 120);
+            var etas = Project([Free], servedPerHour: 120);
 
             Assert.Equal(Now.AddSeconds(30), etas[0]);
         }
@@ -67,7 +66,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
         [Fact]
         public void Project_FallsBackToASlowPaceBeforeAnythingHasBeenSeenToFinish()
         {
-            var etas = Project([Free("A"), Free("B")], servedPerHour: null);
+            var etas = Project([Free, Free], servedPerHour: null);
 
             var step = TimeSpan.FromHours(1) / AutoGrabEta.FallbackServedPerHour;
             Assert.Equal(Now + step, etas[0]);
@@ -77,7 +76,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
         [Fact]
         public void Project_SpreadsThanksOverTheHoursTheAllowanceTakesToComeBack()
         {
-            var candidates = Enumerable.Range(0, 5).Select(i => Thanked($"T{i}")).ToList();
+            var candidates = Enumerable.Repeat(Thanked, 5).ToList();
 
             // A fast pace, so the allowance is the only thing holding them.
             var etas = Project(candidates, servedPerHour: 3600, thanksLeftThisHour: 2, thanksPerHour: 2);
@@ -94,8 +93,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
         {
             // The allowance says the next hour; the pace says four hours, there being
             // four hundred books ahead of it at a hundred an hour. The pace wins.
-            var candidates = Enumerable.Range(0, 400).Select(i => Free($"F{i}")).ToList();
-            candidates.Add(Thanked("T0"));
+            var candidates = Enumerable.Repeat(Free, 400).ToList();
+            candidates.Add(Thanked);
 
             var etas = Project(candidates, servedPerHour: 100, thanksLeftThisHour: 0, thanksPerHour: 120);
 
@@ -105,28 +104,17 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
         [Fact]
         public void Project_PromisesNothingForAThankWhenTheAllowanceIsZero()
         {
-            var etas = Project([Free("A"), Thanked("T0")], thanksLeftThisHour: 0, thanksPerHour: 0);
+            var etas = Project([Free, Thanked], thanksLeftThisHour: 0, thanksPerHour: 0);
 
             // That queue is not moving at all; "in 4h" would say it was.
             Assert.NotNull(etas[0]);
             Assert.Null(etas[1]);
         }
 
-        private static AutoGrabCandidate Free(string asin) =>
-            Candidate(asin, "NZBgeek");
+        /// <summary>A Newznab release: nothing rations it.</summary>
+        private const bool Free = false;
 
-        private static AutoGrabCandidate Thanked(string asin) =>
-            Candidate(asin, AutoGrabCandidate.AbookLinkIndexerName);
-
-        private static AutoGrabCandidate Candidate(string asin, string indexer) =>
-            new(asin,
-                new SuggestedBook(
-                    asin, asin, null, [], [], null, null, null, null, [],
-                    null, null, null, null, null, null, null, null, null, null),
-                AutoGrabSources.Authors,
-                "From your authors",
-                $"{asin}.m4b",
-                indexer,
-                1024);
+        /// <summary>An abook.link post: it spends one of a rationed allowance.</summary>
+        private const bool Thanked = true;
     }
 }

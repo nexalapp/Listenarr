@@ -42,7 +42,7 @@
         >
         <span class="aq-sep">·</span>
         <span
-          ><strong>{{ queue.available }}</strong> ready to grab</span
+          ><strong>{{ queue.queued }}</strong> waiting their turn</span
         >
         <span v-if="!queue.checking" class="aq-off">Checking is switched off.</span>
       </template>
@@ -110,71 +110,58 @@
          never checked" is a question the page should answer. -->
     <section class="aq-section">
       <h3 class="aq-h">
-        Next to grab
-        <span class="aq-h-note">free releases first, then your list order</span>
+        The queue
+        <span class="aq-h-note">in your grab order</span>
         <span class="aq-cadence">{{ grabPace }}</span>
       </h3>
-      <!-- One table, a sticky header row per list. The list is the heading and the
-           book is the row, so a long list scrolls under its own name instead of the
-           name scrolling away and leaving anonymous titles. -->
-      <table v-if="sections.length" class="aq-table">
+      <!-- One table, because there is one queue. A book's place in it is the whole
+           story: the runners take it from the top, and each one holds a book until it
+           has been checked and grabbed. Grouping by list said "6 ready" in four places
+           and left "when does mine happen" unanswerable. -->
+      <table v-if="rows.length" class="aq-table">
         <thead>
           <tr>
             <th class="aq-c-n" scope="col">#</th>
             <th class="aq-c-name" scope="col">Book</th>
             <th class="aq-c-rel" scope="col">Release</th>
+            <th class="aq-c-from" scope="col">List</th>
             <th class="aq-c-eta" scope="col">ETA</th>
           </tr>
         </thead>
-        <tbody v-for="s in sections" :key="s.key" >
-          <tr class="aq-cat">
-            <th colspan="4" scope="colgroup">
-              <span class="aq-pos">{{ s.position }}</span>
-              <span class="aq-section-name">{{ s.label }}</span>
-              <span class="aq-section-kind">{{ kindLabel(s.kind) }}</span>
-              <span class="aq-section-count">{{ s.ready }} ready</span>
-            </th>
-          </tr>
-          <tr v-for="b in rowsFor(s.key)" :key="b.asin" class="aq-row">
+        <tbody>
+          <tr v-for="b in rows" :key="b.asin" class="aq-row">
             <td class="aq-c-n">{{ b.position }}</td>
-            <td class="aq-c-name">
-              {{ b.title }}
-              <span v-if="b.author" class="aq-author">{{ b.author }}</span>
-            </td>
+            <td class="aq-c-name" :title="b.title">{{ b.title }}</td>
             <td class="aq-c-rel" :title="b.releaseTitle ?? ''">
-              {{ b.releaseTitle ?? '—' }}
+              {{ b.releaseTitle ?? 'not looked for yet' }}
               <span v-if="b.sizeBytes" class="aq-size">{{ size(b.sizeBytes) }}</span>
             </td>
+            <td class="aq-c-from">{{ sourceName(b.sourceKey) }}</td>
             <td class="aq-c-eta" :class="{ now: isNext(b) }">{{ etaLabel(b) }}</td>
           </tr>
           <!-- The sentinel: once it scrolls into view the next page is fetched and
-               appended, so a list of thousands costs one page at a time. The button is
+               appended, so a queue of thousands costs one page at a time. The button is
                the same action, for anyone who cannot scroll it into view. -->
-          <tr v-if="hasMore(s.key)" class="aq-row more">
+          <tr v-if="hasMore" class="aq-row more">
             <td class="aq-c-n"></td>
             <td class="aq-c-name">
               <button
-                :ref="(el) => bindSentinel(el as Element | null, s.key)"
+                :ref="(el) => bindSentinel(el as Element | null)"
                 type="button"
                 class="aq-more-btn"
-                :disabled="isLoading(s.key)"
-                @click="loadMore(s.key)"
+                :disabled="loadingMore"
+                @click="loadMore"
               >
-                {{ isLoading(s.key) ? 'Loading…' : `Show more (${remaining(s.key)} left)` }}
+                {{ loadingMore ? 'Loading…' : `Show more (${remaining} left)` }}
               </button>
             </td>
             <td class="aq-c-rel"></td>
-            <td class="aq-c-eta"></td>
-          </tr>
-          <tr v-else-if="!rowsFor(s.key).length" class="aq-row more">
-            <td class="aq-c-n"></td>
-            <td class="aq-c-name">Nothing from this list is ready to grab.</td>
-            <td class="aq-c-rel"></td>
+            <td class="aq-c-from"></td>
             <td class="aq-c-eta"></td>
           </tr>
         </tbody>
       </table>
-      <p v-else class="aq-empty">No list is followed yet.</p>
+      <p v-else class="aq-empty">Nothing is waiting: every book has been asked about and taken.</p>
     </section>
   </div>
 </template>
@@ -199,7 +186,6 @@ const error = ref<string | null>(null)
 let timer: number | null = null
 
 const inFlight = computed(() => queue.value?.inFlight ?? [])
-const sections = computed(() => queue.value?.sections ?? [])
 
 /**
  * A clock that ticks on its own, so an elapsed time and a countdown move every second
@@ -214,73 +200,56 @@ let clockTimer: number | null = null
 const PageSize = 50
 
 /**
- * The rows each list is showing, grown as the table scrolls.
+ * The rows on screen, grown as the table scrolls.
  *
  * Held here rather than read straight off the queue response because the response
- * carries only the first page: a list can be thousands long, and re-sending all of it
- * every five seconds to show twenty would be absurd. A poll refreshes the first page
- * in place and leaves anything already scrolled past alone.
+ * carries only the first page: the queue can be thousands long, and re-sending all of
+ * it every ten seconds to show fifty would be absurd. A poll refreshes the front in
+ * place and leaves anything already scrolled past alone.
  */
-const rows = ref<Record<string, AcquisitionQueueBook[]>>({})
-const totals = ref<Record<string, number>>({})
-const loading = ref<Record<string, boolean>>({})
-const observers = new Map<string, IntersectionObserver>()
+const rows = ref<AcquisitionQueueBook[]>([])
+const total = ref(0)
+const loadingMore = ref(false)
+let sentinel: IntersectionObserver | null = null
 
-function rowsFor(key: string): AcquisitionQueueBook[] {
-  return rows.value[key] ?? []
-}
-function isLoading(key: string): boolean {
-  return loading.value[key] === true
-}
-function remaining(key: string): number {
-  return Math.max(0, (totals.value[key] ?? 0) - rowsFor(key).length)
-}
-function hasMore(key: string): boolean {
-  return remaining(key) > 0
-}
+const remaining = computed(() => Math.max(0, total.value - rows.value.length))
+const hasMore = computed(() => remaining.value > 0)
 
-/** Fetch the next page of a list and append it, ignoring a second call while one runs. */
-async function loadMore(key: string) {
-  if (isLoading(key) || !hasMore(key)) return
-  loading.value = { ...loading.value, [key]: true }
+/** Fetch the next page and append it, ignoring a second call while one runs. */
+async function loadMore() {
+  if (loadingMore.value || !hasMore.value) return
+  loadingMore.value = true
   try {
-    const page = await apiService.getAcquisitionQueueBooks(key, rowsFor(key).length, PageSize)
-    // Re-read after the await: a poll may have replaced the first page meanwhile, and
+    const page = await apiService.getAcquisitionQueueBooks(rows.value.length, PageSize)
+    // Re-read after the await: a poll may have replaced the front meanwhile, and
     // appending to the array as it was would duplicate or drop rows.
-    const seen = new Set(rowsFor(key).map((b) => b.asin))
-    rows.value = {
-      ...rows.value,
-      [key]: [...rowsFor(key), ...page.books.filter((b) => !seen.has(b.asin))],
-    }
-    totals.value = { ...totals.value, [key]: page.total }
+    const seen = new Set(rows.value.map((b) => b.asin))
+    rows.value = [...rows.value, ...page.books.filter((b) => !seen.has(b.asin))]
+    total.value = page.total
   } catch {
     // Left as it is: a failed page should not empty what is already on screen.
   } finally {
-    loading.value = { ...loading.value, [key]: false }
+    loadingMore.value = false
   }
 }
 
 /**
- * Watch a list's "show more" button and fetch when it comes into view.
+ * Watch the "show more" button and fetch when it comes into view.
  *
  * Vue hands null when the row is removed, which is when the observer is dropped - an
  * observer kept on a detached node holds the node and fires for ever.
  */
-function bindSentinel(el: Element | null, key: string) {
-  const existing = observers.get(key)
-  if (existing) {
-    existing.disconnect()
-    observers.delete(key)
-  }
+function bindSentinel(el: Element | null) {
+  sentinel?.disconnect()
+  sentinel = null
   if (!el || typeof IntersectionObserver === 'undefined') return
-  const observer = new IntersectionObserver(
+  sentinel = new IntersectionObserver(
     (entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) void loadMore(key)
+      if (entries.some((entry) => entry.isIntersecting)) void loadMore()
     },
     { rootMargin: '200px' },
   )
-  observer.observe(el)
-  observers.set(key, observer)
+  sentinel.observe(el)
 }
 
 type Slot = AcquisitionQueue['inFlight'][number]
@@ -513,10 +482,6 @@ const whichTab: Record<string, string> = {
   abook: 'Newly posted',
 }
 
-function kindLabel(kind: string): string {
-  return whichTab[kind] ?? kind
-}
-
 function clock(iso: string): string {
   const at = new Date(iso)
   return Number.isNaN(at.getTime())
@@ -526,18 +491,11 @@ function clock(iso: string): string {
 
 /** Seed or refresh each list's first page from a queue reading. */
 function seed(q: AcquisitionQueue) {
-  const next: Record<string, AcquisitionQueueBook[]> = {}
-  const nextTotals: Record<string, number> = {}
-  for (const section of q.sections) {
-    nextTotals[section.key] = section.ready
-    const held = rows.value[section.key] ?? []
-    // Keep whatever has been scrolled to; replace only the part the response covers,
-    // so a poll refreshes due times without collapsing the table back to one page.
-    next[section.key] =
-      held.length > section.next.length ? [...section.next, ...held.slice(section.next.length)] : section.next
-  }
-  rows.value = next
-  totals.value = nextTotals
+  // Keep whatever has been scrolled to; replace only the part the response covers, so
+  // a poll moves the ETAs without collapsing the table back to one page.
+  rows.value =
+    rows.value.length > q.queue.length ? [...q.queue, ...rows.value.slice(q.queue.length)] : q.queue
+  total.value = q.queued
 }
 
 async function read() {
@@ -563,8 +521,7 @@ onMounted(async () => {
 onUnmounted(() => {
   if (timer !== null) window.clearInterval(timer)
   if (clockTimer !== null) window.clearInterval(clockTimer)
-  for (const observer of observers.values()) observer.disconnect()
-  observers.clear()
+  sentinel?.disconnect()
 })
 </script>
 
