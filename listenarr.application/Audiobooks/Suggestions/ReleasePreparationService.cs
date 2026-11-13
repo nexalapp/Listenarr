@@ -143,12 +143,29 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             // "The free indexes had nothing and we chose not to ask the metered one" is
             // a different answer from "nothing holds this", and only the first is worth
             // revisiting when the user grabs by hand.
-            var notAsked = grab.Resolution?.Attempts
-                .Any(attempt => attempt.Failure == NzbResolutionFailure.NotAsked) == true;
+            var attempts = grab.Resolution?.Attempts ?? [];
+            var notAsked = attempts.Any(attempt => attempt.Failure == NzbResolutionFailure.NotAsked);
+
+            // And neither of those is "we ran out of tokens" or "the index was down".
+            // Unresolvable is terminal - nothing retries it, and the recheck window for a
+            // found release is thirty days - so writing it for a shortage that lasts an
+            // hour would permanently condemn a book that is sitting right there. With the
+            // metered index switched on this would have been the common case, not the
+            // rare one: twenty-six tokens an hour against a backlog of 6,789 means the
+            // budget is empty almost always.
+            var transient = attempts.Any(attempt =>
+                attempt.Failure is NzbResolutionFailure.BudgetExhausted
+                    or NzbResolutionFailure.Unavailable);
+
+            var state = notAsked
+                ? ReleasePreparationState.NeedsMeteredIndex
+                : transient
+                    ? ReleasePreparationState.NotPrepared
+                    : ReleasePreparationState.Unresolvable;
 
             return await SaveAsync(
                 release,
-                notAsked ? ReleasePreparationState.NeedsMeteredIndex : ReleasePreparationState.Unresolvable,
+                state,
                 grab.Detail,
                 null,
                 null,

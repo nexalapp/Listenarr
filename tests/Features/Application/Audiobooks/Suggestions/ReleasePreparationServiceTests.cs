@@ -157,6 +157,23 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
             _grabs.Verify(g => g.ResolveAsync(1, false, It.IsAny<CancellationToken>()), Times.Once);
         }
 
+        [Theory]
+        [InlineData(NzbResolutionFailure.BudgetExhausted)]
+        [InlineData(NzbResolutionFailure.Unavailable)]
+        public async Task Prepare_WhenTheIndexCouldNotAnswerThisTime_StaysRetryable(
+            NzbResolutionFailure failure)
+        {
+            // Unresolvable is terminal: nothing retries it and a found release is not
+            // re-checked for thirty days. Writing it because the token budget was empty
+            // for an hour, or the index was down for a minute, would permanently condemn
+            // a book that is sitting right there - and with the metered index switched
+            // on, an empty budget is the normal state, not a rare one.
+            Found("B1", AbookResult(1));
+            NotResolved(1, failure, "Not this time.");
+
+            Assert.Equal(ReleasePreparationState.NotPrepared, await BuildService().PrepareAsync("B1"));
+        }
+
         [Fact]
         public async Task Prepare_WhenNoIndexHoldsIt_IsUnresolvable()
         {

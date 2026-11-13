@@ -128,31 +128,36 @@ const props = defineProps<{
 }>()
 
 /**
- * What the background check found: a release to grab, one nothing can send, nothing at
- * all, or not asked yet.
+ * What the background check found.
  *
- * The third state used to read like the first. A post exists on abook.link and the
- * indexer named it, so the card said "Release on Abook.link" - and the book was never
- * grabbed, because the articles that post points at are no longer carried by any index
- * this can reach. Measured 2026-11-13, that was 1,538 of 2,174 such cards, and the only
- * way to find out was to notice a book had sat there for weeks.
+ * Checking and grabbing are one job, so a book that has been checked and can be had is
+ * grabbed in the same breath and leaves this list. That leaves only three resting
+ * states worth a reader's attention: nobody has asked yet, nobody has it, or the ask
+ * itself did not finish.
+ *
+ * The third is the one that was dressed up as the first. "Release on Abook.link" said a
+ * post exists - true - while the search that would turn it into something fetchable had
+ * never been run, because the metered index is switched off. So the book sat in the
+ * list looking like it was about to arrive, for weeks, and the card gave no way to tell.
+ * It now reads as what it is: an unfinished check.
  */
 const releaseClass = computed(() => {
   const release = props.book.release
   if (!release) return 'checking'
   if (!release.found) return 'missing'
-  if (release.fetchable === false) return 'stale'
+  if (release.fetchable === false) return 'missing'
   return release.unasked ? 'unasked' : 'found'
 })
 const releaseLabel = computed(() => {
   const release = props.book.release
   if (!release) return 'Checking indexers…'
   if (!release.found) return 'No release found'
-  if (release.fetchable === false) {
-    return `Posted on ${release.indexer ?? 'an indexer'}, but no index holds its search string`
-  }
+  // Nothing holds the post's search string: the check finished and the answer was no.
+  if (release.fetchable === false) return 'No release found'
+  // The check did not finish: the free indexes were asked and NZBKing was not, so
+  // whether this can be had is still an open question rather than a yes.
   return release.unasked
-    ? `Release on ${release.indexer ?? 'an indexer'} · NZBKing not asked`
+    ? 'Checked the free indexers only · NZBKing is switched off'
     : `Release on ${release.indexer ?? 'an indexer'}`
 })
 const releaseTitle = computed(() => props.book.release?.title ?? '')
@@ -450,13 +455,8 @@ function compactCount(count: number): string {
   color: var(--success-500, #2f9e44);
 }
 
-/* Found, and genuinely not gettable: no index holds the post's search string. */
-.release.stale {
-  color: #c7a76c;
-}
-
-/* Found, and nobody has looked yet - the metered index is switched off. Not an
-   absence and not a promise: a question still open. */
+/* The check did not finish. Not an absence and not a promise: an open question, and
+   the one state a reader can actually act on by turning the metered index on. */
 .release.unasked {
   color: #8fa6c4;
 }
