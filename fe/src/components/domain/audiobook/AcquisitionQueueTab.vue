@@ -318,11 +318,21 @@ const slots = computed<SlotRow[]>(() => {
  * and saying "paused" is better than an empty cell that reads as a bug.
  */
 function etaLabel(book: { etaAt?: string | null }): string {
-  if (!book.etaAt) return 'paused'
-  const at = new Date(book.etaAt).getTime()
-  if (Number.isNaN(at)) return ''
-  const seconds = Math.round((at - now.value) / 1000)
-  return seconds <= 30 ? 'next' : `in ${duration(seconds)}`
+  if (book.etaAt) {
+    const at = new Date(book.etaAt).getTime()
+    if (Number.isNaN(at)) return ''
+    const seconds = Math.round((at - now.value) / 1000)
+    return seconds <= 30 ? 'next' : `in ${duration(seconds)}`
+  }
+
+  // No time means nothing is going to send it, and the three reasons for that are
+  // different enough to be worth saying apart. "Paused" for all of them read as a
+  // lie for the five minutes after a restart, when the first run simply has not
+  // come round yet.
+  const q = queue.value
+  if (!q?.enabled) return 'paused'
+  if (!q.nextRunAt && !q.runningSince) return 'first run pending'
+  return 'no thanks left'
 }
 
 /** Whether the coming run takes this one, which is what the column highlights. */
