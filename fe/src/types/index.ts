@@ -15,6 +15,14 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+/** One series a book belongs to, as the Audible mapper returns it. */
+export interface AudibleSeriesMembership {
+  asin?: string
+  name?: string
+  region?: string
+  position?: string
+}
+
 export interface BaseSearchResult {
   id: string
   title: string
@@ -72,9 +80,18 @@ export interface MetadataSearchResult extends BaseSearchResult {
   imageUrl?: string
   asin?: string
   isbn?: string
-  series?: string
+  /**
+   * Either a plain name or the structured memberships, depending on which mapper
+   * answered: an indexer result carries the string an indexer declared, an Audible
+   * one carries every series the book belongs to. Typed as a string alone, the
+   * second rendered as "[object Object]" in the match modal's byline.
+   *
+   * Prefer `seriesList`, which both paths fill with display-ready text.
+   */
+  series?: string | AudibleSeriesMembership[]
   seriesNumber?: string
   seriesAsin?: string
+  /** Display-ready, one entry per series: "The Scot Harvath Series #14". */
   seriesList?: string[]
   genres?: string[] // Genres from metadata sources (e.g., Audible)
   productUrl?: string // Direct link to Amazon/Audible product page

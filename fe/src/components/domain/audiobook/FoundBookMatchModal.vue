@@ -216,7 +216,11 @@ async function search() {
     const results = await apiService.advancedSearch(
       ASIN.test(q) ? { asin: q, cap: 5 } : { title: q, cap: 8 },
     )
-    candidates.value = results
+    // Only editions that can actually be imported. A search answers with catalogue
+    // entries that carry no ASIN, and importing looks the book up by ASIN and nothing
+    // else - so offering one of those produced a row that read "Matched" and then
+    // refused to import, saying no match had been chosen.
+    candidates.value = results.filter((r) => !!r.asin)
     searched.value = true
     if (!chosen.value && results.length > 0) chosenKey.value = keyOf(scored.value[0]!.r)
   } catch {
@@ -234,9 +238,30 @@ function save(andImport: boolean) {
 
 function describe(r: SearchResult): string {
   const author = r.authors?.[0]?.name
-  const series = r.series ? `${r.series}${r.seriesNumber ? ` #${r.seriesNumber}` : ''}` : null
   const narrator = r.narrators?.[0]?.name ?? r.narrator
-  return [author, series, narrator].filter(Boolean).join(' · ')
+  return [author, seriesOf(r), narrator].filter(Boolean).join(' · ')
+}
+
+/**
+ * The series, however this result happens to carry it.
+ *
+ * `series` is a plain name from an indexer result and a list of memberships from an
+ * Audible one, and interpolating the second into a string is what put "[object Object]"
+ * in this byline. `seriesList` is the display-ready form both mappers fill, so it is
+ * preferred; the string is the fallback for anything that only has that.
+ */
+function seriesOf(r: SearchResult): string | null {
+  if (r.seriesList?.length) return r.seriesList.join(', ')
+  if (typeof r.series === 'string' && r.series) {
+    return `${r.series}${r.seriesNumber ? ` #${r.seriesNumber}` : ''}`
+  }
+  if (Array.isArray(r.series)) {
+    const named = r.series
+      .map((s) => (s?.name ? `${s.name}${s.position ? ` #${s.position}` : ''}` : null))
+      .filter(Boolean)
+    if (named.length) return named.join(', ')
+  }
+  return null
 }
 
 function year(r: SearchResult): string | null {

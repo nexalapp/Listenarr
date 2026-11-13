@@ -145,9 +145,17 @@ namespace Listenarr.Api.Features.FoundBooks
             [FromBody] SetMatchRequest request,
             CancellationToken cancellationToken = default)
         {
-            if (request == null || (string.IsNullOrWhiteSpace(request.Asin) && string.IsNullOrWhiteSpace(request.Title)))
+            if (request == null || string.IsNullOrWhiteSpace(request.Asin))
             {
-                return BadRequest(new { message = "A match needs at least an ASIN or a title." });
+                // A title alone used to be enough to store, and the row then read
+                // "Matched" on the page - but importing looks the book up by ASIN and
+                // nothing else, so Import answered "choose a catalogue match for this
+                // book first" to a book that plainly had one. Three rows sat in that
+                // state. A match that cannot be imported is not a match.
+                return BadRequest(new
+                {
+                    message = "A match needs the catalogue's ASIN: importing looks the book up by it."
+                });
             }
 
             var row = await matches.SetMatchAsync(
