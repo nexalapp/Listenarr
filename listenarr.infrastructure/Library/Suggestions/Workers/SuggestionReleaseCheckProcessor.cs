@@ -55,6 +55,12 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
         /// </summary>
         private static readonly TimeSpan WorkListLifetime = TimeSpan.FromMinutes(10);
 
+        /// <summary>
+        /// The least time between two builds of the work list. A spent list is a reason
+        /// to look for more work, not a reason to read the library twelve times a minute.
+        /// </summary>
+        private static readonly TimeSpan RebuildFloor = TimeSpan.FromSeconds(30);
+
         private readonly Queue<AvailabilityCheckTarget> _work = new();
 
         /// <summary>
@@ -140,7 +146,13 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
 
             var notFoundRecheck = NotFoundRecheckFrom(settings.UnobtainableRecheckDays);
 
-            if (_work.Count == 0 || _workBuiltAt is null || now - _workBuiltAt.Value > WorkListLifetime)
+            // Rebuilt when the list is spent or stale - but not oftener than the floor
+            // below. Building it reads the whole library, every cached catalogue and both
+            // discovery feeds; with the queue drained and nothing due, the empty-list
+            // condition alone had it doing all of that every five seconds.
+            if (_workBuiltAt is null
+                || now - _workBuiltAt.Value > WorkListLifetime
+                || (_work.Count == 0 && now - _workBuiltAt.Value > RebuildFloor))
             {
                 var snapshot = await scope.ServiceProvider
                     .GetRequiredService<ISuggestionService>()
