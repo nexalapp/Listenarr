@@ -19,6 +19,7 @@ using Listenarr.Application.Audiobooks.AutoGrab;
 using Listenarr.Domain.Audiobooks.Discover;
 using Listenarr.Application.Audiobooks.Discover;
 using Listenarr.Application.Audiobooks.Suggestions;
+using System.Collections.Concurrent;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -91,7 +92,14 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
         private const int ForecastCeiling = 20000;
         private DateTime? _workBuiltAt;
         private DateTime? _lastCheckAt;
-        private volatile IReadOnlyList<AvailabilityCheckTarget> _inFlight = [];
+        /// <summary>
+        /// What the runners are holding. A dictionary rather than a list because every
+        /// runner adds and removes its own entry from whatever thread its work finished
+        /// on, and two of them finishing together would lose an entry from a list
+        /// rebuilt in place.
+        /// </summary>
+        private readonly ConcurrentDictionary<string, AvailabilityCheckTarget> _inFlight =
+            new(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>How many books are still queued behind what is in flight.</summary>
         public int Queued => _work.Count;
@@ -237,35 +245,65 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 _forecast = [.. projected.Take(ForecastCeiling)];
             }
 
-            // As many as the ceiling allows, together. Each one waits on the lanes and
-            // budgets it actually needs - two abook.link reads, four indexer queries, a
-            // thank allowance, a token - so a book resolving on NZBgeek is never held up
-            // by a spent thank budget. The ceiling bounds how many may be queued against
-            // those limits at once; it is not a rate.
-            var batch = new List<AvailabilityCheckTarget>();
+            // Runners, not batches.
+            //
+            // This used to take the ceiling's worth of books, run them together and wait
+            // for all of them before taking any more - so a check that answered in three
+            // seconds left its runner idle until the ninety-second one beside it
+            // finished. Watched on the live instance that is what "3 of 4" meant most of
+            // the time: not three books' worth of work, but one slow book and two
+            // finished ones waiting on it.
+            //
+            // A runner now takes the next book the moment it is free, which is how a
+            // download client's queue behaves and what the page has always claimed to
+            // show. Each one still waits on the lanes and budgets it actually needs - two
+            // abook.link reads, four indexer queries, a thank allowance, a token - so a
+            // book resolving on NZBgeek is never held up by a spent thank budget.
             var ceiling = ConcurrencyFrom(settings);
-            while (batch.Count < ceiling && _work.TryDequeue(out var queued))
+            var running = new List<Task>(ceiling);
+
+            while (!cancellationToken.IsCancellationRequested)
             {
-                batch.Add(queued);
+                while (running.Count < ceiling && _work.TryDequeue(out var queued))
+                {
+                    _lastCheckAt = timeProvider.GetUtcNow().UtcDateTime;
+                    running.Add(RunOneAsync(queued, settings.PrepareReleasesEnabled, cancellationToken));
+                }
+
+                _upcoming = [.. _work];
+
+                if (running.Count == 0)
+                {
+                    // Nothing in flight and nothing queued: the list is spent. The cycle
+                    // ends and the next one rebuilds it.
+                    return;
+                }
+
+                var finished = await Task.WhenAny(running);
+                running.Remove(finished);
+                // Faults are swallowed inside, but observing the task keeps a surprise
+                // from being lost rather than logged.
+                await finished;
             }
+        }
 
-            _upcoming = [.. _work];
-
-            if (batch.Count == 0)
-            {
-                return;
-            }
-
-            _lastCheckAt = now;
-            _inFlight = batch;
+        /// <summary>
+        /// One book, held by a runner from the moment it is taken until every step it
+        /// needs is done, so a free runner always means there is nothing left to start.
+        /// </summary>
+        private async Task RunOneAsync(
+            AvailabilityCheckTarget target,
+            bool mayPrepare,
+            CancellationToken cancellationToken)
+        {
+            _inFlight[target.Asin] = target;
             try
             {
-                await Task.WhenAll(batch.Select(target =>
-                    CheckOneAsync(target, settings.PrepareReleasesEnabled, cancellationToken)));
+                await CheckOneAsync(target, mayPrepare, cancellationToken);
             }
             finally
             {
-                _inFlight = [];
+                _inFlight.TryRemove(target.Asin, out _);
             }
         }
 
@@ -275,7 +313,7 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
 
         /// <summary>What is being checked right now, for the page that shows the queue.</summary>
         public IReadOnlyList<AvailabilityCheckInFlight> InFlight =>
-            [.. _inFlight.Select(target =>
+            [.. _inFlight.Values.Select(target =>
                 new AvailabilityCheckInFlight(target.Asin, target.Title, target.SourceKey))];
 
         /// <summary>
