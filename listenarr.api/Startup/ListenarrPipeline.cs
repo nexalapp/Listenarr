@@ -38,7 +38,9 @@ public static class ListenarrPipeline
         app.UseAuthorization();
         app.MapControllers();
         mapRealtimeHubs(app);
-        app.MapFallbackToFile("index.html");
+        // The same policy as the static files above: index.html must be revalidated, or
+        // a browser keeps serving the application it already has after every deploy.
+        app.MapFallbackToFile("index.html", ListenarrStaticAssetsStartup.CachePolicy());
 
         return app;
     }

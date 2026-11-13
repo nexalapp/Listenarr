@@ -57,7 +57,19 @@ public static class ListenarrStaticAssetsStartup
         });
 
         app.UseDefaultFiles();
-        app.UseStaticFiles();
+
+        // Who may keep what, and for how long.
+        //
+        // Nothing said, so browsers guessed - and the guess for a file with no
+        // Cache-Control is a tenth of its age, which for an index.html written an hour
+        // ago is six minutes of not asking. index.html is the only file that names the
+        // hashed bundles, so a stale copy of it pins a browser to the old application
+        // entirely: after a deploy the page kept rendering the previous version's text
+        // with the new server answering behind it, and only a hard reload fixed it.
+        //
+        // The hashed files are the opposite case. Their names change whenever their
+        // contents do, so they can be kept for a year and never revalidated.
+        app.UseStaticFiles(CachePolicy());
 
         var cacheImagesPath = Path.Join(app.Environment.ContentRootPath, "config", "cache", "images");
         if (fileSystem.DirectoryExists(cacheImagesPath))
@@ -71,4 +83,39 @@ public static class ListenarrStaticAssetsStartup
 
         return app;
     }
+
+    /// <summary>
+    /// Who may keep what, and for how long.
+    ///
+    /// <para>
+    /// Nothing said it, so browsers guessed - and the guess for a file with no
+    /// Cache-Control is a tenth of its age, which for an index.html written an hour ago
+    /// is six minutes of not asking. index.html is the only file that names the hashed
+    /// bundles, so a stale copy of it pins a browser to the whole of the previous
+    /// application: after a deploy the page went on rendering the old version's text
+    /// with the new server answering behind it, and only a hard reload cleared it.
+    /// </para>
+    ///
+    /// <para>
+    /// The hashed files are the opposite case. Their names change whenever their
+    /// contents do, so they can be kept for a year and never asked about again.
+    /// </para>
+    ///
+    /// <para>
+    /// Shared with the SPA fallback, which serves index.html for every client route and
+    /// has static-file options of its own - headers set only here would miss every deep
+    /// link, which is most of how the app is opened.
+    /// </para>
+    /// </summary>
+    public static StaticFileOptions CachePolicy() => new()
+    {
+        OnPrepareResponse = context =>
+        {
+            var path = context.Context.Request.Path.Value ?? string.Empty;
+            context.Context.Response.Headers.CacheControl =
+                path.StartsWith("/assets/", StringComparison.OrdinalIgnoreCase)
+                    ? "public, max-age=31536000, immutable"
+                    : "no-cache";
+        }
+    };
 }
