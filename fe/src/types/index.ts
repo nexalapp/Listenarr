@@ -1029,11 +1029,13 @@ export interface SuggestedRelease {
   title?: string
   sizeBytes?: number
   checkedAt: string
-  /**
-   * Whether anything could actually send it. False for a post whose articles no index
-   * this can reach still carries - found, and not gettable.
-   */
+  /** False only when no index holds the post's search string at all. */
   fetchable?: boolean
+  /**
+   * True when the free indexes had nothing and the metered one was not allowed to be
+   * asked, so nobody has looked. Not the same as unavailable.
+   */
+  unasked?: boolean
 }
 
 /** How far the background release check has got through the suggested books. */

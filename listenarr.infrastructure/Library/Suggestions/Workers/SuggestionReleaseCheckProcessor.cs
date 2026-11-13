@@ -145,6 +145,8 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
             }
 
             var notFoundRecheck = NotFoundRecheckFrom(settings.UnobtainableRecheckDays);
+            // Whether a book waiting on the metered index is work this queue can do.
+            var mayUseMetered = settings.PrepareReleasesMayUseMeteredIndexes;
 
             // Rebuilt when the list is spent or stale - but not oftener than the floor
             // below. Building it reads the whole library, every cached catalogue and both
@@ -201,9 +203,9 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 // "Checking indexers" for as long as it was offered. Measured 2026-11-03:
                 // 2,444 of 2,633 discovered books had never been checked.
                 foreach (var target in InGrabOrder(
-                    DueInLibrary(library, checks, now, order, notFoundRecheck),
-                    Due(snapshot, checks, now, order, notFoundRecheck)
-                        .Concat(DueInDiscover(discovered, checks, now, order, notFoundRecheck)),
+                    DueInLibrary(library, checks, now, order, notFoundRecheck, mayUseMetered),
+                    Due(snapshot, checks, now, order, notFoundRecheck, mayUseMetered)
+                        .Concat(DueInDiscover(discovered, checks, now, order, notFoundRecheck, mayUseMetered)),
                     order))
                 {
                     _work.Enqueue(target);
@@ -217,9 +219,9 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 // happens to be asking about this second. Capped per list: a discover
                 // section holds thousands and the page wants the front of the line.
                 var byBook = InGrabOrder(
-                        DueInLibrary(library, checks, now, order, notFoundRecheck, dueOnly: false),
-                        Due(snapshot, checks, now, order, notFoundRecheck, dueOnly: false)
-                            .Concat(DueInDiscover(discovered, checks, now, order, notFoundRecheck, dueOnly: false)),
+                        DueInLibrary(library, checks, now, order, notFoundRecheck, mayUseMetered, dueOnly: false),
+                        Due(snapshot, checks, now, order, notFoundRecheck, mayUseMetered, dueOnly: false)
+                            .Concat(DueInDiscover(discovered, checks, now, order, notFoundRecheck, mayUseMetered, dueOnly: false)),
                         order)
                     .Select(target => new UpcomingBook(
                         target.Asin,

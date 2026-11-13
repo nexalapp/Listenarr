@@ -297,7 +297,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Discover
         }
 
         [Fact]
-        public async Task GetFeed_SaysWhenAPostExistsThatNothingCanSend()
+        public async Task GetFeed_SaysWhenAPostHasNotBeenSearchedForYet()
         {
             FollowChart();
             Cached(DiscoverSources.AudibleCharts, "1", "B1", 1, "Talus", "S. H. Jucha");
@@ -307,14 +307,16 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Discover
 
             var section = Assert.Single((await BuildService().GetFeedAsync(DiscoverSources.AudibleCharts)).Sections);
 
-            // Found says a post exists; whether its articles are still carried anywhere
-            // is a different question, and a card that reports only the first reads as a
-            // book that is coming.
+            // "The metered index was not asked" is not "nothing holds it". Talus was
+            // marked this way and was on NZBKing the whole time, 447 parts of 447, so it
+            // stays fetchable and says instead that nobody has looked.
             var talus = section.Books.Single(entry => entry.Book.Asin == "B1");
             var drive = section.Books.Single(entry => entry.Book.Asin == "B2");
             Assert.True(talus.Book.Release!.Found);
-            Assert.False(talus.Book.Release!.Fetchable);
+            Assert.True(talus.Book.Release!.Fetchable);
+            Assert.True(talus.Book.Release!.Unasked);
             Assert.True(drive.Book.Release!.Fetchable);
+            Assert.False(drive.Book.Release!.Unasked);
         }
 
         [Fact]

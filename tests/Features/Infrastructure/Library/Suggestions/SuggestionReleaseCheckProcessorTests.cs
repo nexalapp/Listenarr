@@ -344,7 +344,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
         }
 
         [Fact]
-        public void AFoundBookNothingCanSendIsNotQueuedAtAll()
+        public void OnlyABookNoIndexHoldsAtAllIsKeptOutOfTheQueue()
         {
             var due = SuggestionReleaseCheckProcessor.Due(
                 Snapshot([Book("metered"), Book("unresolvable"), Book("ready")], []),
@@ -359,11 +359,30 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
                 NoOrder,
                 Week);
 
-            // Found says an indexer holds a post; whether its articles still exist is
-            // what resolving answers. Measured 2026-11-13, 3,178 books the free indexes
-            // could not resolve were being served ahead of every followed list, because
-            // being Found was the whole test.
+            // With the metered index off, asking again is not work this queue can do:
+            // the runner would re-resolve, be told "not asked" and put the book back.
             Assert.Equal(["ready"], due.Select(book => book.Asin));
+        }
+
+        [Fact]
+        public void ABookWaitingOnTheMeteredIndexIsQueuedOnceItMayBeAsked()
+        {
+            var due = SuggestionReleaseCheckProcessor.Due(
+                Snapshot([Book("metered"), Book("unresolvable")], []),
+                Checks(
+                    Check("metered", SuggestionReleaseStatus.Found, Now.AddDays(-1),
+                        ReleasePreparationState.NeedsMeteredIndex),
+                    Check("unresolvable", SuggestionReleaseStatus.Found, Now.AddDays(-1),
+                        ReleasePreparationState.Unresolvable)),
+                Now,
+                NoOrder,
+                Week,
+                mayUseMeteredIndex: true);
+
+            // NeedsMeteredIndex means nobody looked, not that nothing holds it: Talus was
+            // marked this way and was on NZBKing the whole time with every part present.
+            // Unresolvable is the other thing, and no setting changes it.
+            Assert.Equal(["metered"], due.Select(book => book.Asin));
         }
 
         [Fact]

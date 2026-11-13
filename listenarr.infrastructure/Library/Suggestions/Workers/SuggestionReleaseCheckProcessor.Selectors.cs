@@ -44,6 +44,7 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
             DateTime now,
             IReadOnlyDictionary<string, int> order,
             TimeSpan notFoundRecheck,
+            bool mayUseMeteredIndex = false,
             bool dueOnly = true)
         {
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -54,7 +55,7 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 .Where(pair => !string.IsNullOrWhiteSpace(pair.Book.Asin) && seen.Add(pair.Book.Asin.Trim()))
                 .Where(pair => !dueOnly
                     || IsDue(pair.Book.Asin!.Trim(), pair.Key, checks, now, order, notFoundRecheck)
-                    || NeedsGrab(pair.Book.Asin!.Trim(), checks))
+                    || NeedsGrab(pair.Book.Asin!.Trim(), checks, mayUseMeteredIndex))
                 .Select(pair => new AvailabilityCheckTarget(
                     pair.Book.Asin!.Trim(), pair.Book.Title, pair.Book.Authors,
                     pair.Book.SeriesNumber, pair.Book.Runtime, SourceKey: pair.Key,
@@ -74,6 +75,7 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
             DateTime now,
             IReadOnlyDictionary<string, int> order,
             TimeSpan notFoundRecheck,
+            bool mayUseMeteredIndex = false,
             bool dueOnly = true)
         {
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -82,7 +84,7 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 .Where(item => !string.IsNullOrWhiteSpace(item.Asin) && seen.Add(item.Asin!.Trim()))
                 .Where(item => !dueOnly
                     || IsDue(item.Asin!.Trim(), null, checks, now, order, notFoundRecheck)
-                    || NeedsGrab(item.Asin!.Trim(), checks))
+                    || NeedsGrab(item.Asin!.Trim(), checks, mayUseMeteredIndex))
                 .Select(item => new AvailabilityCheckTarget(
                     item.Asin!.Trim(),
                     item.Title ?? string.Empty,
@@ -104,6 +106,7 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
             DateTime now,
             IReadOnlyDictionary<string, int> order,
             TimeSpan notFoundRecheck,
+            bool mayUseMeteredIndex = false,
             bool dueOnly = true)
         {
             // Deliberately not deduplicated here. Sections are what the grab order ranks,
@@ -116,7 +119,7 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 .Where(pair => !string.IsNullOrWhiteSpace(pair.Book.Asin))
                 .Where(pair => !dueOnly
                     || IsDue(pair.Book.Asin!.Trim(), pair.SourceKey, checks, now, order, notFoundRecheck)
-                    || NeedsGrab(pair.Book.Asin!.Trim(), checks))
+                    || NeedsGrab(pair.Book.Asin!.Trim(), checks, mayUseMeteredIndex))
                 .Select(pair => new AvailabilityCheckTarget(
                     pair.Book.Asin!.Trim(), pair.Book.Title, pair.Book.Authors,
                     pair.Book.SeriesNumber, pair.Book.Runtime, SourceKey: pair.SourceKey,
@@ -340,33 +343,45 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
         /// </para>
         /// </summary>
         internal static bool NeedsGrab(
-            string asin, IReadOnlyDictionary<string, SuggestionRelease> checks) =>
+            string asin,
+            IReadOnlyDictionary<string, SuggestionRelease> checks,
+            bool mayUseMeteredIndex) =>
             checks.TryGetValue(asin, out var check)
             && check.Status == SuggestionReleaseStatus.Found
-            && Obtainable(check);
+            && Obtainable(check, mayUseMeteredIndex);
 
         /// <summary>
         /// Whether anything could actually send this release.
         ///
         /// <para>
-        /// Found does not mean obtainable. Found says an indexer holds a post for the
-        /// book; whether the Usenet articles it points at are still carried anywhere is
-        /// what resolving answers, and for an old post they usually are not. A release
-        /// the free indexes cannot resolve is not work the queue can do - the send path
-        /// refuses it, as the sweep beside it always has.
+        /// Only <see cref="ReleasePreparationState.Unresolvable"/> means that: no index
+        /// holds the post's search string, or the post never yielded one, so there is
+        /// nothing to fetch without an NZB supplied by hand.
         /// </para>
         ///
         /// <para>
-        /// Measured 2026-11-13, this was most of the queue: of 3,450 monitored books with
-        /// no file, 3,263 read Found and exactly one could be fetched. The other 3,178
-        /// needed the metered index and 84 were unresolvable - and every one of them was
-        /// being served ahead of every followed list, because being Found was the whole
-        /// test. The followed lists started at position 3,253 behind books nothing could
-        /// send.
+        /// <see cref="ReleasePreparationState.NeedsMeteredIndex"/> is emphatically not
+        /// the same thing and was wrongly treated as it here. It is set when the resolver
+        /// reports <c>NotAsked</c> - the free indexes had nothing and the metered one was
+        /// not allowed to be asked - so the book is unasked, not unavailable. Talus is
+        /// the case that proved it: marked NeedsMeteredIndex, and sitting on NZBKing all
+        /// along with 447 of 447 parts and an M4B in it. Excluding these stranded exactly
+        /// the books that one search would have settled.
         /// </para>
         /// </summary>
-        private static bool Obtainable(SuggestionRelease check) =>
-            check.Preparation != ReleasePreparationState.NeedsMeteredIndex
-            && check.Preparation != ReleasePreparationState.Unresolvable;
+        private static bool Obtainable(SuggestionRelease check, bool mayUseMeteredIndex) =>
+            check.Preparation switch
+            {
+                // Nothing holds the post's search string. No setting changes that.
+                ReleasePreparationState.Unresolvable => false,
+
+                // The metered index was never asked. Whether that is work the queue can
+                // do is exactly the question the setting answers: with it on, asking is
+                // the next step; with it off, the runner would take the book, re-resolve
+                // it, be told "not asked" again and put it back - three thousand times a
+                // pass. So it waits for the switch rather than for nothing.
+                ReleasePreparationState.NeedsMeteredIndex => mayUseMeteredIndex,
+                _ => true
+            };
     }
 }

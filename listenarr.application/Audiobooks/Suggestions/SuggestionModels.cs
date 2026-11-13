@@ -99,15 +99,18 @@ namespace Listenarr.Application.Audiobooks.Suggestions
     /// <param name="SizeBytes">The release's size, when the indexer says.</param>
     /// <param name="CheckedAt">When the indexers were last asked.</param>
     /// <param name="Fetchable">
-    /// Whether anything could actually send it.
+    /// Whether anything could send it as things stand: false only when no index holds
+    /// the post's search string at all.
+    /// </param>
+    /// <param name="Unasked">
+    /// True when the free indexes had nothing and the metered one was not allowed to be
+    /// asked, so nobody has actually looked.
     ///
     /// <para>
-    /// Found is not the same question. Found says a post exists; whether the Usenet
-    /// articles it points at are still carried by an index any of this can reach is what
-    /// resolving answers, and for an older post they usually are not. Measured
-    /// 2026-11-13, 1,538 of the 2,174 suggested books whose cards read "Release on
-    /// Abook.link" could not be fetched at all - the card said a release existed, which
-    /// was true, and left a reader to conclude it was coming, which was not.
+    /// Worth its own flag because it reads exactly like the other two states and is
+    /// neither. Talus sat on a card saying a release existed, was marked as needing the
+    /// metered index, and was on NZBKing the whole time with 447 of 447 parts - the book
+    /// was never unavailable, it was never searched for.
     /// </para>
     /// </param>
     public sealed record SuggestedRelease(
@@ -116,7 +119,8 @@ namespace Listenarr.Application.Audiobooks.Suggestions
         string? Title,
         long? SizeBytes,
         DateTime CheckedAt,
-        bool Fetchable = true);
+        bool Fetchable = true,
+        bool Unasked = false);
 
     /// <summary>How far the background check has got through the suggested books.</summary>
     public sealed record SuggestionReleaseCoverage(int Total, int Checked, int Found);

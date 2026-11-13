@@ -141,14 +141,18 @@ const releaseClass = computed(() => {
   const release = props.book.release
   if (!release) return 'checking'
   if (!release.found) return 'missing'
-  return release.fetchable === false ? 'stale' : 'found'
+  if (release.fetchable === false) return 'stale'
+  return release.unasked ? 'unasked' : 'found'
 })
 const releaseLabel = computed(() => {
   const release = props.book.release
   if (!release) return 'Checking indexers…'
   if (!release.found) return 'No release found'
-  return release.fetchable === false
-    ? `Posted on ${release.indexer ?? 'an indexer'}, but no index still holds it`
+  if (release.fetchable === false) {
+    return `Posted on ${release.indexer ?? 'an indexer'}, but no index holds its search string`
+  }
+  return release.unasked
+    ? `Release on ${release.indexer ?? 'an indexer'} · NZBKing not asked`
     : `Release on ${release.indexer ?? 'an indexer'}`
 })
 const releaseTitle = computed(() => props.book.release?.title ?? '')
@@ -446,10 +450,15 @@ function compactCount(count: number): string {
   color: var(--success-500, #2f9e44);
 }
 
-/* Found, and not gettable. Its own colour: it is neither good news nor an absence,
-   and reading as either is what left these books sitting for weeks. */
+/* Found, and genuinely not gettable: no index holds the post's search string. */
 .release.stale {
   color: #c7a76c;
+}
+
+/* Found, and nobody has looked yet - the metered index is switched off. Not an
+   absence and not a promise: a question still open. */
+.release.unasked {
+  color: #8fa6c4;
 }
 .release.missing {
   color: var(--text-muted);
