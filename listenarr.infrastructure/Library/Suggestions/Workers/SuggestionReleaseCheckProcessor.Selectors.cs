@@ -341,6 +341,32 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
         /// </summary>
         internal static bool NeedsGrab(
             string asin, IReadOnlyDictionary<string, SuggestionRelease> checks) =>
-            checks.TryGetValue(asin, out var check) && check.Status == SuggestionReleaseStatus.Found;
+            checks.TryGetValue(asin, out var check)
+            && check.Status == SuggestionReleaseStatus.Found
+            && Obtainable(check);
+
+        /// <summary>
+        /// Whether anything could actually send this release.
+        ///
+        /// <para>
+        /// Found does not mean obtainable. Found says an indexer holds a post for the
+        /// book; whether the Usenet articles it points at are still carried anywhere is
+        /// what resolving answers, and for an old post they usually are not. A release
+        /// the free indexes cannot resolve is not work the queue can do - the send path
+        /// refuses it, as the sweep beside it always has.
+        /// </para>
+        ///
+        /// <para>
+        /// Measured 2026-11-13, this was most of the queue: of 3,450 monitored books with
+        /// no file, 3,263 read Found and exactly one could be fetched. The other 3,178
+        /// needed the metered index and 84 were unresolvable - and every one of them was
+        /// being served ahead of every followed list, because being Found was the whole
+        /// test. The followed lists started at position 3,253 behind books nothing could
+        /// send.
+        /// </para>
+        /// </summary>
+        private static bool Obtainable(SuggestionRelease check) =>
+            check.Preparation != ReleasePreparationState.NeedsMeteredIndex
+            && check.Preparation != ReleasePreparationState.Unresolvable;
     }
 }

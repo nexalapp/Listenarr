@@ -308,8 +308,12 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
         private static IReadOnlyDictionary<string, SuggestionRelease> Checks(params SuggestionRelease[] checks) =>
             checks.ToDictionary(check => check.Asin, StringComparer.OrdinalIgnoreCase);
 
-        private static SuggestionRelease Check(string asin, SuggestionReleaseStatus status, DateTime checkedAt) =>
-            new() { Asin = asin, Status = status, CheckedAt = checkedAt };
+        private static SuggestionRelease Check(
+            string asin,
+            SuggestionReleaseStatus status,
+            DateTime checkedAt,
+            ReleasePreparationState preparation = ReleasePreparationState.Ready) =>
+            new() { Asin = asin, Status = status, CheckedAt = checkedAt, Preparation = preparation };
 
         [Fact]
         public void SeriesGapsComeBeforeAuthorCatalogsAndEachBookOnlyOnce()
@@ -337,6 +341,29 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
             // release still being offered has not been grabbed, and grabbing it is the
             // second half of the job.
             Assert.Equal(["stale-miss", "fresh-hit", "stale-hit"], due.Select(book => book.Asin));
+        }
+
+        [Fact]
+        public void AFoundBookNothingCanSendIsNotQueuedAtAll()
+        {
+            var due = SuggestionReleaseCheckProcessor.Due(
+                Snapshot([Book("metered"), Book("unresolvable"), Book("ready")], []),
+                Checks(
+                    Check("metered", SuggestionReleaseStatus.Found, Now.AddDays(-1),
+                        ReleasePreparationState.NeedsMeteredIndex),
+                    Check("unresolvable", SuggestionReleaseStatus.Found, Now.AddDays(-1),
+                        ReleasePreparationState.Unresolvable),
+                    Check("ready", SuggestionReleaseStatus.Found, Now.AddDays(-1),
+                        ReleasePreparationState.Ready)),
+                Now,
+                NoOrder,
+                Week);
+
+            // Found says an indexer holds a post; whether its articles still exist is
+            // what resolving answers. Measured 2026-11-13, 3,178 books the free indexes
+            // could not resolve were being served ahead of every followed list, because
+            // being Found was the whole test.
+            Assert.Equal(["ready"], due.Select(book => book.Asin));
         }
 
         [Fact]

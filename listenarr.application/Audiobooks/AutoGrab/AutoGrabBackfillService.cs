@@ -121,6 +121,18 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
                 return false;
             }
 
+            // The same two states the sweep refuses. A release the free indexes could not
+            // resolve has nothing to send, and asking anyway spends a runner to be told so.
+            var check = audiobook.Asin is { Length: > 0 } asin
+                ? CheckFor(await checks.GetAllAsync(cancellationToken), asin)
+                : null;
+            if (check is null
+                || check.Preparation == ReleasePreparationState.NeedsMeteredIndex
+                || check.Preparation == ReleasePreparationState.Unresolvable)
+            {
+                return false;
+            }
+
             if (await HasExhaustedDailyAttemptsAsync(audiobookId, cancellationToken))
             {
                 logger.LogInformation(
