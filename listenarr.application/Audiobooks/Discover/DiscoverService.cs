@@ -219,7 +219,11 @@ namespace Listenarr.Application.Audiobooks.Discover
                         check.IndexerName,
                         check.ReleaseTitle,
                         check.SizeBytes,
-                        check.CheckedAt)
+                        check.CheckedAt,
+                        // The same two states the queue refuses: a post whose articles no
+                        // free index still carries is not something a grab can send.
+                        check.Preparation != ReleasePreparationState.NeedsMeteredIndex
+                            && check.Preparation != ReleasePreparationState.Unresolvable)
                 }
                 : book;
 

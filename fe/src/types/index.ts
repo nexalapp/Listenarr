@@ -1029,6 +1029,11 @@ export interface SuggestedRelease {
   title?: string
   sizeBytes?: number
   checkedAt: string
+  /**
+   * Whether anything could actually send it. False for a post whose articles no index
+   * this can reach still carries - found, and not gettable.
+   */
+  fetchable?: boolean
 }
 
 /** How far the background release check has got through the suggested books. */

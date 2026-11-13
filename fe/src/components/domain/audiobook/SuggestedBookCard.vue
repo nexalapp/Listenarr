@@ -127,14 +127,29 @@ const props = defineProps<{
   noteUrl?: string
 }>()
 
-// What the background check found: a release to grab, nothing, or not asked yet.
-const releaseClass = computed(() =>
-  !props.book.release ? 'checking' : props.book.release.found ? 'found' : 'missing',
-)
+/**
+ * What the background check found: a release to grab, one nothing can send, nothing at
+ * all, or not asked yet.
+ *
+ * The third state used to read like the first. A post exists on abook.link and the
+ * indexer named it, so the card said "Release on Abook.link" - and the book was never
+ * grabbed, because the articles that post points at are no longer carried by any index
+ * this can reach. Measured 2026-11-13, that was 1,538 of 2,174 such cards, and the only
+ * way to find out was to notice a book had sat there for weeks.
+ */
+const releaseClass = computed(() => {
+  const release = props.book.release
+  if (!release) return 'checking'
+  if (!release.found) return 'missing'
+  return release.fetchable === false ? 'stale' : 'found'
+})
 const releaseLabel = computed(() => {
   const release = props.book.release
   if (!release) return 'Checking indexers…'
-  return release.found ? `Release on ${release.indexer ?? 'an indexer'}` : 'No release found'
+  if (!release.found) return 'No release found'
+  return release.fetchable === false
+    ? `Posted on ${release.indexer ?? 'an indexer'}, but no index still holds it`
+    : `Release on ${release.indexer ?? 'an indexer'}`
 })
 const releaseTitle = computed(() => props.book.release?.title ?? '')
 
@@ -431,6 +446,11 @@ function compactCount(count: number): string {
   color: var(--success-500, #2f9e44);
 }
 
+/* Found, and not gettable. Its own colour: it is neither good news nor an absence,
+   and reading as either is what left these books sitting for weeks. */
+.release.stale {
+  color: #c7a76c;
+}
 .release.missing {
   color: var(--text-muted);
   font-style: italic;

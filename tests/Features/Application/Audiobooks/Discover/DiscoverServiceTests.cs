@@ -297,6 +297,27 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Discover
         }
 
         [Fact]
+        public async Task GetFeed_SaysWhenAPostExistsThatNothingCanSend()
+        {
+            FollowChart();
+            Cached(DiscoverSources.AudibleCharts, "1", "B1", 1, "Talus", "S. H. Jucha");
+            Cached(DiscoverSources.AudibleCharts, "1", "B2", 2, "Drive", "James S. A. Corey");
+            Checked("B1", SuggestionReleaseStatus.Found, ReleasePreparationState.NeedsMeteredIndex);
+            Checked("B2", SuggestionReleaseStatus.Found, ReleasePreparationState.Ready);
+
+            var section = Assert.Single((await BuildService().GetFeedAsync(DiscoverSources.AudibleCharts)).Sections);
+
+            // Found says a post exists; whether its articles are still carried anywhere
+            // is a different question, and a card that reports only the first reads as a
+            // book that is coming.
+            var talus = section.Books.Single(entry => entry.Book.Asin == "B1");
+            var drive = section.Books.Single(entry => entry.Book.Asin == "B2");
+            Assert.True(talus.Book.Release!.Found);
+            Assert.False(talus.Book.Release!.Fetchable);
+            Assert.True(drive.Book.Release!.Fetchable);
+        }
+
+        [Fact]
         public async Task GetCounts_CountsNothingForAListNobodyFollows()
         {
             FollowChart();
@@ -342,11 +363,15 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Discover
                 Assert.Single(counts, c => c.Source == DiscoverSources.AudibleCharts).Total);
         }
 
-        private void Checked(string asin, SuggestionReleaseStatus status) =>
+        private void Checked(
+            string asin,
+            SuggestionReleaseStatus status,
+            ReleasePreparationState preparation = ReleasePreparationState.Ready) =>
             _checks[asin] = new SuggestionRelease
             {
                 Asin = asin,
                 Status = status,
+                Preparation = preparation,
                 CheckedAt = new DateTime(2026, 11, 11, 12, 0, 0, DateTimeKind.Utc)
             };
 
