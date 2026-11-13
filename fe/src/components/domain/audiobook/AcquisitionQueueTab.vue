@@ -112,6 +112,7 @@
       <h3 class="aq-h">
         Next to grab
         <span class="aq-h-note">free releases first, then your list order</span>
+        <span class="aq-cadence">{{ grabPace }}</span>
       </h3>
       <!-- One table, a sticky header row per list. The list is the heading and the
            book is the row, so a long list scrolls under its own name instead of the
@@ -330,6 +331,24 @@ function isNext(book: { etaAt?: string | null }): boolean {
   const at = new Date(book.etaAt).getTime()
   return !Number.isNaN(at) && at - now.value <= 30000
 }
+
+/**
+ * The pace the ETAs are projected at, said out loud.
+ *
+ * The column used to claim the whole free half of the queue inside the hour, because
+ * nothing caps a run. What paces it is the add itself - each one waits on its own
+ * search - so the honest figure is how many books have actually left the queue, and
+ * the page says which figure it is using rather than leaving a reader to trust it.
+ */
+const grabPace = computed(() => {
+  const q = queue.value
+  if (!q) return ''
+  const rate = q.rates.grabbedLastHour
+  const going = q.runningSince ? 'a run is going' : 'between runs'
+  return rate == null
+    ? `${going} · nothing grabbed in the last hour, so the times below are a slow guess`
+    : `${going} · ${rate} grabbed in the last hour, which is the pace below`
+})
 
 /** A release's size, for judging what is about to be pulled. */
 function size(bytes: number): string {

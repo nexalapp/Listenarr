@@ -64,6 +64,18 @@ namespace Listenarr.Infrastructure.Library.AutoGrab
         /// </para>
         /// </summary>
         DateTime? NextRunAt { get; }
+
+        /// <summary>
+        /// When the run now in progress began, or null when none is.
+        ///
+        /// <para>
+        /// A run is not an instant. Measured here it walks the list for the best part of
+        /// an hour, so "when does the queue next move" is answered by the run already
+        /// going, not by the next one - which is what the ETA pointed at, putting every
+        /// book a full interval away while the thing that would take it was running.
+        /// </para>
+        /// </summary>
+        DateTime? RunningSince { get; }
     }
 
     public class AutoGrabProcessor(
@@ -75,6 +87,8 @@ namespace Listenarr.Infrastructure.Library.AutoGrab
         private DateTime? _lastRunStartedAt;
 
         public DateTime? NextRunAt { get; private set; }
+
+        public DateTime? RunningSince { get; private set; }
 
         /// <summary>
         /// One run when the configured interval has elapsed and the switch is on.
@@ -116,6 +130,7 @@ namespace Listenarr.Infrastructure.Library.AutoGrab
 
             _lastRunStartedAt = now;
             NextRunAt = now + interval;
+            RunningSince = now;
             try
             {
                 var report = await scope.ServiceProvider
@@ -145,6 +160,10 @@ namespace Listenarr.Infrastructure.Library.AutoGrab
             catch (Exception ex) when (WorkerExceptionClassifier.IsNonFatal(ex))
             {
                 logger.LogWarning(ex, "Auto-grab run failed");
+            }
+            finally
+            {
+                RunningSince = null;
             }
         }
     }

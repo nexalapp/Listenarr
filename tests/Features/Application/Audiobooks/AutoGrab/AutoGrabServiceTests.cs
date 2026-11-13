@@ -53,6 +53,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
         private readonly List<SuggestedBook> _seriesBooks = [];
         private readonly List<DiscoverSectionFeed> _chartSections = [];
 
+        private readonly AutoGrabRate _rate = new(new FixedClock(Now));
+
         private AutoGrabService BuildService()
         {
             _configuration.Setup(c => c.GetApplicationSettingsAsync()).ReturnsAsync(_settings);
@@ -93,6 +95,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
                 _releases.Object,
                 _library.Object,
                 _thanks.Object,
+                _rate,
                 new FixedClock(Now),
                 NullLogger<AutoGrabService>.Instance);
         }

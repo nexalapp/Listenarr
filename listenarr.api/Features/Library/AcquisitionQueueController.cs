@@ -49,6 +49,7 @@ namespace Listenarr.Api.Features.Library
         // rather than a failed request.
         IAutoGrabService autoGrab,
         IMemoryCache cache,
+        IAutoGrabRate grabRate,
         ISuggestionReleaseCheckProcessor? checker = null,
         ICheckProgress? progress = null,
         IAutoGrabProcessor? grabber = null) : ControllerBase
@@ -134,10 +135,18 @@ namespace Listenarr.Api.Features.Library
                     })
                 },
 
-                rates = new { checkedLastHour, foundLastHour },
+                // What the pipeline is really managing, which is what the ETAs are
+                // projected from rather than from what a run could do in principle.
+                rates = new
+                {
+                    checkedLastHour,
+                    foundLastHour,
+                    grabbedLastHour = grabRate.PerHour
+                },
 
-                // When the queue next moves. Every ETA below is measured from it.
+                // When the queue next moves: the run already walking it, or the next one.
                 nextRunAt = plan.Enabled ? grabber?.NextRunAt : null,
+                runningSince = plan.Enabled ? grabber?.RunningSince : null,
 
                 // One entry per followed list, in grab order, with the first page of the
                 // books it has ready. The count is the list's real total.
@@ -241,7 +250,10 @@ namespace Listenarr.Api.Features.Library
             var perHour = ThankCeiling(settings);
             return AutoGrabEta.Project(
                 plan.Candidates,
+                plan.Enabled ? grabber?.RunningSince : null,
                 plan.Enabled ? grabber?.NextRunAt : null,
+                DateTime.UtcNow,
+                grabRate.PerHour,
                 perHour - usedThisHour,
                 perHour);
         }

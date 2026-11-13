@@ -52,6 +52,7 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
         ISuggestionReleaseRepository releases,
         ILibraryAddService library,
         IAbookThankBudget thanks,
+        IAutoGrabRate rate,
         TimeProvider timeProvider,
         ILogger<AutoGrabService> logger) : IAutoGrabService
     {
@@ -178,6 +179,13 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
                     // failure: two lists offering one book is ordinary.
                     var added = result.Added;
                     var downloaded = result.DownloadSent;
+                    if (added)
+                    {
+                        // What the queue page projects from. Only a real add: a book
+                        // already held, or one that would not add, moved nothing.
+                        rate.Added();
+                    }
+
                     outcomes.Add(new AutoGrabOutcome(
                         candidate.Asin,
                         candidate.Title,
