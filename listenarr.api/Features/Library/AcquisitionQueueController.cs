@@ -143,16 +143,11 @@ namespace Listenarr.Api.Features.Library
                 queued = queue.Count,
                 queue = queue.Take(QueuePageSize).Select((item, index) => Row(item, index, etas[index])),
 
-                // How much of the queue each followed list is responsible for, which is
-                // what the grab order is set against.
-                lists = queue
-                    .GroupBy(item => item.SourceKey ?? string.Empty, StringComparer.OrdinalIgnoreCase)
-                    .Select(group => new
-                    {
-                        key = group.Key,
-                        label = group.Key.Length == 0 ? "Your library" : group.Key,
-                        waiting = group.Count()
-                    })
+                // The queue's own groups, in the order it serves them, so the grab order
+                // can be read off the page instead of taken on trust. A group's "from" is
+                // where it starts in the one numbering, which is the only way to see that
+                // a list placed third really is third - and how far down that is.
+                lists = Groups(queue)
             });
         }
 
@@ -189,6 +184,44 @@ namespace Listenarr.Api.Features.Library
                             NeedsThank(check));
                     })
             ];
+        }
+
+        /// <summary>
+        /// The queue's groups, in the order the runners reach them.
+        ///
+        /// <para>
+        /// Grouped by walking the queue rather than by sorting it: the order is the work
+        /// list's own, so a group is simply a run of books from the same list, and the
+        /// first one's position is where that list begins. Sorting here would have
+        /// invented a second opinion about the order, which is the bug that put a list
+        /// of eighteen books at position seven thousand.
+        /// </para>
+        /// </summary>
+        private static IReadOnlyList<object> Groups(IReadOnlyList<QueuedBook> queue)
+        {
+            var groups = new List<object>();
+            var index = 0;
+
+            while (index < queue.Count)
+            {
+                var key = queue[index].SourceKey ?? string.Empty;
+                var from = index;
+                while (index < queue.Count
+                    && string.Equals(queue[index].SourceKey ?? string.Empty, key, StringComparison.OrdinalIgnoreCase))
+                {
+                    index++;
+                }
+
+                groups.Add(new
+                {
+                    key,
+                    position = groups.Count + 1,
+                    from = from + 1,
+                    waiting = index - from
+                });
+            }
+
+            return groups;
         }
 
         /// <summary>One book waiting its turn, with whatever is known about it so far.</summary>

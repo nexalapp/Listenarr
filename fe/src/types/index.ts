@@ -1250,8 +1250,15 @@ export interface AcquisitionQueue {
   }
   /** The front of the queue, in the order the runners will take it. */
   queue: AcquisitionQueueBook[]
-  /** How much of the queue each followed list is responsible for. */
-  lists: Array<{ key: string; label: string; waiting: number }>
+  /** The queue's groups, in the order the runners reach them. */
+  lists: Array<{
+    key: string
+    /** Its place in the order, counting the library's own books as the first group. */
+    position: number
+    /** Where the group starts in the queue's one numbering. */
+    from: number
+    waiting: number
+  }>
 }
 
 export type AutoGrabKind = 'authors' | 'series' | 'discover' | 'abook'

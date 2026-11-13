@@ -82,7 +82,7 @@ function queue(overrides: Partial<AcquisitionQueue> = {}): AcquisitionQueue {
       {
         asin: 'Q1',
         title: 'Dealing in Futures',
-        sourceKey: 'series',
+        sourceKey: null,
         releaseTitle: 'Dealing.in.Futures.2019.m4b',
         indexer: 'NZBgeek (Prowlarr)',
         sizeBytes: 500_000_000,
@@ -93,7 +93,7 @@ function queue(overrides: Partial<AcquisitionQueue> = {}): AcquisitionQueue {
       {
         asin: 'Q2',
         title: 'The Barsoom Project',
-        sourceKey: 'abook:7',
+        sourceKey: null,
         releaseTitle: null,
         indexer: null,
         sizeBytes: null,
@@ -104,7 +104,7 @@ function queue(overrides: Partial<AcquisitionQueue> = {}): AcquisitionQueue {
       {
         asin: 'Q3',
         title: 'Expansion Pack',
-        sourceKey: null,
+        sourceKey: 'series',
         releaseTitle: 'Expansion.Pack.2026.m4b',
         indexer: 'Abook.link',
         sizeBytes: 508_000_000,
@@ -113,7 +113,10 @@ function queue(overrides: Partial<AcquisitionQueue> = {}): AcquisitionQueue {
         etaAt: '2026-11-12T19:00:00.000Z',
       },
     ],
-    lists: [{ key: 'series', label: 'series', waiting: 3 }],
+    lists: [
+      { key: '', position: 1, from: 1, waiting: 2324 },
+      { key: 'series', position: 2, from: 2325, waiting: 249 },
+    ],
     ...overrides,
   }
 }
@@ -152,7 +155,7 @@ describe('AcquisitionQueueTab: the queue', () => {
   })
 
   it('is one list in order, not a list per followed list', async () => {
-    const rows = queueRows(await mountTab())
+    const rows = queueRows(await mountTab()).filter((row) => row.classes().includes('aq-row'))
 
     // Grouping by list said "6 ready" in four places and left "when does mine happen"
     // unanswerable. One queue, one order, one position per book.
@@ -163,7 +166,7 @@ describe('AcquisitionQueueTab: the queue', () => {
   })
 
   it('says a book has not been looked for yet rather than showing an empty release', async () => {
-    const rows = queueRows(await mountTab())
+    const rows = queueRows(await mountTab()).filter((row) => row.classes().includes('aq-row'))
 
     // The queue holds books nobody has asked about, which is the whole point of it
     // being one queue: an empty cell would read as a release with no name.
@@ -171,10 +174,39 @@ describe('AcquisitionQueueTab: the queue', () => {
   })
 
   it('names the list each book came from, the library included', async () => {
-    const rows = queueRows(await mountTab())
+    const rows = queueRows(await mountTab()).filter((row) => row.classes().includes('aq-row'))
 
-    expect(rows[0].find('.aq-c-from').text()).toBe('From your series')
-    expect(rows[2].find('.aq-c-from').text()).toBe('Your library')
+    expect(rows[0].find('.aq-c-from').text()).toBe('Your library')
+    expect(rows[2].find('.aq-c-from').text()).toBe('From your series')
+  })
+
+  it('heads each run of books with the list it came from, keeping the queue numbering', async () => {
+    const wrapper = await mountTab()
+    const all = queueRows(wrapper)
+
+    // A heading where the list changes, and nowhere else - and the numbers carry on
+    // across it, because a position is how many books are served before this one.
+    const headings = all.filter((row) => row.classes().includes('aq-cat'))
+    expect(headings).toHaveLength(2)
+    expect(headings[0].text()).toContain('Your library')
+    expect(headings[0].text()).toContain('2,324 waiting')
+    expect(headings[1].text()).toContain('From your series')
+
+    const books = all.filter((row) => row.classes().includes('aq-row'))
+    expect(books.map((row) => row.find('.aq-c-n').text())).toEqual(['1', '2', '3'])
+  })
+
+  it('shows the whole order before the books, so it can be read without scrolling', async () => {
+    const wrapper = await mountTab()
+    const order = wrapper.findAll('.aq-order-item')
+
+    // The library runs to thousands of books; a reader scrolling for the second group
+    // would never reach it.
+    expect(order).toHaveLength(2)
+    expect(order[0].text()).toContain('Your library')
+    expect(order[0].text()).toContain('from #1')
+    expect(order[1].text()).toContain('From your series')
+    expect(order[1].text()).toContain('from #2,325')
   })
 })
 

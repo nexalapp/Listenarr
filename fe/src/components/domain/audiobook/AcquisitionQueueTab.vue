@@ -114,10 +114,23 @@
         <span class="aq-h-note">in your grab order</span>
         <span class="aq-cadence">{{ grabPace }}</span>
       </h3>
-      <!-- One table, because there is one queue. A book's place in it is the whole
-           story: the runners take it from the top, and each one holds a book until it
-           has been checked and grabbed. Grouping by list said "6 ready" in four places
-           and left "when does mine happen" unanswerable. -->
+      <!-- The order, whole, before any of the books. Every group of the queue fits in
+           a line or two, where the rows themselves do not: the library's own books run
+           to thousands, so a reader scrolling for the second group would never reach
+           it, and "is it going in the order I set" is the question this answers. -->
+      <ol v-if="groups.length" class="aq-order">
+        <li v-for="g in groups" :key="g.key" class="aq-order-item">
+          <span class="aq-pos">{{ g.position }}</span>
+          <span class="aq-order-name">{{ sourceName(g.key) }}</span>
+          <span v-if="!g.key" class="aq-order-note">checked first, whatever the order says</span>
+          <span class="aq-order-count">{{ g.waiting.toLocaleString() }}</span>
+          <span class="aq-order-from">from #{{ g.from.toLocaleString() }}</span>
+        </li>
+      </ol>
+
+      <!-- One table, because there is one queue, with a heading wherever it moves on to
+           the next list. The numbering stays the queue's own throughout: a position is
+           how many books are served before this one, not its place within its group. -->
       <table v-if="rows.length" class="aq-table">
         <thead>
           <tr>
@@ -129,7 +142,14 @@
           </tr>
         </thead>
         <tbody>
-          <tr v-for="b in rows" :key="b.asin" class="aq-row">
+          <template v-for="b in rows" :key="b.asin">
+            <tr v-if="startsGroup(b)" class="aq-cat">
+              <th colspan="5" scope="colgroup">
+                <span class="aq-section-name">{{ sourceName(b.sourceKey) }}</span>
+                <span class="aq-section-count">{{ waitingIn(b.sourceKey) }} waiting</span>
+              </th>
+            </tr>
+            <tr class="aq-row">
             <td class="aq-c-n">{{ b.position }}</td>
             <td class="aq-c-name" :title="b.title">{{ b.title }}</td>
             <td class="aq-c-rel" :title="b.releaseTitle ?? ''">
@@ -138,7 +158,8 @@
             </td>
             <td class="aq-c-from">{{ sourceName(b.sourceKey) }}</td>
             <td class="aq-c-eta" :class="{ now: isNext(b) }">{{ etaLabel(b) }}</td>
-          </tr>
+            </tr>
+          </template>
           <!-- The sentinel: once it scrolls into view the next page is fetched and
                appended, so a queue of thousands costs one page at a time. The button is
                the same action, for anyone who cannot scroll it into view. -->
@@ -211,6 +232,28 @@ const rows = ref<AcquisitionQueueBook[]>([])
 const total = ref(0)
 const loadingMore = ref(false)
 let sentinel: IntersectionObserver | null = null
+
+const groups = computed(() => queue.value?.lists ?? [])
+
+/**
+ * Whether this row opens a new group.
+ *
+ * Read off the rows themselves rather than from the group list, because the rows are
+ * the queue in order and a group is just a run of them from the same list. Comparing
+ * with the row before is what keeps the heading in the right place however the page
+ * was paged in.
+ */
+function startsGroup(book: AcquisitionQueueBook): boolean {
+  const at = rows.value.indexOf(book)
+  if (at <= 0) return at === 0
+  return (rows.value[at - 1]?.sourceKey ?? '') !== (book.sourceKey ?? '')
+}
+
+/** How many that list has waiting in the whole queue, not just on this page. */
+function waitingIn(key: string | null | undefined): string {
+  const group = groups.value.find((g) => (g.key || '') === (key || ''))
+  return (group?.waiting ?? 0).toLocaleString()
+}
 
 const remaining = computed(() => Math.max(0, total.value - rows.value.length))
 const hasMore = computed(() => remaining.value > 0)
@@ -828,6 +871,39 @@ onUnmounted(() => {
   padding-inline: 0 14px;
   white-space: nowrap;
 }
+/* The order, as a strip of its own. Deliberately not a table: it is a list of lists,
+   and the rows below are the books. */
+.aq-order {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+.aq-order-item {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  font-size: 12px;
+}
+.aq-order-name {
+  color: #d6dade;
+}
+.aq-order-note {
+  color: #c7a76c;
+  font-size: 11px;
+}
+.aq-order-count {
+  color: #9aa0a6;
+  font-variant-numeric: tabular-nums;
+}
+.aq-order-from {
+  color: #6f757c;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
 .aq-h-note {
   margin-left: 10px;
   font-size: 11px;
