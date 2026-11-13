@@ -36,6 +36,9 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Catalog
         private readonly Mock<ISuggestionReleaseRepository> _releaseChecks = new();
         private readonly Dictionary<string, SuggestionRelease> _availability = new(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>The ASIN the catalogue cache holds for an author, keyed as it stores it.</summary>
+        private readonly Dictionary<string, string> _authorAsins = new(StringComparer.Ordinal);
+
         /// <summary>Records what the background check last learned about an ASIN.</summary>
         private void Checked(string asin, SuggestionReleaseStatus status, string? detail = null) =>
             _availability[asin] = new SuggestionRelease
@@ -66,6 +69,9 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Catalog
             _releaseChecks
                 .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(_availability);
+            _audiobooks
+                .Setup(r => r.GetAuthorAsinsByNameAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => _authorAsins);
 
             return new LibraryListService(
                 _audiobooks.Object, _files.Object, _profiles.Object, _downloads.Object, _releaseChecks.Object);
@@ -180,6 +186,62 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Catalog
 
             Assert.False(item.Wanted);
             Assert.False(item.Unobtainable);
+        }
+        [Fact]
+        public async Task GetAllAsync_NamesTheAuthorsFromTheCatalogueCache()
+        {
+            // Adding a book no longer waits on Audible to say which author it means, so the
+            // book itself carries nothing. The cache answers for it when the page is read -
+            // which is also what finally gives a portrait to every book added before its
+            // author had ever been looked up.
+            _authorAsins["adrian tchaikovsky"] = "B002BOI9Y6";
+            var book = new Audiobook
+            {
+                Id = 1,
+                Title = "Children of Time",
+                Authors = ["Adrian Tchaikovsky"],
+            };
+
+            var row = Assert.Single(await BuildService(book).GetAllAsync());
+
+            Assert.Equal(["B002BOI9Y6"], row.AuthorAsins);
+        }
+
+        [Fact]
+        public async Task GetAllAsync_LeavesAGapWhereAnAuthorIsUnknown()
+        {
+            // The header search reads these by index, so an author the cache cannot name has
+            // to hold its place. Appending only the ones that resolved is what used to hand
+            // the second author the first one's portrait.
+            _authorAsins["larry niven"] = "B000AQ3HB8";
+            var book = new Audiobook
+            {
+                Id = 1,
+                Title = "The Barsoom Project",
+                Authors = ["Nobody Knows Me", "Larry Niven"],
+            };
+
+            var row = Assert.Single(await BuildService(book).GetAllAsync());
+
+            Assert.Equal(["", "B000AQ3HB8"], row.AuthorAsins);
+        }
+
+        [Fact]
+        public async Task GetAllAsync_KeepsTheStoredAsinWhenTheCacheHasNotHeardOfTheAuthor()
+        {
+            // Every book added while the add did its own lookup carries an answer already,
+            // and a cache that has not caught up must not take it away.
+            var book = new Audiobook
+            {
+                Id = 1,
+                Title = "Children of Time",
+                Authors = ["Adrian Tchaikovsky"],
+                AuthorAsins = ["B002BOI9Y6"],
+            };
+
+            var row = Assert.Single(await BuildService(book).GetAllAsync());
+
+            Assert.Equal(["B002BOI9Y6"], row.AuthorAsins);
         }
     }
 }

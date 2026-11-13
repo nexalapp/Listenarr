@@ -6,7 +6,6 @@ namespace Listenarr.Application.Audiobooks.Catalog;
 
 public partial class LibraryAddService
 {
-    private const int MaxAuthorEnrichmentCount = 32;
     private async Task<PreparedLibraryImage> PrepareLibraryImageAsync(
         AudibleBookMetadata metadata,
         SearchResult? searchResult,
@@ -102,90 +101,6 @@ public partial class LibraryAddService
                 "Error moving image for key {ImageKey} to library storage",
                 imageKey);
             return null;
-        }
-    }
-
-    private async Task<IReadOnlyList<string>> EnrichAuthorAsinsAsync(
-        Audiobook audiobook,
-        CancellationToken cancellationToken)
-    {
-        var preparedAuthorImages = new List<string>();
-        try
-        {
-            var authors = (audiobook.Authors ?? [])
-                .Where(author => !string.IsNullOrWhiteSpace(author))
-                .Select(author => author.Trim())
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .Take(MaxAuthorEnrichmentCount)
-                .ToArray();
-            audiobook.AuthorAsins ??= new List<string>();
-            foreach (var authorName in authors)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                try
-                {
-                    var info = await _audibleService.LookupAuthorAsync(authorName);
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (info == null || string.IsNullOrWhiteSpace(info.Asin))
-                    {
-                        continue;
-                    }
-
-                    if (!audiobook.AuthorAsins.Contains(info.Asin))
-                    {
-                        audiobook.AuthorAsins.Add(info.Asin);
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(info.Image))
-                    {
-                        await _imageCacheService.DownloadAndCacheImageAsync(info.Image, info.Asin);
-                        cancellationToken.ThrowIfCancellationRequested();
-                        preparedAuthorImages.Add(info.Asin);
-                    }
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException
-                    && ex is not OutOfMemoryException
-                    && ex is not StackOverflowException)
-                {
-                    _logger.LogWarning(ex, "Author lookup failed for {Author}", authorName);
-                }
-            }
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException
-            && ex is not OutOfMemoryException
-            && ex is not StackOverflowException)
-        {
-            _logger.LogWarning(
-                ex,
-                "Error resolving author ASINs for audiobook '{Title}'",
-                audiobook.Title);
-        }
-
-        return preparedAuthorImages.Distinct(StringComparer.Ordinal).ToList();
-    }
-
-    private async Task PublishAuthorImageAsync(string authorImageKey)
-    {
-        try
-        {
-            var moved = await _imageCacheService.MoveToAuthorLibraryStorageAsync(
-                authorImageKey,
-                imageUrl: null);
-            if (moved != null)
-            {
-                _logger.LogInformation(
-                    "Published cached author image for ASIN {Asin}",
-                    authorImageKey);
-            }
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException
-            && ex is not OutOfMemoryException
-            && ex is not StackOverflowException)
-        {
-            _logger.LogWarning(
-                ex,
-                "Failed to publish cached author image for ASIN {Asin}",
-                authorImageKey);
         }
     }
 

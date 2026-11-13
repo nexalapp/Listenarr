@@ -17,12 +17,13 @@
  */
 using System.Globalization;
 using System.Text.Json;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Application.Metadata.Audible
 {
-    public class AudibleService
+    public partial class AudibleService
     {
         private readonly ILogger<AudibleService> _logger;
         private readonly AudibleApiClient _apiClient;
@@ -31,6 +32,7 @@ namespace Listenarr.Application.Metadata.Audible
         private readonly AudibleAuthorLookupWorkflow _authorLookupWorkflow;
         private readonly AudibleAuthorCatalogWorkflow _authorCatalogWorkflow;
         private readonly AudibleSeriesWorkflow _seriesWorkflow;
+        private readonly IMemoryCache? _cache;
 
         public AudibleService(HttpClient httpClient, ILogger<AudibleService> logger)
             : this(httpClient, logger, null)
@@ -38,8 +40,13 @@ namespace Listenarr.Application.Metadata.Audible
         }
 
         [ActivatorUtilitiesConstructor]
-        public AudibleService(HttpClient httpClient, ILogger<AudibleService> logger, IAudibleAuthorPageParser? authorPageParser)
+        public AudibleService(
+            HttpClient httpClient,
+            ILogger<AudibleService> logger,
+            IAudibleAuthorPageParser? authorPageParser,
+            IMemoryCache? cache = null)
         {
+            _cache = cache;
             _logger = logger;
             _apiClient = new AudibleApiClient(httpClient, _logger);
             _metadataWorkflow = new AudibleProductMetadataWorkflow(_apiClient, _logger);
@@ -251,27 +258,6 @@ namespace Listenarr.Application.Metadata.Audible
             }
 
             return await _authorCatalogWorkflow.GetAllBooksByAuthorAsync(author, authorAsin, limit, region, language);
-        }
-
-        /// <summary>
-        /// Lookup a single author by name using the Audible /author endpoint and return basic info (ASIN + image if available).
-        /// </summary>
-        public virtual async Task<AuthorLookupItem?> LookupAuthorAsync(string author, string region = "us")
-        {
-            return await _authorLookupWorkflow.LookupAuthorAsync(author, region);
-        }
-
-        /// <summary>
-        /// Lookup a single author by ASIN using the Audible /author/{asin} endpoint.
-        /// </summary>
-        public virtual async Task<AuthorLookupItem?> GetAuthorByAsinAsync(string authorAsin, string region = "us")
-        {
-            return await _authorLookupWorkflow.GetAuthorByAsinAsync(authorAsin, region);
-        }
-
-        private async Task<List<AuthorLookupItem>> LookupAuthorItemsAsync(string author, string region = "us", string? language = null)
-        {
-            return await _authorLookupWorkflow.LookupAuthorItemsAsync(author, region, language);
         }
 
         private async Task<List<SeriesLookupItem>> LookupSeriesItemsAsync(string seriesName, string region = "us")

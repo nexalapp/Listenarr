@@ -190,6 +190,36 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
         public Task<List<AuthorCacheEntry>> GetAllCachedAuthorsAsync(CancellationToken ct = default) =>
             _db.AuthorCacheEntries.AsNoTracking().ToListAsync(ct);
 
+        public async Task<IReadOnlyDictionary<string, string>> GetAuthorAsinsByNameAsync(
+            CancellationToken ct = default)
+        {
+            // Two columns only. GetAllCachedAuthorsAsync materializes every author's cached
+            // catalog with it, which is hundreds of books of JSON per row; this is read on
+            // every library listing and must not pay that.
+            var rows = await _db.AuthorCacheEntries
+                .AsNoTracking()
+                .Where(entry => entry.AuthorAsin != null && entry.AuthorAsin != string.Empty)
+                .Select(entry => new { entry.AuthorName, entry.AuthorAsin })
+                .ToListAsync(ct);
+
+            var asinsByName = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var row in rows)
+            {
+                // Keyed off the name as written rather than the stored normalized column:
+                // two different normalizers write that column, so only the name itself can
+                // be relied on to produce the key a caller will look up.
+                var key = AuthorNameKey.Of(row.AuthorName);
+                if (key.Length == 0 || string.IsNullOrWhiteSpace(row.AuthorAsin))
+                {
+                    continue;
+                }
+
+                asinsByName.TryAdd(key, row.AuthorAsin.Trim());
+            }
+
+            return asinsByName;
+        }
+
         public Task<List<SeriesCacheEntry>> GetAllCachedSeriesAsync(CancellationToken ct = default) =>
             _db.SeriesCacheEntries.AsNoTracking().ToListAsync(ct);
 
@@ -213,215 +243,6 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
             return removed > 0;
         }
 
-        public async Task<AuthorCacheEntry?> GetCachedAuthorByNameAsync(string name, string region)
-        {
-            var normalizedName = NormalizeAuthorName(name);
-            if (string.IsNullOrWhiteSpace(normalizedName))
-            {
-                return null;
-            }
-
-            var normalizedRegion = AudiobookIdentifierNormalizer.NormalizeRegion(region) ?? "us";
-
-            return await _db.AuthorCacheEntries
-                .AsNoTracking()
-                // COALESCE form — SQLite EF can't translate Nullable.GetValueOrDefault (it throws,
-                // and the caller's best-effort catch then silently disables this cache).
-                .OrderByDescending(entry => entry.LastFetchedAt ?? entry.UpdatedAt)
-                .FirstOrDefaultAsync(entry =>
-                    entry.AuthorNameNormalized == normalizedName &&
-                    entry.Region == normalizedRegion);
-        }
-
-        public async Task<AuthorCacheEntry?> GetCachedAuthorByAsinAsync(string asin, string region)
-        {
-            var normalizedAsin = NormalizeAsin(asin);
-            if (string.IsNullOrWhiteSpace(normalizedAsin))
-            {
-                return null;
-            }
-
-            var normalizedRegion = AudiobookIdentifierNormalizer.NormalizeRegion(region) ?? "us";
-
-            return await _db.AuthorCacheEntries
-                .AsNoTracking()
-                // COALESCE form — SQLite EF can't translate Nullable.GetValueOrDefault (it throws,
-                // and the caller's best-effort catch then silently disables this cache).
-                .OrderByDescending(entry => entry.LastFetchedAt ?? entry.UpdatedAt)
-                .FirstOrDefaultAsync(entry =>
-                    entry.AuthorAsin != null &&
-                    entry.AuthorAsin.ToUpper() == normalizedAsin &&
-                    entry.Region == normalizedRegion);
-        }
-
-        public async Task<AuthorCacheEntry> UpsertCachedAuthorAsync(AuthorCacheEntry authorCacheEntry)
-        {
-            ArgumentNullException.ThrowIfNull(authorCacheEntry);
-
-            var normalizedName = NormalizeAuthorName(authorCacheEntry.AuthorName);
-            var normalizedRegion = AudiobookIdentifierNormalizer.NormalizeRegion(authorCacheEntry.Region) ?? "us";
-            var normalizedAsin = NormalizeAsin(authorCacheEntry.AuthorAsin);
-
-            AuthorCacheEntry? existing = null;
-
-            if (!string.IsNullOrWhiteSpace(normalizedAsin))
-            {
-                existing = await _db.AuthorCacheEntries.FirstOrDefaultAsync(entry =>
-                    entry.AuthorAsin != null &&
-                    entry.AuthorAsin.ToUpper() == normalizedAsin &&
-                    entry.Region == normalizedRegion);
-            }
-
-            if (existing == null && !string.IsNullOrWhiteSpace(normalizedName))
-            {
-                existing = await _db.AuthorCacheEntries.FirstOrDefaultAsync(entry =>
-                    entry.AuthorNameNormalized == normalizedName &&
-                    entry.Region == normalizedRegion);
-            }
-
-            var now = DateTime.UtcNow;
-            if (existing == null)
-            {
-                existing = new AuthorCacheEntry
-                {
-                    CreatedAt = now
-                };
-
-                _db.AuthorCacheEntries.Add(existing);
-            }
-
-            existing.AuthorName = string.IsNullOrWhiteSpace(authorCacheEntry.AuthorName)
-                ? (string.IsNullOrWhiteSpace(existing.AuthorName) ? normalizedName : existing.AuthorName)
-                : authorCacheEntry.AuthorName.Trim();
-            existing.AuthorNameNormalized = string.IsNullOrWhiteSpace(normalizedName)
-                ? NormalizeAuthorName(existing.AuthorName)
-                : normalizedName;
-            existing.AuthorAsin = string.IsNullOrWhiteSpace(normalizedAsin)
-                ? existing.AuthorAsin
-                : normalizedAsin;
-            existing.Region = normalizedRegion;
-            existing.ImageUrl = authorCacheEntry.ImageUrl ?? existing.ImageUrl;
-            existing.Description = authorCacheEntry.Description ?? existing.Description;
-
-            if (authorCacheEntry.SimilarAuthors != null)
-            {
-                existing.SimilarAuthors = authorCacheEntry.SimilarAuthors;
-            }
-
-            if (authorCacheEntry.CatalogBooks != null)
-            {
-                existing.CatalogBooks = authorCacheEntry.CatalogBooks;
-            }
-
-            existing.LastFetchedAt = authorCacheEntry.LastFetchedAt ?? existing.LastFetchedAt ?? now;
-            existing.UpdatedAt = now;
-
-            await _db.SaveChangesAsync();
-            return existing;
-        }
-
-        public async Task<SeriesCacheEntry?> GetCachedSeriesByNameAsync(string name, string region)
-        {
-            var normalizedName = NormalizeSeriesName(name);
-            if (string.IsNullOrWhiteSpace(normalizedName))
-            {
-                return null;
-            }
-
-            var normalizedRegion = AudiobookIdentifierNormalizer.NormalizeRegion(region) ?? "us";
-
-            return await _db.SeriesCacheEntries
-                .AsNoTracking()
-                // COALESCE form — SQLite EF can't translate Nullable.GetValueOrDefault (it throws,
-                // and the caller's best-effort catch then silently disables this cache).
-                .OrderByDescending(entry => entry.LastFetchedAt ?? entry.UpdatedAt)
-                .FirstOrDefaultAsync(entry =>
-                    entry.SeriesNameNormalized == normalizedName &&
-                    entry.Region == normalizedRegion);
-        }
-
-        public async Task<SeriesCacheEntry?> GetCachedSeriesByAsinAsync(string asin, string region)
-        {
-            var normalizedAsin = NormalizeAsin(asin);
-            if (string.IsNullOrWhiteSpace(normalizedAsin))
-            {
-                return null;
-            }
-
-            var normalizedRegion = AudiobookIdentifierNormalizer.NormalizeRegion(region) ?? "us";
-
-            return await _db.SeriesCacheEntries
-                .AsNoTracking()
-                // COALESCE form — SQLite EF can't translate Nullable.GetValueOrDefault (it throws,
-                // and the caller's best-effort catch then silently disables this cache).
-                .OrderByDescending(entry => entry.LastFetchedAt ?? entry.UpdatedAt)
-                .FirstOrDefaultAsync(entry =>
-                    entry.SeriesAsin != null &&
-                    entry.SeriesAsin.ToUpper() == normalizedAsin &&
-                    entry.Region == normalizedRegion);
-        }
-
-        public async Task<SeriesCacheEntry> UpsertCachedSeriesAsync(SeriesCacheEntry seriesCacheEntry)
-        {
-            ArgumentNullException.ThrowIfNull(seriesCacheEntry);
-
-            var normalizedName = NormalizeSeriesName(seriesCacheEntry.SeriesName);
-            var normalizedRegion = AudiobookIdentifierNormalizer.NormalizeRegion(seriesCacheEntry.Region) ?? "us";
-            var normalizedAsin = NormalizeAsin(seriesCacheEntry.SeriesAsin);
-
-            SeriesCacheEntry? existing = null;
-
-            if (!string.IsNullOrWhiteSpace(normalizedAsin))
-            {
-                existing = await _db.SeriesCacheEntries.FirstOrDefaultAsync(entry =>
-                    entry.SeriesAsin != null &&
-                    entry.SeriesAsin.ToUpper() == normalizedAsin &&
-                    entry.Region == normalizedRegion);
-            }
-
-            if (existing == null && !string.IsNullOrWhiteSpace(normalizedName))
-            {
-                existing = await _db.SeriesCacheEntries.FirstOrDefaultAsync(entry =>
-                    entry.SeriesNameNormalized == normalizedName &&
-                    entry.Region == normalizedRegion);
-            }
-
-            var now = DateTime.UtcNow;
-            if (existing == null)
-            {
-                existing = new SeriesCacheEntry
-                {
-                    CreatedAt = now
-                };
-
-                _db.SeriesCacheEntries.Add(existing);
-            }
-
-            existing.SeriesName = string.IsNullOrWhiteSpace(seriesCacheEntry.SeriesName)
-                ? (string.IsNullOrWhiteSpace(existing.SeriesName) ? normalizedName : existing.SeriesName)
-                : seriesCacheEntry.SeriesName.Trim();
-            existing.SeriesNameNormalized = string.IsNullOrWhiteSpace(normalizedName)
-                ? NormalizeSeriesName(existing.SeriesName)
-                : normalizedName;
-            existing.SeriesAsin = string.IsNullOrWhiteSpace(normalizedAsin)
-                ? existing.SeriesAsin
-                : normalizedAsin;
-            existing.Region = normalizedRegion;
-            existing.ImageUrl = seriesCacheEntry.ImageUrl ?? existing.ImageUrl;
-            existing.Description = seriesCacheEntry.Description ?? existing.Description;
-
-            if (seriesCacheEntry.CatalogBooks != null)
-            {
-                existing.CatalogBooks = seriesCacheEntry.CatalogBooks;
-            }
-
-            existing.LastFetchedAt = seriesCacheEntry.LastFetchedAt ?? existing.LastFetchedAt ?? now;
-            existing.UpdatedAt = now;
-
-            await _db.SaveChangesAsync();
-            return existing;
-        }
-
         private static string NormalizeAsin(string? value)
         {
             if (string.IsNullOrWhiteSpace(value)) return string.Empty;
@@ -434,22 +255,7 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
             return new string(value.Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
         }
 
-        private static string NormalizeAuthorName(string? value)
-        {
-            if (string.IsNullOrWhiteSpace(value))
-            {
-                return string.Empty;
-            }
-
-            var cleaned = new string(value
-                .Where(character => char.IsLetterOrDigit(character) || char.IsWhiteSpace(character))
-                .ToArray());
-            var parts = cleaned.Split(
-                new[] { ' ', '\t', '\n', '\r' },
-                StringSplitOptions.RemoveEmptyEntries);
-
-            return string.Join(' ', parts).ToLowerInvariant();
-        }
+        private static string NormalizeAuthorName(string? value) => AuthorNameKey.Of(value);
 
         public async Task SaveChangesAsync(System.Threading.CancellationToken ct = default)
         {

@@ -90,6 +90,18 @@ namespace Listenarr.Application.Audiobooks.Contracts.Repositories
             string? newImageUrl,
             CancellationToken ct = default) => Task.FromResult(false);
         Task<string?> GetAuthorAsinByNameAsync(string name);
+        /// <summary>
+        /// The ASIN the catalogue cache holds for every author it has resolved, keyed by
+        /// <see cref="Listenarr.Application.Audiobooks.Catalog.AuthorNameKey"/>.
+        ///
+        /// <para>
+        /// Two columns and no cached catalog: an author's CatalogBooks runs to hundreds of
+        /// books of JSON, and the library listing asks this once per request. The single-name
+        /// form above reads every audiobook row to answer, which is why it is not used here.
+        /// </para>
+        /// </summary>
+        Task<IReadOnlyDictionary<string, string>> GetAuthorAsinsByNameAsync(
+            CancellationToken ct = default);
         Task<AuthorCacheEntry?> GetCachedAuthorByNameAsync(string name, string region);
         Task<AuthorCacheEntry?> GetCachedAuthorByAsinAsync(string asin, string region);
         Task<AuthorCacheEntry> UpsertCachedAuthorAsync(AuthorCacheEntry authorCacheEntry);

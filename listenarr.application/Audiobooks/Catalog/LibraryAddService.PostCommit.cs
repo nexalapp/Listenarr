@@ -6,8 +6,7 @@ public partial class LibraryAddService
 {
     private async Task TryPublishPreparedImagesAsync(
         Audiobook audiobook,
-        PreparedLibraryImage preparedImage,
-        IReadOnlyList<string> preparedAuthorImages)
+        PreparedLibraryImage preparedImage)
     {
         var fallbackImageUrl = audiobook.ImageUrl;
         try
@@ -42,11 +41,6 @@ public partial class LibraryAddService
                 exception,
                 "Audiobook {AudiobookId} was added, but its prepared cover image could not be published",
                 audiobook.Id);
-        }
-
-        foreach (var authorImageKey in preparedAuthorImages)
-        {
-            await PublishAuthorImageAsync(authorImageKey);
         }
     }
 

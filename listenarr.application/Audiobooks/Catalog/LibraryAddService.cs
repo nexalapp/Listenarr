@@ -27,7 +27,6 @@ namespace Listenarr.Application.Audiobooks.Catalog
         private readonly IImageCacheService _imageCacheService;
         private readonly ILogger<LibraryAddService> _logger;
         private readonly IQualityProfileService _qualityProfileService;
-        private readonly AudibleService _audibleService;
         private readonly IConfigurationService _configurationService;
         private readonly IFileNamingService _fileNamingService;
         private readonly IRootFolderService _rootFolderService;
@@ -46,7 +45,6 @@ namespace Listenarr.Application.Audiobooks.Catalog
             IImageCacheService imageCacheService,
             ILogger<LibraryAddService> logger,
             IQualityProfileService qualityProfileService,
-            AudibleService audibleService,
             IConfigurationService configurationService,
             IFileNamingService fileNamingService,
             IRootFolderService rootFolderService,
@@ -64,7 +62,6 @@ namespace Listenarr.Application.Audiobooks.Catalog
             _imageCacheService = imageCacheService;
             _logger = logger;
             _qualityProfileService = qualityProfileService;
-            _audibleService = audibleService;
             _configurationService = configurationService;
             _fileNamingService = fileNamingService;
             _rootFolderService = rootFolderService;
@@ -171,8 +168,6 @@ namespace Listenarr.Application.Audiobooks.Catalog
                 firstIsbn,
                 cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
-            var preparedAuthorImages = await EnrichAuthorAsinsAsync(audiobook, cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
 
             var result = await _mutationCoordinator.ExecuteExclusiveAsync(
                 token => CommitAsync(
@@ -180,7 +175,6 @@ namespace Listenarr.Application.Audiobooks.Catalog
                     metadata,
                     request,
                     preparedImage,
-                    preparedAuthorImages,
                     token),
                 cancellationToken);
             if (!result.Added)
@@ -191,10 +185,7 @@ namespace Listenarr.Application.Audiobooks.Catalog
             // The audiobook and its Added history event are now durably committed.
             // Permanent image publication and notifications are post-commit effects and may
             // not turn this success into an API failure.
-            await TryPublishPreparedImagesAsync(
-                audiobook,
-                preparedImage,
-                preparedAuthorImages);
+            await TryPublishPreparedImagesAsync(audiobook, preparedImage);
             await TrySendAddedNotificationAsync(audiobook);
             await TryPublishAddedAsync(audiobook);
             // Whatever this book's author and series have that the library does not is
@@ -289,7 +280,6 @@ namespace Listenarr.Application.Audiobooks.Catalog
             AudibleBookMetadata metadata,
             LibraryAddOperationRequest request,
             PreparedLibraryImage preparedImage,
-            IReadOnlyList<string> preparedAuthorImages,
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();

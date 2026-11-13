@@ -114,6 +114,10 @@ namespace Listenarr.Application.Audiobooks.Catalog
             // holds can be told apart from one still worth searching for.
             var availability = await _releaseChecks.GetAllAsync();
 
+            // Which author Audible means by each name. Adding a book no longer waits on
+            // that answer - see ResolveAuthorAsins below - so it is matched here instead.
+            var authorAsinsByName = await _audiobookRepository.GetAuthorAsinsByNameAsync();
+
             return audiobooks.Select(a =>
             {
                 filesByAudiobookId.TryGetValue(a.Id, out var files);
@@ -188,7 +192,7 @@ namespace Listenarr.Application.Audiobooks.Catalog
                     Formats = AudiobookFormats.Describe(files),
                     Quality = a.Quality,
                     QualityProfileId = a.QualityProfileId,
-                    AuthorAsins = a.AuthorAsins?.ToArray(),
+                    AuthorAsins = ResolveAuthorAsins(a.Authors, a.AuthorAsins, authorAsinsByName),
                     Wanted = wanted,
                     Unobtainable = unobtainable,
                     UnobtainableReason = unobtainable ? availabilityCheck?.Detail : null,
@@ -232,5 +236,53 @@ namespace Listenarr.Application.Audiobooks.Catalog
             }).ToList();
         }
 
+        /// <summary>
+        /// One ASIN per author name, written in step with the names so the portrait at an
+        /// index belongs to the author at that index.
+        ///
+        /// <para>
+        /// Adding a book used to resolve this inline: a paginated Audible search and a
+        /// details call for every author, on the hot path of every import, to decorate the
+        /// author groups in the header search. Measured on this library it was around ten
+        /// minutes a book and it held the acquisition queue to eight books an hour. The
+        /// catalogue cache fills in the background from the same names, so the answer is
+        /// matched here instead - which also answers for every book added before its author
+        /// had ever been looked up.
+        /// </para>
+        ///
+        /// <para>
+        /// The cache is preferred over what the book carries because the stored list was
+        /// appended to, not indexed: an author who resolved to nobody left no gap, so every
+        /// later name answered to the wrong ASIN. A name the cache does not know falls back
+        /// to the stored value at that index, which is what was shown before.
+        /// </para>
+        /// </summary>
+        private static string[]? ResolveAuthorAsins(
+            IReadOnlyList<string>? authors,
+            IReadOnlyList<string>? stored,
+            IReadOnlyDictionary<string, string> asinsByName)
+        {
+            if (authors == null || authors.Count == 0)
+            {
+                return stored?.ToArray();
+            }
+
+            var resolved = new string[authors.Count];
+            var any = false;
+            for (var index = 0; index < authors.Count; index++)
+            {
+                if (!asinsByName.TryGetValue(AuthorNameKey.Of(authors[index]), out var asin)
+                    && stored != null
+                    && index < stored.Count)
+                {
+                    asin = stored[index];
+                }
+
+                resolved[index] = asin?.Trim() ?? string.Empty;
+                any |= resolved[index].Length > 0;
+            }
+
+            return any ? resolved : null;
+        }
     }
 }

@@ -401,58 +401,16 @@ namespace Listenarr.Tests.Features.Api.Features.Library
         }
 
         [Fact]
-        public async Task AddToLibrary_BlockedAuthorLookupDoesNotBlockUnrelatedFilesystemMutation()
+        public async Task AddToLibrary_AsksAudibleNothingAboutTheAuthors()
         {
-            using var httpClient = new HttpClient();
-            var audible = new Mock<AudibleService>(
-                httpClient,
-                NullLogger<AudibleService>.Instance);
-            var lookupEntered = new TaskCompletionSource(
-                TaskCreationOptions.RunContinuationsAsynchronously);
-            var releaseLookup = new TaskCompletionSource(
-                TaskCreationOptions.RunContinuationsAsynchronously);
-            audible
-                .Setup(service => service.LookupAuthorAsync("Slow Author", "us"))
-                .Returns(async () =>
-                {
-                    lookupEntered.SetResult();
-                    await releaseLookup.Task;
-                    return null;
-                });
-            await ReinitializeAsync(builder =>
-                builder.WithSingleton<AudibleService>(audible.Object));
-
-            var addTask = _provider.GetRequiredService<LibraryController>().AddToLibrary(
-                new LibraryController.AddToLibraryRequest
-                {
-                    Metadata = new AudibleBookMetadata
-                    {
-                        Title = "Slow Enrichment",
-                        Authors = ["Slow Author"]
-                    },
-                    Monitored = true
-                });
-            await lookupEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-
-            var unrelatedMutationCompleted = false;
-            await _provider
-                .GetRequiredService<IFilesystemMutationCoordinator>()
-                .ExecuteExclusiveAsync(_ =>
-                {
-                    unrelatedMutationCompleted = true;
-                    return Task.CompletedTask;
-                })
-                .WaitAsync(TimeSpan.FromSeconds(5));
-
-            Assert.True(unrelatedMutationCompleted);
-            Assert.False(addTask.IsCompleted);
-            releaseLookup.SetResult();
-            Assert.IsType<OkObjectResult>(await addTask);
-        }
-
-        [Fact]
-        public async Task AddToLibrary_NullAuthors_UsesUniformEnrichmentPipelineWithoutLookup()
-        {
+            // Adding a book used to resolve every author against Audible before it could be
+            // committed: a paginated search and a details call each. Measured on the live
+            // instance that was around ten minutes a book, and it held the acquisition queue
+            // to eight books an hour with all four runners sitting in "grabbing".
+            //
+            // Nothing the add produces needs the answer - the ASINs pick a portrait for the
+            // author groups in the header search - so the catalogue cache fills in the
+            // background and the library listing matches names to it when it is read.
             using var httpClient = new HttpClient();
             var audible = new Mock<AudibleService>(
                 MockBehavior.Strict,
@@ -468,70 +426,19 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                     Metadata = new AudibleBookMetadata
                     {
                         Title = "No Author Enrichment",
-                        Authors = null
+                        Authors = ["Alice Author", "Bob Author"]
                     },
                     Monitored = true
                 });
 
             Assert.IsType<OkObjectResult>(result);
-            var audiobook = Assert.Single(
-                await _audiobookRepository.GetAllAsync());
-            Assert.NotNull(audiobook.AuthorAsins);
-            Assert.Empty(audiobook.AuthorAsins);
+            // The strict mock would already have thrown; said out loud because it is the
+            // whole point of the test rather than a side effect of the setup.
             audible.Verify(
                 service => service.LookupAuthorAsync(
                     It.IsAny<string>(),
                     It.IsAny<string>()),
                 Times.Never);
-        }
-
-        [Fact]
-        public async Task AddToLibrary_AuthorEnrichment_NormalizesDeduplicatesAndBoundsLookups()
-        {
-            using var httpClient = new HttpClient();
-            var audible = new Mock<AudibleService>(
-                httpClient,
-                NullLogger<AudibleService>.Instance);
-            audible.Setup(service => service.LookupAuthorAsync(
-                    It.IsAny<string>(),
-                    "us"))
-                .ReturnsAsync((AuthorLookupItem?)null);
-            await ReinitializeAsync(builder =>
-                builder.WithSingleton<AudibleService>(audible.Object));
-            var authors = new List<string>
-            {
-                " ",
-                " Alice Author ",
-                "alice author"
-            };
-            authors.AddRange(Enumerable.Range(0, 40)
-                .Select(index => $"Author {index:00}"));
-
-            var result = await _provider
-                .GetRequiredService<LibraryController>()
-                .AddToLibrary(new LibraryController.AddToLibraryRequest
-                {
-                    Metadata = new AudibleBookMetadata
-                    {
-                        Title = "Bounded Author Enrichment",
-                        Authors = authors
-                    },
-                    Monitored = true
-                });
-
-            Assert.IsType<OkObjectResult>(result);
-            audible.Verify(service => service.LookupAuthorAsync(
-                "Alice Author",
-                "us"), Times.Once);
-            audible.Verify(service => service.LookupAuthorAsync(
-                "alice author",
-                "us"), Times.Never);
-            audible.Verify(service => service.LookupAuthorAsync(
-                It.IsAny<string>(),
-                "us"), Times.Exactly(32));
-            audible.Verify(service => service.LookupAuthorAsync(
-                "Author 31",
-                "us"), Times.Never);
         }
 
         [Fact]
