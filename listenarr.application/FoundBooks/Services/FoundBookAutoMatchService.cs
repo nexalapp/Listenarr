@@ -131,7 +131,7 @@ namespace Listenarr.Application.FoundBooks.Services
                 match.Metadata.Asin,
                 match.Metadata.Title,
                 match.Metadata.Authors?.FirstOrDefault(),
-                match.Metadata.Source,
+                match.Source ?? match.Metadata.Source,
                 match.Metadata.ImageUrl,
                 match.HighConfidence ? SureConfidence : NearConfidence), cancellationToken);
             logger.LogInformation(

@@ -43,6 +43,13 @@ namespace Listenarr.Domain.Common
             }
 
             name = Regex.Replace(name, @"^(track|chapter|disc|cd|part|pt)\s*\d+[\s\-_\.]*", "", RegexOptions.IgnoreCase);
+            // A number with a letter after it is still a track number: rips split an
+            // opening into "00a" and "00b" beside "01".."39". Stripping only the digits
+            // left "a Operation Brushfire" and "b Operation Brushfire" as stems of their
+            // own, so one book arrived as three rows - two of one file each, reporting
+            // 1 of 41 and 2 of 41 parts, beside the 39 that were really there. The letter
+            // only counts when a separator follows it, so "1984 Orwell" is untouched.
+            name = Regex.Replace(name, @"^\d+[a-z][\s\-_\.]+", "", RegexOptions.IgnoreCase);
             name = Regex.Replace(name, @"^\d+[\s\-_\.]*", "", RegexOptions.IgnoreCase);
             name = Regex.Replace(name, @"[\s\-_]*(part|track|chapter|disc|cd|pt)\s*\d+$", "", RegexOptions.IgnoreCase);
 

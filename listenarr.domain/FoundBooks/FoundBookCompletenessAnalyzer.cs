@@ -99,7 +99,14 @@ namespace Listenarr.Domain.FoundBooks
                 }
             }
 
-            CheckNumbering(files, negatives, positives, neutrals);
+            // Part numbering is a question about a set of files, and one file is not a
+            // set. A lone m4b carries a track total because it has 52 chapters in it,
+            // and counting the file against that read "1 of 52 parts" on a complete
+            // fifteen-hour book - a negative, which then outvoted everything below.
+            if (files.Count > 1)
+            {
+                CheckNumbering(files, negatives, positives, neutrals);
+            }
 
             if (files.Count == 1)
             {

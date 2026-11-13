@@ -20,7 +20,23 @@ using Listenarr.Domain.FoundBooks;
 namespace Listenarr.Application.FoundBooks.Contracts
 {
     /// <summary>What the catalogue says a found book is, and how sure the match is.</summary>
-    public sealed record FoundBookCatalogueMatch(AudibleBookMetadata Metadata, bool HighConfidence, string Reason);
+    /// <param name="Metadata">The catalogue record the match points at.</param>
+    /// <param name="HighConfidence">Whether this was certain enough to act on unattended.</param>
+    /// <param name="Reason">Why this record, in words, for the page.</param>
+    /// <param name="Source">
+    /// Which catalogue answered, as the coordinator reports it.
+    ///
+    /// <para>
+    /// Taken from the coordinator rather than from the record's own Source field, which
+    /// is often unset: fifteen matched rows carried an ASIN and no source at all, and
+    /// the page filled the gap by printing "Audible" regardless of who had answered.
+    /// </para>
+    /// </param>
+    public sealed record FoundBookCatalogueMatch(
+        AudibleBookMetadata Metadata,
+        bool HighConfidence,
+        string Reason,
+        string? Source = null);
 
     /// <summary>
     /// Finds the catalogue record for a found book without a person in the loop. High

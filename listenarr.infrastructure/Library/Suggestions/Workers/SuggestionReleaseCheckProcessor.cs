@@ -278,18 +278,36 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
 
             while (!cancellationToken.IsCancellationRequested)
             {
-                while (running.Count < ceiling && _work.TryDequeue(out var queued))
+                // The list goes stale while the runners are still working it.
+                //
+                // A cycle serves until the queue drains, which against two thousand books
+                // is days - so the staleness check at the top of the cycle, which is what
+                // picks up newly due books and changed settings, did not run again for as
+                // long as that took. Switching the metered index on changed nothing for
+                // fifteen minutes and would have changed nothing for days: the books it
+                // made eligible could not get into a list nothing was rebuilding.
+                //
+                // So the cycle ends when its list is stale and hands back to the next one,
+                // which rebuilds from what is true now. In flight work is finished first;
+                // a runner is never abandoned mid-book.
+                var stale = _workBuiltAt is { } built
+                    && timeProvider.GetUtcNow().UtcDateTime - built > WorkListLifetime;
+
+                if (!stale)
                 {
-                    _lastCheckAt = timeProvider.GetUtcNow().UtcDateTime;
-                    running.Add(RunOneAsync(queued, settings.PrepareReleasesEnabled, cancellationToken));
+                    while (running.Count < ceiling && _work.TryDequeue(out var queued))
+                    {
+                        _lastCheckAt = timeProvider.GetUtcNow().UtcDateTime;
+                        running.Add(RunOneAsync(queued, settings.PrepareReleasesEnabled, cancellationToken));
+                    }
                 }
 
                 _upcoming = [.. _work];
 
                 if (running.Count == 0)
                 {
-                    // Nothing in flight and nothing queued: the list is spent. The cycle
-                    // ends and the next one rebuilds it.
+                    // Nothing in flight, and either nothing queued or a list too old to
+                    // trust. The cycle ends and the next one rebuilds it.
                     return;
                 }
 

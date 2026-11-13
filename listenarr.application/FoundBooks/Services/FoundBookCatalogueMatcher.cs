@@ -47,10 +47,12 @@ namespace Listenarr.Application.FoundBooks.Services
             if (!string.IsNullOrWhiteSpace(row.DetectedAsin))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var (byAsin, _) = await metadataCoordinator.FetchMetadataAsync(row.DetectedAsin, sources, null, region);
+                var (byAsin, byAsinSource) = await metadataCoordinator.FetchMetadataAsync(row.DetectedAsin, sources, null, region);
                 if (byAsin != null)
                 {
-                    return new FoundBookCatalogueMatch(byAsin, true, $"ASIN {row.DetectedAsin} from the files' tags.");
+                    return new FoundBookCatalogueMatch(
+                        byAsin, true, $"ASIN {row.DetectedAsin} from the files' tags.",
+                        byAsin.Source ?? byAsinSource);
                 }
             }
 
@@ -108,7 +110,7 @@ namespace Listenarr.Application.FoundBooks.Services
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            var (metadata, _) = await metadataCoordinator.FetchMetadataAsync(candidate.Asin, sources, null, region);
+            var (metadata, metadataSource) = await metadataCoordinator.FetchMetadataAsync(candidate.Asin, sources, null, region);
             if (metadata == null)
             {
                 return null;
@@ -122,7 +124,8 @@ namespace Listenarr.Application.FoundBooks.Services
                 high,
                 high
                     ? $"Title and author agree with {candidate.Asin}."
-                    : $"Nearest catalogue result is {candidate.Asin}; not exact.");
+                    : $"Nearest catalogue result is {candidate.Asin}; not exact.",
+                metadata.Source ?? metadataSource);
         }
     }
 }

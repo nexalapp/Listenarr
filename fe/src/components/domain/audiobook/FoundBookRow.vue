@@ -98,8 +98,7 @@
           </div>
           <div class="fr-status-sub">
             <template v-if="label === 'matched'"
-              >{{ match.selectedMatch.metadataSource ?? 'Audible' }} ·
-              {{ pct }} confidence</template
+              >{{ sourceLabel }}{{ pct }} confidence</template
             >
             <template v-else
               >{{ match.candidates.length }} candidate{{
@@ -336,6 +335,19 @@ const label = computed(() =>
   confidenceLabel(match.value.selectedMatch ? match.value.confidence : null),
 )
 const pct = computed(() => `${Math.round((match.value.confidence ?? 0) * 100)}%`)
+
+/**
+ * Which catalogue this match came from, when that is known.
+ *
+ * It used to read "Audible" whenever nothing was recorded, which is a claim and not a
+ * default: fifteen matched rows had no source at all, and three of those came from
+ * somewhere that had no ASIN to give. Saying nothing is the honest version of not
+ * knowing.
+ */
+const sourceLabel = computed(() => {
+  const source = match.value.selectedMatch?.metadataSource
+  return source ? `${source} · ` : ''
+})
 const coverUrl = computed(() => match.value.selectedMatch?.imageUrl ?? null)
 
 const folderLabel = computed(() => {

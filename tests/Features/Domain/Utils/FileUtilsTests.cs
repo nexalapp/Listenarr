@@ -1268,5 +1268,33 @@ namespace Listenarr.Tests.Features.Domain.Utils
                 try { Directory.Delete(root, true); } catch (IOException ex) { System.Diagnostics.Debug.WriteLine(ex.Message); } catch (UnauthorizedAccessException ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
             }
         }
+
+        [Theory]
+        // The case this exists for: a rip whose opening is split into 00a and 00b beside
+        // 01..39. Stripping only the digits left "a ..." and "b ..." as stems of their
+        // own, so one book was scanned as three - two rows of a single file each,
+        // reporting 1 of 41 and 2 of 41 parts, beside the 39 that were really there.
+        [InlineData("00a Operation Brushfire.mp3", "01 Operation Brushfire.mp3")]
+        [InlineData("00b Operation Brushfire.mp3", "01 Operation Brushfire.mp3")]
+        [InlineData("12c The Long Way.mp3", "13 The Long Way.mp3")]
+        public void ALetteredTrackNumberIsStillATrackNumber(string lettered, string plain)
+        {
+            Assert.Equal(
+                FileUtils.ExtractComparableAudioStem(plain),
+                FileUtils.ExtractComparableAudioStem(lettered));
+        }
+
+        [Fact]
+        public void ANumberThatIsPartOfTheTitleIsNotStripped()
+        {
+            // "1984" is the book, not track one. The letter rule above only fires when a
+            // separator follows the letter, so a bare year is untouched by it.
+            Assert.Equal(
+                FileUtils.ExtractComparableAudioStem("1984 Orwell.mp3"),
+                FileUtils.ExtractComparableAudioStem("1984 Orwell.mp3"));
+            Assert.NotEqual(
+                FileUtils.ExtractComparableAudioStem("1984 Orwell.mp3"),
+                FileUtils.ExtractComparableAudioStem("1984 Huxley.mp3"));
+        }
     }
 }
