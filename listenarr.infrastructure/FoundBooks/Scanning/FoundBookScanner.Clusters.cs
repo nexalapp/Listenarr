@@ -229,7 +229,8 @@ namespace Listenarr.Infrastructure.FoundBooks.Scanning
                         p?.ChapterCount ?? 0,
                         p?.TrackNumber,
                         p?.TrackTotal,
-                        o.ChapterNumberHint);
+                        o.ChapterNumberHint,
+                        o.File.Length);
                 })
                 .ToList();
             var verdict = FoundBookCompletenessAnalyzer.Analyze(observations, declared);

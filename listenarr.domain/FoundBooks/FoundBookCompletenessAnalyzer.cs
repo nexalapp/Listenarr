@@ -29,7 +29,8 @@ namespace Listenarr.Domain.FoundBooks
         int ChapterCount,
         int? TrackNumber,
         int? TrackTotal,
-        int? SequenceHint);
+        int? SequenceHint,
+        long LengthBytes = 0);
 
     public sealed record FoundBookCompletenessVerdict(FoundBookCompleteness Completeness, string Reason);
 
@@ -56,6 +57,34 @@ namespace Listenarr.Domain.FoundBooks
 
         private const double DeclaredTolerance = 0.03;
         private const double SingleFileMinimumSeconds = 20 * 60;
+
+        /// <summary>
+        /// The slowest bit rate a real recording is ever stored at, with room to spare.
+        /// Speech at 16 kbps is already poor; nothing is half of that.
+        /// </summary>
+        private const double LowestBelievableBitsPerSecond = 8_000;
+
+        /// <summary>
+        /// Whether a file's declared length can be true at its size.
+        ///
+        /// <para>
+        /// A truncated or headerless MP3 makes ffprobe guess from a bit rate it never
+        /// confirms, and the guess can be wild: one 230 KB file in this library reported
+        /// ten hours and fifty-five minutes, which is forty-seven bits a second. Taken at
+        /// face value it read as a complete book - a whole one, in a quarter of a
+        /// megabyte - and stood beside the thirty-nine real parts as though it were one
+        /// of them.
+        /// </para>
+        /// </summary>
+        private static bool Believable(FoundBookAudioObservation file) =>
+            file.LengthBytes <= 0
+            || file.DurationSeconds <= 0
+            || file.LengthBytes * 8d / file.DurationSeconds >= LowestBelievableBitsPerSecond;
+
+        private static string Megabytes(long bytes) =>
+            bytes >= 1024 * 1024
+                ? $"{bytes / (1024d * 1024d):0.#} MB"
+                : $"{Math.Max(1, bytes / 1024d):0} KB";
 
         public static FoundBookCompletenessVerdict Analyze(
             IReadOnlyList<FoundBookAudioObservation> files,
@@ -115,9 +144,16 @@ namespace Listenarr.Domain.FoundBooks
                 {
                     positives.Add($"One file with {only.ChapterCount} chapters.");
                 }
-                else if (only.DurationSeconds >= SingleFileMinimumSeconds)
+                else if (only.DurationSeconds >= SingleFileMinimumSeconds && Believable(only))
                 {
                     positives.Add($"One file, {Clock(only.DurationSeconds)}.");
+                }
+                else if (only.DurationSeconds >= SingleFileMinimumSeconds)
+                {
+                    // The duration cannot be true at that size, so nothing here is known.
+                    neutrals.Add(
+                        $"One file claiming {Clock(only.DurationSeconds)} in {Megabytes(only.LengthBytes)}; "
+                        + "the length is not believable.");
                 }
                 else
                 {

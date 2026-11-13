@@ -31,8 +31,43 @@ namespace Listenarr.Tests.Features.Domain.FoundBooks
             int? total = null,
             int? hint = null,
             int chapters = 0,
-            bool failed = false) =>
-            new(name, failed, seconds, chapters, track, total, hint);
+            bool failed = false,
+            long bytes = 0) =>
+            new(name, failed, seconds, chapters, track, total, hint, bytes);
+
+        [Fact]
+        public void ALoneFileWhoseLengthItsSizeCannotSupportIsNotComplete()
+        {
+            // Measured: 230 KB reporting ten hours fifty-five minutes - forty-seven bits
+            // a second, from a truncated MP3 ffprobe guessed at. Believed, it read as a
+            // whole book in a quarter of a megabyte and stood beside the thirty-nine real
+            // parts as one of them.
+            var verdict = FoundBookCompletenessAnalyzer.Analyze(
+                [File("00a Operation Brushfire.mp3", seconds: 39354, bytes: 235_788)], null);
+
+            Assert.Equal(FoundBookCompleteness.Unknown, verdict.Completeness);
+            Assert.Contains("not believable", verdict.Reason, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void ALoneFileWhoseLengthItsSizeDoesSupportIsComplete()
+        {
+            // The ordinary case this must not break: a real m4b, 847 MB for 15h 21m.
+            var verdict = FoundBookCompletenessAnalyzer.Analyze(
+                [File("The Price of Honor.m4b", seconds: 55262, bytes: 887_583_138)], null);
+
+            Assert.Equal(FoundBookCompleteness.Complete, verdict.Completeness);
+        }
+
+        [Fact]
+        public void ALoneFileWithNoSizeRecordedIsJudgedOnItsLengthAlone()
+        {
+            // Size is optional on the observation; absent, it cannot contradict anything.
+            var verdict = FoundBookCompletenessAnalyzer.Analyze(
+                [File("whole.m4b", seconds: 40000)], null);
+
+            Assert.Equal(FoundBookCompleteness.Complete, verdict.Completeness);
+        }
 
         [Fact]
         public void NumberedRunThatCloses_IsComplete()
@@ -197,5 +232,6 @@ namespace Listenarr.Tests.Features.Domain.FoundBooks
         [InlineData("", null)]
         public void Parse_ReadsTheFormsRipsUse(string text, int? expected) =>
             Assert.Equal(expected, DeclaredLengthParser.Parse(text));
+
     }
 }
