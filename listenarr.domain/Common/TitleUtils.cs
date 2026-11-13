@@ -15,38 +15,89 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 
 namespace Listenarr.Domain.Common
 {
     public class TitleUtils
     {
+        private static readonly Regex BracketedContent =
+            new(@"\[.*?\]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex ParenthesisedContent =
+            new(@"\(.*?\)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex BracedContent =
+            new(@"\{.*?\}", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex Separators =
+            new(@"[\-_\.]+", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex FormatWords =
+            new(@"\b(mp3|m4a|m4b|flac|aac|ogg|opus|320|256|128|v0|v2|audiobook|unabridged|abridged)\b",
+                RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RepeatedSpace =
+            new(@"\s+", RegexOptions.Compiled);
+
+        /// <summary>
+        /// Titles already reduced. The reduction is seven regex passes over one string and
+        /// the function is pure, so the same title never has to be reduced twice.
+        ///
+        /// <para>
+        /// This is not a micro-optimisation. The download queue poller scores every item
+        /// the client reports against every download on record, and each score that is not
+        /// an id match reduces both titles: measured on this instance, 6,134 history
+        /// entries against 5,078 downloads is on the order of thirty million reductions per
+        /// poll, every few seconds. It saturated the thread pool, and the acquisition
+        /// runners - whose work is almost all awaiting - were left unscheduled for ten
+        /// minutes at a time, which showed up as four books an hour rather than as load.
+        /// </para>
+        ///
+        /// <para>
+        /// Bounded, and cleared rather than evicted one at a time: the cost of forgetting
+        /// is recomputing a title, and a library's worth of distinct titles sits far below
+        /// the cap anyway.
+        /// </para>
+        /// </summary>
+        private static readonly ConcurrentDictionary<string, string> NormalizedTitles =
+            new(StringComparer.Ordinal);
+
+        private const int MaxNormalizedTitles = 50_000;
+
         public static string NormalizeTitle(string title)
         {
             if (string.IsNullOrWhiteSpace(title))
                 return string.Empty;
 
+            if (NormalizedTitles.TryGetValue(title, out var memoized))
+            {
+                return memoized;
+            }
+
             // Remove ALL bracketed content [anything] - more robust than specific patterns
-            var result = Regex.Replace(title, @"\[.*?\]", "", RegexOptions.IgnoreCase);
+            var result = BracketedContent.Replace(title, "");
 
             // Remove ALL parentheses content (anything) - handles unknown quality/group indicators
-            result = Regex.Replace(result, @"\(.*?\)", "", RegexOptions.IgnoreCase);
+            result = ParenthesisedContent.Replace(result, "");
 
             // Remove curly braces content {anything}
-            result = Regex.Replace(result, @"\{.*?\}", "", RegexOptions.IgnoreCase);
+            result = BracedContent.Replace(result, "");
 
             // Remove common separators and replace with spaces
-            result = Regex.Replace(result, @"[\-_\.]+", " ", RegexOptions.IgnoreCase);
+            result = Separators.Replace(result, " ");
 
             // Remove common quality/format indicators that might not be in brackets
-            result = Regex.Replace(result, @"\b(mp3|m4a|m4b|flac|aac|ogg|opus|320|256|128|v0|v2|audiobook|unabridged|abridged)\b", "", RegexOptions.IgnoreCase);
+            result = FormatWords.Replace(result, "");
 
             // Normalize multiple spaces to single spaces
-            result = Regex.Replace(result, @"\s+", " ");
+            result = RepeatedSpace.Replace(result, " ");
 
             // Remove trailing/leading spaces, dashes, etc.
             result = result.Trim(' ', '-', '.', ',');
 
+            if (NormalizedTitles.Count >= MaxNormalizedTitles)
+            {
+                NormalizedTitles.Clear();
+            }
+
+            NormalizedTitles[title] = result;
             return result;
         }
 

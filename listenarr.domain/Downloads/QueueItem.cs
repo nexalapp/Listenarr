@@ -115,7 +115,19 @@ namespace Listenarr.Domain.Downloads
             return (QueueItem)MemberwiseClone();
         }
 
-        public int GetMatchScore(Download download)
+        /// <summary>
+        /// What this job's own identifiers say about a download, and nothing about its
+        /// title.
+        ///
+        /// <para>
+        /// Split out of <see cref="GetMatchScore"/> so the queue poller can resolve a job
+        /// by id without reducing any titles. Reducing one is seven regex passes, and the
+        /// poller would otherwise do it for every download on record against every item the
+        /// client reports - which on this instance was 6,134 against 5,078, every few
+        /// seconds, and starved the thread pool that the acquisition runners await on.
+        /// </para>
+        /// </summary>
+        public int GetIdentityMatchScore(Download download)
         {
             if (download == null)
             {
@@ -141,6 +153,22 @@ namespace Listenarr.Domain.Downloads
                 string.Equals(torrentHash, Id, StringComparison.OrdinalIgnoreCase))
             {
                 return 3;
+            }
+
+            return 0;
+        }
+
+        public int GetMatchScore(Download download)
+        {
+            if (download == null)
+            {
+                return 0;
+            }
+
+            var identity = GetIdentityMatchScore(download);
+            if (identity > 0)
+            {
+                return identity;
             }
 
             if (TitleUtils.TitlesExactlyMatch(download.Title, Title))

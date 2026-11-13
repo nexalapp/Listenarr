@@ -285,6 +285,14 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
             }
         }
 
+        /// <summary>
+        /// Failures already reported. Static because the adapter is scoped - a field on it
+        /// would forget between polls, which is the whole problem.
+        /// </summary>
+        private static readonly HashSet<string> Reported = new(StringComparer.Ordinal);
+
+        private const int MaxReported = 8192;
+
         private void LogFailedHistoryEntry(
             DownloadClientConfiguration client,
             string surface,
@@ -293,6 +301,30 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
             if (entry.Outcome != NzbgetHistoryOutcome.Failed)
             {
                 return;
+            }
+
+            // Said once per failure, not once per poll. NZBGet keeps its whole history -
+            // 6,134 entries here, 948 of them failures - and the queue is read every few
+            // seconds, so repeating the list wrote 2,842 warnings every ten minutes and
+            // buried everything else in the log.
+            var key = string.Join(
+                '\u001f',
+                client.Id ?? client.Name ?? client.Type ?? string.Empty,
+                entry.CanonicalNzbId ?? string.Empty,
+                entry.RawStatus ?? string.Empty);
+            lock (Reported)
+            {
+                // Cleared rather than evicted one at a time: forgetting costs one repeated
+                // line per entry, which is not worth a second data structure to avoid.
+                if (Reported.Count >= MaxReported)
+                {
+                    Reported.Clear();
+                }
+
+                if (!Reported.Add(key))
+                {
+                    return;
+                }
             }
 
             logger.LogWarning(

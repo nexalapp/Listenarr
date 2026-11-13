@@ -33,8 +33,27 @@ namespace Listenarr.Application.Downloads.Queue
                 return null;
             }
 
-            var matches = candidateDownloads
+            var ofThisClient = candidateDownloads
                 .Where(download => download.DownloadClientId == client.Id)
+                .ToList();
+
+            // Identity first, and on its own. A score of 3 or better is one of the three id
+            // equalities at the top of GetMatchScore; everything below that reduces both
+            // titles through seven regexes. Scoring the whole list to find the one row that
+            // already carries this job's id made the poll quadratic: 6,134 items the client
+            // reported against 5,078 downloads on record, every few seconds, which saturated
+            // the thread pool and left the acquisition runners' continuations unscheduled
+            // for ten minutes at a time.
+            //
+            // Nothing is decided differently. An id match always outranked a title match in
+            // the ordering below, so finding one here returns what the full sort returned.
+            var byIdentity = MatchByIdentity(queueItem, ofThisClient);
+            if (byIdentity != null)
+            {
+                return byIdentity;
+            }
+
+            var matches = ofThisClient
                 .Select(download => new
                 {
                     Download = download,
@@ -63,6 +82,35 @@ namespace Listenarr.Application.Downloads.Queue
             }
 
             return bestMatch.Download;
+        }
+
+        /// <summary>
+        /// The download this client job belongs to, decided by id alone.
+        ///
+        /// <para>
+        /// The newest wins where more than one row carries the id, which is the order the
+        /// full scoring used. Null means no row claims it and the titles have to be read.
+        /// </para>
+        /// </summary>
+        private static Download? MatchByIdentity(QueueItem queueItem, List<Download> candidates)
+        {
+            const int IdentityScore = 3;
+
+            Download? best = null;
+            foreach (var download in candidates)
+            {
+                if (queueItem.GetIdentityMatchScore(download) < IdentityScore)
+                {
+                    continue;
+                }
+
+                if (best is null || download.StartedAt > best.StartedAt)
+                {
+                    best = download;
+                }
+            }
+
+            return best;
         }
 
         /// <summary>

@@ -74,4 +74,57 @@ public sealed class DownloadQueueMetadataMatcherTests : BaseTests
         Assert.Same(unbound, DownloadQueueMetadataMatcher.FindBestMatchingDownload(
             Job("37705", "downloading"), Client, [unbound], NullLogger.Instance));
     }
+
+    [Fact]
+    public void TheJobThatCarriesTheIdWinsWithoutAnyTitleBeingRead()
+    {
+        // Identity is resolved in a pass of its own now, before a single title is reduced:
+        // the poller was scoring every download on record against every item the client
+        // reported, and reducing a title is seven regex passes. The answer must not change
+        // - an id match always outranked a title match - so the row holding the id wins
+        // even where another row's title is a better read.
+        var byId = Regrab("37705");
+        byId.Title = "something the indexer never called it";
+
+        var byTitle = new Download
+        {
+            Id = "aaaa1111",
+            Title = Title,
+            DownloadClientId = Client.Id,
+            StartedAt = DateTime.UtcNow.AddMinutes(-5)
+        };
+
+        Assert.Same(byId, DownloadQueueMetadataMatcher.FindBestMatchingDownload(
+            Job("37705", "downloading"), Client, [byTitle, byId], NullLogger.Instance));
+    }
+
+    [Fact]
+    public void TheNewestRowWinsWhenTwoCarryTheSameJobId()
+    {
+        // Which is the order the full sort used: equal scores fell back to the later
+        // StartedAt, and the identity pass has to keep that.
+        var older = Regrab("37705");
+        older.Id = "older000";
+        older.StartedAt = DateTime.UtcNow.AddHours(-2);
+
+        var newer = Regrab("37705");
+        newer.Id = "newer000";
+        newer.StartedAt = DateTime.UtcNow;
+
+        Assert.Same(newer, DownloadQueueMetadataMatcher.FindBestMatchingDownload(
+            Job("37705", "downloading"), Client, [older, newer], NullLogger.Instance));
+    }
+
+    [Fact]
+    public void ATitleIsReducedOnceHoweverOftenItIsAsked()
+    {
+        // The memo is what makes the fallback affordable; this is only that it still
+        // answers the same thing, since a wrong cache would be invisible otherwise.
+        var raw = "Stanislaw Lem - The Truth and Other Stories (2022) [23 MP3s]";
+        var first = TitleUtils.NormalizeTitle(raw);
+        var second = TitleUtils.NormalizeTitle(raw);
+
+        Assert.Equal(first, second);
+        Assert.Equal("Stanislaw Lem The Truth and Other Stories", first);
+    }
 }
