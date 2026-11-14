@@ -101,6 +101,11 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
                 && entry.StartedAt >= since) >= DownloadFailurePolicy.MaxAutomaticAttemptsPerDay;
         }
 
+        /// <summary>
+        /// One book's check out of a set already in hand. The sweep below pairs every
+        /// library book with its check, so it loads the set once rather than querying per
+        /// book; SendForAsync wants a single row and asks for that one instead.
+        /// </summary>
         private static SuggestionRelease? CheckFor(
             IReadOnlyDictionary<string, SuggestionRelease> checks, string asin) =>
             checks.TryGetValue(asin.Trim(), out var check) ? check : null;
@@ -123,8 +128,12 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
 
             // The same two states the sweep refuses. A release the free indexes could not
             // resolve has nothing to send, and asking anyway spends a runner to be told so.
+            //
+            // By ASIN, not the whole table. This read the entire stored-check set - 26,041
+            // rows and growing with every book checked - to pick one row out of it, once
+            // per grab and four runners at a time. Nothing else here wants the rest of it.
             var check = audiobook.Asin is { Length: > 0 } asin
-                ? CheckFor(await checks.GetAllAsync(cancellationToken), asin)
+                ? await checks.GetAsync(asin.Trim(), cancellationToken)
                 : null;
             if (check is null
                 || check.Preparation == ReleasePreparationState.NeedsMeteredIndex

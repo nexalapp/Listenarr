@@ -31,10 +31,13 @@ namespace Listenarr.Application.Downloads.Processing
                 .Select(c => c.Id)
                 .ToHashSet();
 
-            var allDownloads = await downloadRepository.GetAllAsync();
-            return allDownloads
-                .Any(d => d.AudiobookId == audiobookId &&
-                          (d.Status == DownloadStatus.Queued ||
+            // One book's rows, from the database. This used to materialise every download
+            // on record - 5,632 of them, growing by a couple of hundred an hour now that
+            // grabbing is not starved - to ask whether one book had a live one, once per
+            // grab. The filter is the same; it is applied where the rows are.
+            var active = await downloadRepository.GetByAudiobookIdAsync(audiobookId);
+            return active
+                .Any(d => (d.Status == DownloadStatus.Queued ||
                            d.Status == DownloadStatus.Downloading ||
                            d.Status == DownloadStatus.ImportPending) &&
                           (string.Equals(d.DownloadClientId, DirectDownloadMetadataKeys.ClientId, StringComparison.OrdinalIgnoreCase) ||
