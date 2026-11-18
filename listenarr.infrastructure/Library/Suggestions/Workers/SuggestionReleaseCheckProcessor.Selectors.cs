@@ -115,16 +115,22 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
             // duplicate here gave it to whichever section the feed happened to yield
             // first, which is the opposite of "the first section it appears in the grab
             // order".
+            // Keyed by what the book actually offers, not by Audible alone. Requiring an
+            // ASIN here dropped 607 of the 868 books the Newly posted boards carried -
+            // postings whose titles hold a format or a narrator, which Amazon has no entry
+            // for and which an indexer does not need one to find. The check searches on
+            // title and authors; the key only has to name the book consistently.
             return discovered
-                .Where(pair => !string.IsNullOrWhiteSpace(pair.Book.Asin))
+                .Select(pair => (pair.Book, pair.SourceKey, Key: SuggestionKey.For(pair.Book)))
+                .Where(pair => !string.IsNullOrWhiteSpace(pair.Key))
                 .Where(pair => !dueOnly
-                    || IsDue(pair.Book.Asin!.Trim(), pair.SourceKey, checks, now, order, notFoundRecheck)
-                    || NeedsGrab(pair.Book.Asin!.Trim(), checks, mayUseMeteredIndex))
+                    || IsDue(pair.Key, pair.SourceKey, checks, now, order, notFoundRecheck)
+                    || NeedsGrab(pair.Key, checks, mayUseMeteredIndex))
                 .Select(pair => new AvailabilityCheckTarget(
-                    pair.Book.Asin!.Trim(), pair.Book.Title, pair.Book.Authors,
+                    pair.Key, pair.Book.Title, pair.Book.Authors,
                     pair.Book.SeriesNumber, pair.Book.Runtime, SourceKey: pair.SourceKey,
                     Book: pair.Book,
-                    NeedsCheck: IsDue(pair.Book.Asin!.Trim(), pair.SourceKey, checks, now, order, notFoundRecheck)));
+                    NeedsCheck: IsDue(pair.Key, pair.SourceKey, checks, now, order, notFoundRecheck)));
         }
 
         /// <summary>A followed list's key, as auto-grab and the grab-order modal key it.</summary>

@@ -29,8 +29,10 @@ namespace Listenarr.Application.Audiobooks.Suggestions
         /// the book reads as still unchecked, which is what it is.
         /// </summary>
         private static SuggestedBook WithRelease(SuggestedBook book, IReadOnlyDictionary<string, SuggestionRelease> checks) =>
-            book.Asin is { Length: > 0 } asin
-            && checks.TryGetValue(asin.Trim(), out var check)
+            // By key: a book with no ASIN is checked like any other, so the page has to be
+            // able to find its answer or it reads as unchecked for ever.
+            SuggestionKey.For(book) is { Length: > 0 } key
+            && checks.TryGetValue(key, out var check)
             && check.Status != SuggestionReleaseStatus.Unknown
                 ? book with
                 {

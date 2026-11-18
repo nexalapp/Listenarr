@@ -104,7 +104,11 @@ namespace Listenarr.Application.Audiobooks.Suggestions
         {
             if (string.IsNullOrWhiteSpace(asin))
             {
-                throw new ArgumentException("A book is checked by its ASIN.", nameof(asin));
+                // Its key, which is its ASIN where it has one and something derived where
+                // it does not - see SuggestionKey. Nothing below sends it to an indexer:
+                // the query is built from the title and authors a few lines down. It names
+                // the book so an answer can be stored against it and found again.
+                throw new ArgumentException("A book is checked by its key.", nameof(asin));
             }
 
             var query = SuggestionReleaseMatch.QueryFor(title, authors);

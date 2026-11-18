@@ -76,6 +76,65 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
         }
 
         [Fact]
+        public void ABookWithNoAsinStillReachesTheQueue()
+        {
+            // Of the 868 books the Newly posted boards offered, 607 carried no ASIN -
+            // "The Running Man [M4B]", "Tarzan and the Golden Lion [Read by David Stifel]".
+            // Requiring one dropped them before anything looked at them, and nothing about
+            // fetching a post needs Amazon to have an entry for it: the check searches on
+            // the title and authors.
+            var noAsin = new SuggestedBook(
+                null, "The Running Man [M4B]", null, ["Stephen King"], [], null, null,
+                "english", null, [], null, null, null, null,
+                "https://abook.link/topic/12345", null, null, null, null, null);
+
+            var targets = SuggestionReleaseCheckProcessor
+                .DueInDiscover([(noAsin, "abook:9")], Checks(), Now, NoOrder, Week)
+                .ToList();
+
+            var target = Assert.Single(targets);
+            Assert.Equal("abook:9", target.SourceKey);
+            Assert.Equal("The Running Man [M4B]", target.Title);
+            Assert.False(string.IsNullOrWhiteSpace(target.Asin));
+        }
+
+        [Fact]
+        public void ABookWithNoIdentifierAtAllIsStillNamedByItsTitle()
+        {
+            // No ASIN, no ISBN, no link. It is still a book with a title and an author,
+            // which is all the check searches on, so it is still worth asking about.
+            var bare = new SuggestedBook(
+                null, "Boston Jackie", null, ["Someone"], [], null, null,
+                "english", null, [], null, null, null, null, null, null, null, null, null, null);
+
+            var target = Assert.Single(SuggestionReleaseCheckProcessor
+                .DueInDiscover([(bare, "abook:4")], Checks(), Now, NoOrder, Week));
+
+            Assert.StartsWith("book:", target.Asin, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void AKeyIsStableAndAnAsinIsLeftAlone()
+        {
+            // Every row already stored answers to a bare ASIN, so a book that has one must
+            // key to exactly that or every past check is orphaned.
+            var withAsin = new SuggestedBook(
+                "B0123456789", "Title", null, ["Author"], [], null, null, "english", null, [],
+                null, null, null, null, "https://abook.link/topic/1", null, null, null, null, null);
+            Assert.Equal("B0123456789", SuggestionKey.For(withAsin));
+
+            var byLink = new SuggestedBook(
+                null, "Title", null, ["Author"], [], null, null, "english", null, [],
+                null, null, null, null, "https://abook.link/topic/1", null, null, null, null, null);
+            Assert.Equal(SuggestionKey.For(byLink), SuggestionKey.For(byLink));
+            Assert.StartsWith("link:", SuggestionKey.For(byLink), StringComparison.Ordinal);
+
+            // Two different posts must not collide.
+            var otherLink = byLink with { Link = "https://abook.link/topic/2" };
+            Assert.NotEqual(SuggestionKey.For(byLink), SuggestionKey.For(otherLink));
+        }
+
+        [Fact]
         public void TheLibrarysOwnMissingBooksAreNotAFollowedList()
         {
             // They are checked first whatever the order says, so they carry no key - and

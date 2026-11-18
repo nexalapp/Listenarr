@@ -90,12 +90,14 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
                 var fromThisSource = 0;
                 foreach (var book in books)
                 {
-                    if (string.IsNullOrWhiteSpace(book.Asin) || !seen.Add(book.Asin.Trim()))
+                    // By key, so a book Audible has no entry for is still a candidate.
+                    var key = SuggestionKey.For(book);
+                    if (string.IsNullOrWhiteSpace(key) || !seen.Add(key))
                     {
                         continue;
                     }
 
-                    if (!found.TryGetValue(book.Asin.Trim(), out var release)
+                    if (!found.TryGetValue(key, out var release)
                         || release.Status != SuggestionReleaseStatus.Found)
                     {
                         continue;
@@ -103,7 +105,7 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
 
                     fromThisSource++;
                     candidates.Add(new AutoGrabCandidate(
-                        book.Asin.Trim(),
+                        key,
                         book,
                         source.Kind,
                         label,
@@ -260,7 +262,10 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
             var book = candidate.Book;
             return new AudibleBookMetadata
             {
-                Asin = candidate.Asin,
+                // The book's own ASIN, never the candidate's key: a derived key names the
+                // suggestion for the queue's bookkeeping and must not be written into the
+                // library as though Audible had issued it.
+                Asin = book.Asin,
                 Title = book.Title,
                 Subtitle = book.Subtitle,
                 Authors = [.. book.Authors ?? []],
