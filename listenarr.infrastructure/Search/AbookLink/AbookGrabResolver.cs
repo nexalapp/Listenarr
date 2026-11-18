@@ -99,7 +99,7 @@ namespace Listenarr.Infrastructure.Search.AbookLink
                 var budget = await _thanks.TryReserveAsync(topicId, ct);
                 if (!budget.Granted || budget.ReservationId is not { } reservation)
                 {
-                    return Failed(topicId, "Say thanks", budget.Reason
+                    return Failed(topicId, AbookGrabStages.SayThanks, budget.Reason
                         ?? "The abook.link thank budget is spent for now.", post, thanked);
                 }
 

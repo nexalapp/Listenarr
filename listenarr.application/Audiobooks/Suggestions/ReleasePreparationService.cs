@@ -155,7 +155,14 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             // budget is empty almost always.
             var transient = attempts.Any(attempt =>
                 attempt.Failure is NzbResolutionFailure.BudgetExhausted
-                    or NzbResolutionFailure.Unavailable);
+                    or NzbResolutionFailure.Unavailable)
+                // Nor is a spent thank allowance. It refills on the hour and the grab
+                // never reached an index to have an attempt recorded, so the test above
+                // cannot see it: measured 2026-11-17, 91 books in half an hour were
+                // written off permanently reading "120 thanks in the last hour, which is
+                // the configured limit of 120" - releases sitting right there, condemned
+                // by a shortage that lasts minutes.
+                || string.Equals(grab.Stage, AbookGrabStages.SayThanks, StringComparison.Ordinal);
 
             var state = notAsked
                 ? ReleasePreparationState.NeedsMeteredIndex

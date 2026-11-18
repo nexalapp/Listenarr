@@ -20,6 +20,16 @@ using Listenarr.Application.Search.Nzb;
 
 namespace Listenarr.Application.Search.Contracts
 {
+    /// <summary>The stages a grab can fail at, named so a caller can tell them apart.</summary>
+    public static class AbookGrabStages
+    {
+        /// <summary>
+        /// The thank budget had nothing left. It refills every hour, so this says the book
+        /// has not been asked for yet - never that nobody holds it.
+        /// </summary>
+        public const string SayThanks = "Say thanks";
+    }
+
     /// <summary>
     /// Everything that happened while turning a topic into a downloadable NZB.
     ///

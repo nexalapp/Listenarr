@@ -252,6 +252,27 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
                 Preparation = prepared
             };
 
+        [Fact]
+        public async Task Prepare_WhenTheThankAllowanceIsSpent_IsRetryableNotCondemned()
+        {
+            // The allowance refills on the hour, so a book it turned away has not been
+            // asked for - it is emphatically not a book nobody holds. Measured on the live
+            // instance 2026-11-17: 91 books in half an hour were written off permanently
+            // reading "120 thanks in the last hour, which is the configured limit of 120",
+            // and Unresolvable is terminal, so none of them would ever have been retried.
+            Found("B1", AbookResult(1));
+            _grabs
+                .Setup(g => g.ResolveAsync(1, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new AbookGrabResult(
+                    1, false, AbookGrabStages.SayThanks,
+                    "120 thanks in the last hour, which is the configured limit of 120.",
+                    false, new AbookPost { SearchString = "payload" }, null, null, null));
+
+            var state = await BuildService().PrepareAsync("B1");
+
+            Assert.Equal(ReleasePreparationState.NotPrepared, state);
+        }
+
         private void Resolves(int topicId, string nzbUrl, string via, string search = "payload") =>
             _grabs
                 .Setup(g => g.ResolveAsync(topicId, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
