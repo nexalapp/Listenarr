@@ -54,13 +54,22 @@ namespace Listenarr.Application.Audiobooks.Suggestions
         /// The backfill passes true; adding a book by hand leaves the default, because that
         /// failure is one the person is tracking.
         /// </remarks>
+        /// <param name="audiobook"></param>
+        /// <param name="cancellationToken"></param>
+        /// <param name="automatic"></param>
+        /// <param name="releaseKey">
+        /// The key the check stored its answer under, where it is not the book's own ASIN -
+        /// see SuggestionKey. A book abook.link carries that Audible has no entry for has
+        /// no ASIN to look itself up by, and the release found for it would be unreachable.
+        /// </param>
         Task<bool> GrabStoredAsync(
             Audiobook audiobook,
             CancellationToken cancellationToken = default,
-            bool automatic = false);
+            bool automatic = false,
+            string? releaseKey = null);
     }
 
-    public sealed class SuggestionReleaseService(
+    public sealed partial class SuggestionReleaseService(
         ISearchService search,
         IIndexerRepository indexers,
         IQualityProfileService qualityProfiles,
@@ -209,68 +218,6 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                         : $"No confident match from {string.Join(", ", answered)} for \"{query}\".",
                 CheckedAt = DateTime.UtcNow
             }, cancellationToken);
-        }
-
-        public async Task<bool> GrabStoredAsync(
-            Audiobook audiobook,
-            CancellationToken cancellationToken = default,
-            bool automatic = false)
-        {
-            ArgumentNullException.ThrowIfNull(audiobook);
-            if (string.IsNullOrWhiteSpace(audiobook.Asin))
-            {
-                return false;
-            }
-
-            var stored = await store.GetAsync(audiobook.Asin.Trim(), cancellationToken);
-            if (stored is not { Status: SuggestionReleaseStatus.Found, ProtectedResult: { Length: > 0 } protectedResult })
-            {
-                // Returning a bare false here is how a book came to be added, monitored
-                // and silently never downloaded: the caller discarded the answer and the
-                // run reported itself clean.
-                logger.LogInformation(
-                    "No stored release to grab for '{Title}' ({Asin}): {Reason}",
-                    audiobook.Title,
-                    audiobook.Asin,
-                    stored is null ? "it has never been checked"
-                        : stored.Status != SuggestionReleaseStatus.Found
-                            ? $"its last check said {stored.Status}"
-                            : "the check found one but kept no payload");
-                return false;
-            }
-
-            var result = JsonSerializer.Deserialize<IndexerSearchResult>(secrets.Unprotect(protectedResult))
-                ?? throw new InvalidOperationException("The stored release could not be read.");
-
-            // Prepared ahead of time: the NZB is already in hand, so this is a send and
-            // nothing more. The download path still resolves the forum reference itself
-            // when nothing was prepared, which is what used to happen every time.
-            if (stored.Preparation == ReleasePreparationState.Ready
-                && stored.ProtectedNzbUrl is { Length: > 0 } preparedUrl)
-            {
-                result.NzbUrl = secrets.Unprotect(preparedUrl);
-            }
-
-            var candidate = TrustedDownloadCandidateFactory.Create(SearchResultConverters.ToSearchResult(result));
-
-            var downloadId = await downloads.SendToDownloadClientAsync(
-                candidate,
-                null,
-                audiobook.Id,
-                allowBlockedRelease: false,
-                automatic);
-            if (string.IsNullOrEmpty(downloadId))
-            {
-                logger.LogWarning(
-                    "The download client accepted nothing for '{Title}' ({Asin}) from {Indexer}: {Release}",
-                    audiobook.Title, audiobook.Asin, stored.IndexerName, stored.ReleaseTitle);
-                return false;
-            }
-
-            logger.LogInformation(
-                "Grabbed the release found for suggested book '{Title}' ({Asin}) from {Indexer}: {Release} -> download {DownloadId}",
-                audiobook.Title, audiobook.Asin, stored.IndexerName, stored.ReleaseTitle, downloadId);
-            return true;
         }
 
         /// <summary>

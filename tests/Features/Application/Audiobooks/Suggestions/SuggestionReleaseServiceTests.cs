@@ -684,5 +684,36 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
             Assert.Equal(2_000_000_000, release.SizeBytes);
         }
 
+
+        [Fact]
+        public async Task ABookWithNoAsinFindsItsReleaseByTheKeyItWasStoredUnder()
+        {
+            // abook.link carries books Audible has no entry for. The check files its answer
+            // under a derived key; without handing that back, the add succeeded, the book
+            // sat monitored and the release found for it was never sent - which is what the
+            // live instance did: "Added ... (ASIN: null) ... (sent: False)".
+            //
+            // The contrast is the whole test. Given the key, the lookup hits and the send
+            // is attempted - it gets as far as rejecting this stub's payload, which is
+            // further than a book with no ASIN could ever reach before. Given no key, it
+            // returns at the first line without looking at anything.
+            _stored["link:abc123def4567890"] = new SuggestionRelease
+            {
+                Asin = "link:abc123def4567890",
+                Status = SuggestionReleaseStatus.Found,
+                ReleaseTitle = "Stephen King - Thinner [M4B]",
+                ProtectedResult = "protected:{}",
+                IndexerName = "Abook.link"
+            };
+            var service = Build();
+            var book = new Audiobook { Id = 4242, Asin = null, Title = "Thinner" };
+
+            await Assert.ThrowsAsync<DownloadClientSubmissionException>(() =>
+                service.GrabStoredAsync(
+                    book, CancellationToken.None, automatic: true, releaseKey: "link:abc123def4567890"));
+
+            Assert.False(await service.GrabStoredAsync(book, CancellationToken.None, automatic: true));
+        }
+
     }
 }

@@ -96,9 +96,12 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
             var asked = new List<bool>();
             var releases = new Mock<ISuggestionReleaseService>();
             releases
+                // Every argument spelled out: an optional parameter added to this method
+                // is source-compatible but setup-incompatible, so a shorter expression
+                // tree silently stops matching and the mock returns default.
                 .Setup(r => r.GrabStoredAsync(
-                    It.IsAny<Audiobook>(), It.IsAny<CancellationToken>(), It.IsAny<bool>()))
-                .ReturnsAsync((Audiobook _, CancellationToken _, bool automatic) =>
+                    It.IsAny<Audiobook>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<string?>()))
+                .ReturnsAsync((Audiobook _, CancellationToken _, bool automatic, string? _) =>
                 {
                     asked.Add(automatic);
                     return true;
@@ -441,8 +444,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
             var releases = new Mock<ISuggestionReleaseService>();
             releases
                 .Setup(r => r.GrabStoredAsync(
-                    It.IsAny<Audiobook>(), It.IsAny<CancellationToken>(), It.IsAny<bool>()))
-                .ReturnsAsync((Audiobook book, CancellationToken _, bool _) => onGrab(book));
+                    It.IsAny<Audiobook>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<string?>()))
+                .ReturnsAsync((Audiobook book, CancellationToken _, bool _, string? _) => onGrab(book));
 
             return new AutoGrabBackfillService(
                 library.Object,

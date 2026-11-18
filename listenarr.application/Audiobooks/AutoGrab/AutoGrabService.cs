@@ -174,6 +174,9 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
                     new LibraryAddOperationRequest
                     {
                         Metadata = MetadataFor(candidate),
+                        // What the check filed its answer under, which for a book with no
+                        // ASIN is not anything the new library row can be looked up by.
+                        ReleaseKey = candidate.Asin,
                         Monitored = true,
                         AutoSearch = true,
                         // Nobody asked for this book; a followed list offered it. Its

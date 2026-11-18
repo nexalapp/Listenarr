@@ -196,7 +196,8 @@ namespace Listenarr.Application.Audiobooks.Catalog
 
             if (request.AutoSearch && request.Monitored)
             {
-                result.DownloadSent = await TryGrabStoredReleaseAsync(audiobook, request.Automatic, cancellationToken);
+                result.DownloadSent = await TryGrabStoredReleaseAsync(
+                    audiobook, request.Automatic, request.ReleaseKey, cancellationToken);
             }
 
             _logger.LogInformation(
@@ -219,6 +220,7 @@ namespace Listenarr.Application.Audiobooks.Catalog
         private async Task<bool> TryGrabStoredReleaseAsync(
             Audiobook audiobook,
             bool automatic,
+            string? releaseKey,
             CancellationToken cancellationToken)
         {
             if (_suggestionReleases == null)
@@ -231,7 +233,8 @@ namespace Listenarr.Application.Audiobooks.Catalog
                 // The answer matters: a false here is a book added and monitored that
                 // nothing will ever download, and discarding it is how eighty-two of
                 // them accumulated without a single line in the log.
-                if (await _suggestionReleases.GrabStoredAsync(audiobook, cancellationToken, automatic))
+                if (await _suggestionReleases.GrabStoredAsync(
+                        audiobook, cancellationToken, automatic, releaseKey))
                 {
                     return true;
                 }

@@ -46,6 +46,13 @@ namespace Listenarr.Application.Audiobooks.Contracts
         /// </summary>
         public bool Automatic { get; set; }
 
+        /// <summary>
+        /// The key a stored release for this book was filed under, when it is not the
+        /// book's own ASIN. Set by the auto-grab path for a suggestion that carries no
+        /// ASIN; null everywhere else, where the ASIN answers for it.
+        /// </summary>
+        public string? ReleaseKey { get; set; }
+
         public string? DestinationPath { get; set; }
 
         /// <summary>
