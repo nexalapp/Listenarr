@@ -49,22 +49,38 @@ namespace Listenarr.Application.Audiobooks.Suggestions
 
         public HeldBooks(
             IEnumerable<Audiobook> library,
+            IReadOnlySet<int> ownedIds,
             IReadOnlyDictionary<int, List<AudiobookSeriesMembership>> memberships,
             IEnumerable<string> ignoredKeys,
             IReadOnlySet<string>? languages,
             IReadOnlyList<AuthorAlias>? aliases = null)
         {
+            // ownedIds is required rather than optional on purpose: a caller that forgot
+            // it would silently get the old meaning back, which is the bug it exists to end.
+            ArgumentNullException.ThrowIfNull(ownedIds);
             _ignored = new HashSet<string>(ignoredKeys, StringComparer.Ordinal);
             _languages = languages;
             _aliases = aliases ?? [];
             foreach (var book in library)
             {
-                if (!string.IsNullOrWhiteSpace(book.Asin))
+                // Owning a book and wanting one are not the same state. A monitored record
+                // with no audio is a want: the jar is on the shelf and it is empty. Counting
+                // it as held hid the book from the discovery tabs and, because the queue
+                // reads the same answer, dropped it from the work list the moment it was
+                // added - so a book found and added but not yet sent could never be offered
+                // again. This is the same line AudiobookWantedEvaluator draws.
+                //
+                // It gates what the shelf *answers for*, and nothing else. A book you want
+                // and have not received still says this is an author and a series you
+                // follow, which is why the counts below are outside it.
+                var owned = ownedIds.Contains(book.Id) || !string.IsNullOrWhiteSpace(book.FilePath);
+
+                if (owned && !string.IsNullOrWhiteSpace(book.Asin))
                 {
                     _asins.Add(book.Asin.Trim());
                 }
 
-                foreach (var isbn in book.Isbn ?? [])
+                foreach (var isbn in owned ? book.Isbn ?? [] : [])
                 {
                     var digits = SuggestionNames.Digits(isbn);
                     if (digits.Length > 0)
@@ -74,12 +90,12 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                 }
 
                 var key = SuggestionNames.TitleAuthorKey(book.Title, book.Authors);
-                if (key != null)
+                if (owned && key != null)
                 {
                     _titleAuthorKeys.Add(key);
                 }
 
-                if (SuggestionNames.MatchKey(book.Title, book.Authors, _aliases) is { } match)
+                if (owned && SuggestionNames.MatchKey(book.Title, book.Authors, _aliases) is { } match)
                 {
                     _matchKeys.Add(match);
                 }
@@ -104,7 +120,7 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                     CountKey(SeriesCounts, series);
                 }
 
-                foreach (var story in StoriesHeldBy(book, memberships))
+                foreach (var story in owned ? StoriesHeldBy(book, memberships) : [])
                 {
                     _stories.Add(story);
                 }

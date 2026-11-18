@@ -307,8 +307,9 @@ namespace Listenarr.Application.Audiobooks.Discover
             cancellationToken.ThrowIfCancellationRequested();
             var memberships = await repository.GetAllSeriesMembershipsGroupedByAudiobookIdAsync(cancellationToken);
             var dismissals = await repository.GetSuggestionDismissalsAsync(cancellationToken);
+            var owned = await repository.GetAudiobookIdsWithFilesAsync(cancellationToken);
             return new HeldBooks(
-                library, memberships, dismissals.Select(dismissal => dismissal.Key), languages, aliases);
+                library, owned, memberships, dismissals.Select(dismissal => dismissal.Key), languages, aliases);
         }
 
         private IDiscoverSourceReader ReaderFor(string source) =>

@@ -159,6 +159,19 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
             return true;
         }
 
+        public async Task<IReadOnlySet<int>> GetAudiobookIdsWithFilesAsync(CancellationToken ct = default)
+        {
+            // One column out of the file table, not the books: the question is only which
+            // ids appear in it at all.
+            var ids = await _db.AudiobookFiles
+                .AsNoTracking()
+                .Select(file => file.AudiobookId)
+                .Distinct()
+                .ToListAsync(ct);
+
+            return ids.ToHashSet();
+        }
+
         public async Task<string?> GetAuthorAsinByNameAsync(string name)
         {
             if (string.IsNullOrWhiteSpace(name)) return null;

@@ -89,6 +89,19 @@ namespace Listenarr.Application.Audiobooks.Contracts.Repositories
             string? expectedImageUrl,
             string? newImageUrl,
             CancellationToken ct = default) => Task.FromResult(false);
+        /// <summary>
+        /// The ids of books the shelf actually has audio for.
+        ///
+        /// <para>
+        /// Owning a book and wanting one are different states, and until now nothing
+        /// distinguished them here: a monitored record with no files read as held, so the
+        /// book was hidden from the discovery tabs and dropped from the acquisition queue
+        /// at once. Measured 2026-11-18: 107 books with a resolved, fetchable release were
+        /// stranded that way, because adding the record was itself what made them "held".
+        /// </para>
+        /// </summary>
+        Task<IReadOnlySet<int>> GetAudiobookIdsWithFilesAsync(CancellationToken ct = default);
+
         Task<string?> GetAuthorAsinByNameAsync(string name);
         /// <summary>
         /// The ASIN the catalogue cache holds for every author it has resolved, keyed by

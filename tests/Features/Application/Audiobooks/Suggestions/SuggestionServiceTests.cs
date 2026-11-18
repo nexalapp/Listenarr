@@ -40,9 +40,19 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
         private readonly List<AuthorCacheEntry> _authors = [];
         private readonly List<SeriesCacheEntry> _series = [];
 
+        /// <summary>Null means "the shelf holds every fixture book"; a set names them.</summary>
+        private HashSet<int>? _ownedIds;
+
         private SuggestionService BuildService()
         {
             _repository.Setup(r => r.GetAllAsync()).ReturnsAsync(_library);
+            // Which books the shelf has audio for. Every fixture book by default, because
+            // "Held" is what they mean; a test about wanting a book clears it. A book with
+            // no audio is a want, not a holding, and HeldBooks now draws that line.
+            _repository
+                .Setup(r => r.GetAudiobookIdsWithFilesAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => (IReadOnlySet<int>)(
+                    _ownedIds ?? _library.Select(book => book.Id).ToHashSet()));
             _repository
                 .Setup(r => r.GetAllSeriesMembershipsGroupedByAudiobookIdAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(_library
@@ -268,6 +278,32 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
             var snapshot = await BuildService().GetAsync();
 
             Assert.Empty(snapshot.Authors);
+        }
+
+        [Fact]
+        public async Task Get_StillOffersABookWantedButNeverReceived()
+        {
+            // The same shape as the test above, with one difference: the shelf has no
+            // audio for Leviathan Wakes. It is a want, not a holding - the jar is on the
+            // shelf and it is empty - so it is still offered, and the author still counts
+            // as one this library follows.
+            //
+            // Counting a want as held hid the book from the tabs and, because the
+            // acquisition queue reads the same answer, dropped it from the work list the
+            // moment the record was created. Measured 2026-11-18: 107 books with a
+            // resolved, fetchable release were stranded exactly so.
+            Held("Leviathan Wakes", "James S. A. Corey", asin: "B1");
+            _ownedIds = [];
+            CachedAuthor("James S. A. Corey",
+                Catalog("Leviathan Wakes", "James S. A. Corey", asin: "B1"),
+                Catalog("Caliban's War", "James S. A. Corey", asin: "B2"));
+
+            var snapshot = await BuildService().GetAsync();
+
+            var group = Assert.Single(snapshot.Authors);
+            Assert.Equal(
+                ["Caliban's War", "Leviathan Wakes"],
+                group.Missing.Select(book => book.Title).OrderBy(title => title).ToArray());
         }
 
         [Fact]

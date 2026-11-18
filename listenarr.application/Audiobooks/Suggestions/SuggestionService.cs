@@ -57,7 +57,8 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             cancellationToken.ThrowIfCancellationRequested();
             var memberships = await repository.GetAllSeriesMembershipsGroupedByAudiobookIdAsync(cancellationToken);
             var dismissals = await repository.GetSuggestionDismissalsAsync(cancellationToken);
-            var held = new HeldBooks(library, memberships, dismissals.Select(d => d.Key), languages, aliases);
+            var owned = await repository.GetAudiobookIdsWithFilesAsync(cancellationToken);
+            var held = new HeldBooks(library, owned, memberships, dismissals.Select(d => d.Key), languages, aliases);
 
             IReadOnlyDictionary<string, SuggestionRelease> checks = releases == null
                 ? new Dictionary<string, SuggestionRelease>()

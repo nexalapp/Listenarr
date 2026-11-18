@@ -50,6 +50,12 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Discover
         private DiscoverService BuildService()
         {
             _repository.Setup(r => r.GetAllAsync()).ReturnsAsync(_library);
+            // The shelf holds these: a book with no audio is a want, not a holding, and
+            // HeldBooks now draws that line. A fixture that means "already held" has to
+            // actually hold something.
+            _repository
+                .Setup(r => r.GetAudiobookIdsWithFilesAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => (IReadOnlySet<int>)_library.Select(b => b.Id).ToHashSet());
             _repository
                 .Setup(r => r.GetAllSeriesMembershipsGroupedByAudiobookIdAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new Dictionary<int, List<AudiobookSeriesMembership>>());
