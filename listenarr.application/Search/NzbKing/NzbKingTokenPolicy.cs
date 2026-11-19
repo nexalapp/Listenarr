@@ -98,6 +98,35 @@ namespace Listenarr.Application.Search.NzbKing
         /// </summary>
         public static bool CanSpend(int balance) => balance - 1 >= ReserveFloor;
 
+        /// <summary>The shortest rest after a refusal, and the longest.</summary>
+        public static readonly TimeSpan MinBackoff = TimeSpan.FromHours(1);
+        public static readonly TimeSpan MaxBackoff = TimeSpan.FromHours(24);
+
+        /// <summary>
+        /// How long to rest a key that NZBKing has just refused, doubling with each
+        /// refusal in a row: one hour, two, four, eight, sixteen, then a day.
+        ///
+        /// A refusal is the only true reading of the balance there is, and it says only
+        /// "not now". Asking again on the same schedule gets the same answer, which is how
+        /// a hundred drained keys came to produce a refusal every four minutes without end.
+        /// </summary>
+        public static TimeSpan BackoffFor(int consecutiveRefusals)
+        {
+            if (consecutiveRefusals <= 1)
+            {
+                return MinBackoff;
+            }
+
+            // Shifting rather than Math.Pow, and capped before the shift can overflow.
+            var doublings = Math.Min(consecutiveRefusals - 1, 16);
+            var ticks = MinBackoff.Ticks * (1L << doublings);
+            return ticks >= MaxBackoff.Ticks ? MaxBackoff : TimeSpan.FromTicks(ticks);
+        }
+
+        /// <summary>Whether a key is resting, and so must not be asked yet.</summary>
+        public static bool IsResting(DateTime? retryAfter, DateTime now) =>
+            retryAfter is { } until && until > now;
+
         /// <summary>
         /// When the next token lands, for telling an operator how long to wait.
         /// </summary>

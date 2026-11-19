@@ -71,6 +71,24 @@ namespace Listenarr.Domain.Search
         /// </summary>
         public DateTime? KeyDeletedAt { get; set; }
 
+        /// <summary>
+        /// How many times NZBKing has refused this key in a row. Cleared by any accepted
+        /// query, so a key that works again starts from nothing.
+        /// </summary>
+        public int ConsecutiveRefusals { get; set; }
+
+        /// <summary>
+        /// When this key may be tried again. A refusal means NZBKing has nothing for it,
+        /// and the estimate cannot tell us when that changes - so each refusal in a row
+        /// rests the key for longer rather than asking again on the same schedule and
+        /// being refused the same way.
+        ///
+        /// Measured 2026-11-19: with a flat six-hour wait, a hundred drained keys produced
+        /// about sixteen refusals an hour, every hour, indefinitely - 1,326 of them on
+        /// record and 813,515 requests turned away in between.
+        /// </summary>
+        public DateTime? RetryAfter { get; set; }
+
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
         public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;

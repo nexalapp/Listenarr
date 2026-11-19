@@ -79,4 +79,46 @@ public sealed class NzbKingKeyPoolTests : BaseTests
     {
         Assert.Empty(NzbKingKeyPool.SpendOrder([]));
     }
+
+    [Fact]
+    public void EachRefusalInARowRestsTheKeyForLonger()
+    {
+        // A refusal is the only true reading of a key's balance there is, and it says
+        // only "not now". Asking again on the same schedule gets the same answer:
+        // measured 2026-11-19, a hundred drained keys produced about sixteen refusals an
+        // hour, every hour, with 813,515 requests turned away in between.
+        Assert.Equal(TimeSpan.FromHours(1), NzbKingTokenPolicy.BackoffFor(1));
+        Assert.Equal(TimeSpan.FromHours(2), NzbKingTokenPolicy.BackoffFor(2));
+        Assert.Equal(TimeSpan.FromHours(4), NzbKingTokenPolicy.BackoffFor(3));
+        Assert.Equal(TimeSpan.FromHours(8), NzbKingTokenPolicy.BackoffFor(4));
+        Assert.Equal(TimeSpan.FromHours(16), NzbKingTokenPolicy.BackoffFor(5));
+    }
+
+    [Fact]
+    public void TheRestIsCappedSoAKeyIsNeverRetiredByArithmetic()
+    {
+        // A day is long enough to stop the churn and short enough that a key which comes
+        // back is found the same day. Nothing here may overflow into a wait of years.
+        Assert.Equal(NzbKingTokenPolicy.MaxBackoff, NzbKingTokenPolicy.BackoffFor(6));
+        Assert.Equal(NzbKingTokenPolicy.MaxBackoff, NzbKingTokenPolicy.BackoffFor(50));
+        Assert.Equal(NzbKingTokenPolicy.MaxBackoff, NzbKingTokenPolicy.BackoffFor(int.MaxValue));
+    }
+
+    [Fact]
+    public void AFirstRefusalIsTreatedAsOneHowOddTheCountIs()
+    {
+        Assert.Equal(NzbKingTokenPolicy.MinBackoff, NzbKingTokenPolicy.BackoffFor(0));
+        Assert.Equal(NzbKingTokenPolicy.MinBackoff, NzbKingTokenPolicy.BackoffFor(-3));
+    }
+
+    [Fact]
+    public void AKeyIsRestingUntilItsRetryTimePasses()
+    {
+        var now = new DateTime(2026, 11, 19, 12, 0, 0, DateTimeKind.Utc);
+
+        Assert.True(NzbKingTokenPolicy.IsResting(now.AddMinutes(1), now));
+        Assert.False(NzbKingTokenPolicy.IsResting(now, now));
+        Assert.False(NzbKingTokenPolicy.IsResting(now.AddMinutes(-1), now));
+        Assert.False(NzbKingTokenPolicy.IsResting(null, now));
+    }
 }

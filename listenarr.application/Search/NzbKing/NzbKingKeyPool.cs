@@ -23,7 +23,12 @@ namespace Listenarr.Application.Search.NzbKing
     /// <param name="Fingerprint">Ledger identity of the key; never the key itself.</param>
     /// <param name="Balance">Estimated balance, refills already accrued.</param>
     /// <param name="Deleted">Whether the key is retired and must not be spent.</param>
-    public readonly record struct NzbKingPoolMember(string Fingerprint, int Balance, bool Deleted);
+    /// <param name="Resting">
+    /// True while NZBKing's last refusal of this key is still being waited out. A refusal
+    /// is the only true reading of its balance there is, and it says only "not now".
+    /// </param>
+    public readonly record struct NzbKingPoolMember(
+        string Fingerprint, int Balance, bool Deleted, bool Resting = false);
 
     /// <summary>
     /// Decides which of several NZBKing keys a request should be charged to.

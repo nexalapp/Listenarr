@@ -144,10 +144,23 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
                     // NZBKing does not have.
                     state.EstimatedBalance = 0;
                     state.LastRefillAt = now;
+
+                    // And rest the key for longer with each refusal in a row. A flat wait
+                    // asks again on the same schedule and is refused the same way: measured
+                    // 2026-11-19, a hundred drained keys produced about sixteen refusals an
+                    // hour, every hour, with 813,515 requests turned away in between.
+                    state.ConsecutiveRefusals += 1;
+                    state.RetryAfter = now + NzbKingTokenPolicy.BackoffFor(state.ConsecutiveRefusals);
                 }
                 else if (outcome == NzbKingAccessOutcome.Spent)
                 {
                     state.LastSuccessfulUseAt = now;
+
+                    // One accepted query says the key is answering again, so the rest ends
+                    // and the next refusal starts counting from one rather than from where
+                    // the last run of them left off.
+                    state.ConsecutiveRefusals = 0;
+                    state.RetryAfter = null;
 
                     // A key that answers is not a key that is gone. This is the way back
                     // for a pool retired by the old reading of a 429, and it needs no
