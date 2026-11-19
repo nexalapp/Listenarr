@@ -76,6 +76,27 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
         }
 
         [Fact]
+        public void ABookReadyToSendIsServedBeforeOneThatOnlyNeedsChecking()
+        {
+            // Sending a resolved release takes seconds; a check takes about a minute. With
+            // rank as the only order, 112 books with a fetchable release sat behind 4,500
+            // unchecked ones - most of a day at the measured rate - and the queue managed
+            // three grabs an hour against a backlog it could have sent at once.
+            var checks = Checks(Check(
+                "READY1", SuggestionReleaseStatus.Found, Now, ReleasePreparationState.Ready));
+
+            var targets = SuggestionReleaseCheckProcessor
+                .DueInDiscover(
+                    [(Book("UNCHECKED1"), "abook:9"), (Book("READY1"), "abook:9")],
+                    checks, Now, NoOrder, Week)
+                .ToList();
+            var ordered = SuggestionReleaseCheckProcessor.InGrabOrder([], targets, NoOrder);
+
+            Assert.Equal("READY1", ordered[0].Asin);
+            Assert.False(ordered[0].NeedsCheck);
+        }
+
+        [Fact]
         public void ABookWithNoAsinStillReachesTheQueue()
         {
             // Of the 868 books the Newly posted boards offered, 607 carried no ASIN -

@@ -218,8 +218,22 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             return
             [
-                .. fromLibrary
-                    .Concat(followed.OrderBy(target => Rank(target.SourceKey, order)))
+                // A book that can be sent now goes before one that has only to be asked
+                // about. NeedsCheck is false exactly for a target the work list took
+                // because a release is already found and resolved for it, and sending that
+                // takes seconds where a check takes about a minute - so serving it first
+                // costs the checks almost nothing and turns a found book into a download
+                // the same cycle.
+                //
+                // Without this the order was list rank alone, and a resolved release sat
+                // wherever its section fell. Measured 2026-11-18: 112 books with a
+                // fetchable release waited behind 4,500 unchecked ones, which at 231
+                // checks an hour is most of a day, and the queue managed three grabs an
+                // hour while holding a backlog it could have sent at once.
+                .. fromLibrary.OrderBy(target => target.NeedsCheck ? 1 : 0)
+                    .Concat(followed
+                        .OrderBy(target => target.NeedsCheck ? 1 : 0)
+                        .ThenBy(target => Rank(target.SourceKey, order)))
                     .Where(target => seen.Add(target.Asin))
             ];
         }
