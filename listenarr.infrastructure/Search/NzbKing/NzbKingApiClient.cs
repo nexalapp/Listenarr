@@ -26,7 +26,13 @@ namespace Listenarr.Infrastructure.Search.NzbKing
     /// <param name="Succeeded">Whether a response body was obtained.</param>
     /// <param name="Body">Response content, when the request was made and succeeded.</param>
     /// <param name="Reason">Why nothing was fetched, for surfacing to an operator.</param>
-    public sealed record NzbKingApiResult(bool Succeeded, string? Body, string? Reason);
+    /// <param name="Refused">
+    /// NZBKing answered 429: this one key has nothing to spend. A property of the key,
+    /// not of the pool or of the release, so a caller holding other keys can ask one of
+    /// them instead.
+    /// </param>
+    public sealed record NzbKingApiResult(
+        bool Succeeded, string? Body, string? Reason, bool Refused = false);
 
     /// <summary>
     /// The only route to NZBKing's API.
@@ -89,13 +95,48 @@ namespace Listenarr.Infrastructure.Search.NzbKing
             NzbKingAccessPurpose purpose,
             CancellationToken ct = default)
         {
-            var pool = await _budget.TryAcquireFromPoolAsync(apiKeys, purpose, query, ct);
-            if (!pool.Lease.Granted || pool.ApiKey is not { Length: > 0 } apiKey)
+            // A refusal is one key's answer, not the pool's. Until now a single 429 failed
+            // the whole search even with ninety-nine other keys in hand - and because the
+            // local estimate drifts high, picking a key NZBKing will refuse is the ordinary
+            // case rather than the rare one, so a book could be given up on without any key
+            // that could have answered ever being asked.
+            //
+            // Bounded, because the point is to survive an unlucky pick and not to walk the
+            // pool: each attempt is a real request, and a search worth three of them is not
+            // worth a hundred.
+            const int MaxKeysPerSearch = 3;
+
+            var remaining = apiKeys.ToList();
+            NzbKingApiResult? refusal = null;
+
+            for (var attempt = 0; attempt < MaxKeysPerSearch && remaining.Count > 0; attempt++)
             {
-                return new NzbKingApiResult(false, null, pool.Lease.Reason);
+                ct.ThrowIfCancellationRequested();
+
+                var pool = await _budget.TryAcquireFromPoolAsync(remaining, purpose, query, ct);
+                if (!pool.Lease.Granted || pool.ApiKey is not { Length: > 0 } apiKey)
+                {
+                    // Nothing left that could pay. The refusal already seen is the more
+                    // useful answer, because it says NZBKing spoke rather than that we
+                    // declined to ask.
+                    return refusal ?? new NzbKingApiResult(false, null, pool.Lease.Reason);
+                }
+
+                var result = await ExecuteAsync(apiKey, pool.Lease, query, ct);
+                if (!result.Refused)
+                {
+                    return result;
+                }
+
+                // That key is spent and has just been rested by ReportOutcomeAsync. Drop it
+                // explicitly too, so this loop cannot pick it again whatever the budget
+                // decides to do with it.
+                refusal = result;
+                remaining.Remove(apiKey);
             }
 
-            return await ExecuteAsync(apiKey, pool.Lease, query, ct);
+            return refusal ?? new NzbKingApiResult(
+                false, null, "Every key tried for this search was refused by NZBKing.");
         }
 
         /// <summary>
@@ -131,7 +172,8 @@ namespace Listenarr.Infrastructure.Search.NzbKing
                             status == 429
                                 ? "NZBKing refused the request (429): this key's allowance is spent. "
                                   + "One token returns per key per hour."
-                                : $"NZBKing returned HTTP {status}.");
+                                : $"NZBKing returned HTTP {status}.",
+                            Refused: status == 429);
                     }
 
                     var body = await response.Content.ReadAsStringAsync(ct);
