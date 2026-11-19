@@ -90,10 +90,32 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
                     [(Book("UNCHECKED1"), "abook:9"), (Book("READY1"), "abook:9")],
                     checks, Now, NoOrder, Week)
                 .ToList();
-            var ordered = SuggestionReleaseCheckProcessor.InGrabOrder([], targets, NoOrder);
+            var ordered = SuggestionReleaseCheckProcessor.InGrabOrder([], targets, NoOrder, checks);
 
             Assert.Equal("READY1", ordered[0].Asin);
             Assert.False(ordered[0].NeedsCheck);
+        }
+
+        [Fact]
+        public void AResolvedReleaseOutranksOneStillWaitingToResolve()
+        {
+            // "Needs no check" is true of every recently checked book, including the 2,491
+            // sitting on "No index has this release yet" - they sorted to the front and
+            // each spent a full resolve, while the books whose answer was already in hand
+            // stayed buried behind them. Ready is the thing worth serving first.
+            var checks = Checks(
+                Check("FOUND1", SuggestionReleaseStatus.Found, Now, ReleasePreparationState.NotPrepared),
+                Check("READY1", SuggestionReleaseStatus.Found, Now, ReleasePreparationState.Ready));
+
+            var targets = SuggestionReleaseCheckProcessor
+                .DueInDiscover(
+                    [(Book("FOUND1"), "abook:9"), (Book("READY1"), "abook:9")],
+                    checks, Now, NoOrder, Week)
+                .ToList();
+            var ordered = SuggestionReleaseCheckProcessor.InGrabOrder([], targets, NoOrder, checks);
+
+            Assert.Equal("READY1", ordered[0].Asin);
+            Assert.Equal("FOUND1", ordered[1].Asin);
         }
 
         [Fact]

@@ -213,29 +213,37 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
         internal static List<AvailabilityCheckTarget> InGrabOrder(
             IEnumerable<AvailabilityCheckTarget> fromLibrary,
             IEnumerable<AvailabilityCheckTarget> followed,
-            IReadOnlyDictionary<string, int> order)
+            IReadOnlyDictionary<string, int> order,
+            IReadOnlyDictionary<string, SuggestionRelease>? checks = null)
         {
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             return
             [
-                // A book that can be sent now goes before one that has only to be asked
-                // about. NeedsCheck is false exactly for a target the work list took
-                // because a release is already found and resolved for it, and sending that
-                // takes seconds where a check takes about a minute - so serving it first
-                // costs the checks almost nothing and turns a found book into a download
-                // the same cycle.
+                // A release already resolved goes first, because sending it takes seconds.
+                // Then everything else found, which has still to be resolved, and last the
+                // books that have only to be asked about.
                 //
-                // Without this the order was list rank alone, and a resolved release sat
-                // wherever its section fell. Measured 2026-11-18: 112 books with a
-                // fetchable release waited behind 4,500 unchecked ones, which at 231
-                // checks an hour is most of a day, and the queue managed three grabs an
-                // hour while holding a backlog it could have sent at once.
-                .. fromLibrary.OrderBy(target => target.NeedsCheck ? 1 : 0)
+                // "Needs no check" is not the same thing and was tried first: it is true of
+                // every recently checked book, including the 2,491 sitting on "No index has
+                // this release yet", so they all sorted to the front and each one spent a
+                // full resolve - fetching the post and asking the indexes - while the 218
+                // books whose answer was already in hand stayed buried behind them. Ordering
+                // by rank alone was worse again: they sat wherever their section fell,
+                // behind 4,500 unchecked books, which at 231 checks an hour is most of a day.
+                .. fromLibrary.OrderBy(Sendability)
                     .Concat(followed
-                        .OrderBy(target => target.NeedsCheck ? 1 : 0)
+                        .OrderBy(Sendability)
                         .ThenBy(target => Rank(target.SourceKey, order)))
                     .Where(target => seen.Add(target.Asin))
             ];
+
+            // 0: resolved and sendable now. 1: found, still to resolve. 2: wants a check.
+            int Sendability(AvailabilityCheckTarget target) =>
+                checks is not null
+                && checks.TryGetValue(target.Asin, out var check)
+                && check is { Status: SuggestionReleaseStatus.Found, Preparation: ReleasePreparationState.Ready }
+                    ? 0
+                    : target.NeedsCheck ? 2 : 1;
         }
 
         private static int Rank(string? sourceKey, IReadOnlyDictionary<string, int> order) =>

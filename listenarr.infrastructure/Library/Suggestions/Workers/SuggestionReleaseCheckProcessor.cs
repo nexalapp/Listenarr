@@ -206,7 +206,8 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                     DueInLibrary(library, checks, now, order, notFoundRecheck, mayUseMetered),
                     Due(snapshot, checks, now, order, notFoundRecheck, mayUseMetered)
                         .Concat(DueInDiscover(discovered, checks, now, order, notFoundRecheck, mayUseMetered)),
-                    order))
+                    order,
+                    checks))
                 {
                     _work.Enqueue(target);
                 }
@@ -222,7 +223,8 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                         DueInLibrary(library, checks, now, order, notFoundRecheck, mayUseMetered, dueOnly: false),
                         Due(snapshot, checks, now, order, notFoundRecheck, mayUseMetered, dueOnly: false)
                             .Concat(DueInDiscover(discovered, checks, now, order, notFoundRecheck, mayUseMetered, dueOnly: false)),
-                        order)
+                        order,
+                        checks)
                     .Select(target => new UpcomingBook(
                         target.Asin,
                         target.Title,
