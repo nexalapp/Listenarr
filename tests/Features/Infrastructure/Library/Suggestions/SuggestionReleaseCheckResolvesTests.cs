@@ -67,6 +67,35 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
         }
 
         [Fact]
+        public async Task AReleaseAlreadyResolvedIsSentWithoutResolvingItAgain()
+        {
+            // Preparing fetches the post and asks the indexes for its articles. That is
+            // the whole cost of the step, and for a release already Ready the answer is
+            // written down - so repeating it buys nothing and can lose the book, because a
+            // second attempt that comes back anything but Ready abandons the grab.
+            //
+            // Measured 2026-11-18: 218 books carried a Ready release and none was sent.
+            // All four runners sat in "resolving", re-asking about books whose answer was
+            // already in hand.
+            var harness = Harness(
+                ReleasePreparationState.NotPrepared,
+                alreadyStored: new SuggestionRelease
+                {
+                    Asin = Asin,
+                    Status = SuggestionReleaseStatus.Found,
+                    Preparation = ReleasePreparationState.Ready,
+                    CheckedAt = DateTime.UtcNow,
+                });
+
+            await harness.Processor.RunCycleAsync(CancellationToken.None);
+
+            harness.Preparation.Verify(
+                p => p.PrepareAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+            harness.Grabs.Verify(
+                g => g.SendForAsync(LibraryBookId, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
         public async Task TheBookIsGrabbedOnTheSameRunnerOnceItResolves()
         {
             var harness = Harness(ReleasePreparationState.Ready);
@@ -137,7 +166,8 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
         private TestHarness Harness(
             ReleasePreparationState prepared,
             bool found = true,
-            bool prepareEnabled = true)
+            bool prepareEnabled = true,
+            SuggestionRelease? alreadyStored = null)
         {
             var settings = new ApplicationSettings
             {
@@ -154,8 +184,15 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
                 .ReturnsAsync(new SuggestionSnapshot([], [], [], new SuggestionCoverage(0, 0, 0, 0), []));
 
             var store = new Mock<ISuggestionReleaseRepository>();
-            store.Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new Dictionary<string, SuggestionRelease>(StringComparer.OrdinalIgnoreCase));
+            var stored = new Dictionary<string, SuggestionRelease>(StringComparer.OrdinalIgnoreCase);
+            if (alreadyStored is not null)
+            {
+                stored[alreadyStored.Asin] = alreadyStored;
+            }
+
+            store.Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+            store.Setup(s => s.GetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((string asin, CancellationToken _) => stored.GetValueOrDefault(asin));
 
             var library = new Mock<ILibraryListService>();
             library.Setup(l => l.GetAllAsync()).ReturnsAsync([

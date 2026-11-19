@@ -413,11 +413,23 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                     progress?.Step(next.Asin, CheckSteps.Resolving);
                 }
 
-                var prepared = mayPrepare
-                    ? await scope.ServiceProvider
-                        .GetRequiredService<IReleasePreparationService>()
-                        .PrepareAsync(next.Asin, cancellationToken)
-                    : ReleasePreparationState.NotPrepared;
+                // A release already resolved is not resolved again. Preparing fetches the
+                // post and asks the indexes for its articles, which is the whole cost of
+                // this step, and the answer is already written down - so repeating it buys
+                // nothing and risks losing the book: a second attempt that comes back
+                // anything but Ready, because the thank allowance is spent or an index is
+                // briefly down, abandons a grab that was ready to go.
+                //
+                // Measured 2026-11-18: 218 books carried a Ready release and none was sent.
+                // All four runners sat in "resolving", re-asking about books whose answer
+                // was in hand, and the queue managed one download in twenty minutes.
+                var prepared = release.Preparation == ReleasePreparationState.Ready
+                    ? ReleasePreparationState.Ready
+                    : mayPrepare
+                        ? await scope.ServiceProvider
+                            .GetRequiredService<IReleasePreparationService>()
+                            .PrepareAsync(next.Asin, cancellationToken)
+                        : ReleasePreparationState.NotPrepared;
 
                 if (mayPrepare)
                 {
