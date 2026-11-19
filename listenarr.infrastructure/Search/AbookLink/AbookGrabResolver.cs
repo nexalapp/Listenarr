@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using Listenarr.Application.Search.AbookLink;
+using Listenarr.Application.Search.Nzb;
 using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Infrastructure.Search.AbookLink
@@ -140,9 +141,20 @@ namespace Listenarr.Infrastructure.Search.AbookLink
             var resolution = await _resolvers.ResolveAsync(post.SearchString, meteredAllowed, ct);
             if (!resolution.Succeeded)
             {
-                var detail = resolution.WorthRetrying
-                    ? "No index has this release yet. It may still be propagating — try again later, or supply an NZB."
-                    : "No index holds this release. Supply an NZB file to continue.";
+                // A book nobody asked about is not a book nobody has. The metered index is
+                // skipped when the setting forbids it or its allowance is spent, and
+                // reporting that as "no index holds this release" states the opposite of
+                // what happened: verified by hand 2026-11-19, three releases reported that
+                // way were sitting on NZBKing under the very search string we hold.
+                var notAsked = resolution.Attempts.Any(
+                    attempt => attempt.Failure == NzbResolutionFailure.NotAsked);
+
+                var detail = notAsked
+                    ? "The metered index was not asked, so nothing here says whether it holds "
+                      + "this release. Allow it in settings, or supply an NZB."
+                    : resolution.WorthRetrying
+                        ? "No index has this release yet. It may still be propagating — try again later, or supply an NZB."
+                        : "No free index holds this release. Supply an NZB file to continue.";
 
                 return new AbookGrabResult(topicId, false, "Resolve NZB", detail, thanked, post, resolution, null,
                     post.Password);

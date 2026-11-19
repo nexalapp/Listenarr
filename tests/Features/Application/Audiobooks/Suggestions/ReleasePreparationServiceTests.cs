@@ -253,6 +253,25 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
             };
 
         [Fact]
+        public async Task Prepare_WhenTheMeteredIndexWasNotAsked_SaysSoRatherThanClaimingNobodyHasIt()
+        {
+            // "No index holds this release" is a claim about the world. "We did not ask"
+            // is a claim about us, and only the second one is true here. Verified by hand
+            // 2026-11-19: three releases reported the first way were sitting on NZBKing
+            // under the very search string we hold.
+            Found("B1", AbookResult(1));
+            NotResolved(1, NzbResolutionFailure.NotAsked,
+                "Not asked: this index is metered and automatic work is not allowed to spend it.");
+
+            var state = await BuildService().PrepareAsync("B1");
+
+            Assert.Equal(ReleasePreparationState.NeedsMeteredIndex, state);
+            var saved = _releases["B1"];
+            Assert.Contains("not asked", saved.PreparationDetail, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("No index holds this release", saved.PreparationDetail);
+        }
+
+        [Fact]
         public async Task Prepare_WhenTheThankAllowanceIsSpent_IsRetryableNotCondemned()
         {
             // The allowance refills on the hour, so a book it turned away has not been

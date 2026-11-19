@@ -71,6 +71,7 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
         IDownloadRepository downloads,
         ISuggestionReleaseRepository checks,
         ISuggestionReleaseService releases,
+        IConfigurationService configuration,
         TimeProvider time,
         ILogger<AutoGrabBackfillService> logger) : IAutoGrabBackfillService
     {
@@ -135,9 +136,17 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
             var check = audiobook.Asin is { Length: > 0 } asin
                 ? await checks.GetAsync(asin.Trim(), cancellationToken)
                 : null;
+            // Unresolvable is terminal; NeedsMeteredIndex is not. It records that the
+            // metered index was never asked, which is a question the setting answers - so
+            // skipping it whatever the setting says leaves a book that one request would
+            // settle sitting for ever. Measured 2026-11-19: 4,264 books held that verdict,
+            // most of them written before the setting was turned on six days earlier, and
+            // three checked by hand were on the index all along.
+            var settings = await configuration.GetApplicationSettingsAsync();
+            var mayAskMetered = settings.PrepareReleasesMayUseMeteredIndexes;
             if (check is null
-                || check.Preparation == ReleasePreparationState.NeedsMeteredIndex
-                || check.Preparation == ReleasePreparationState.Unresolvable)
+                || check.Preparation == ReleasePreparationState.Unresolvable
+                || (check.Preparation == ReleasePreparationState.NeedsMeteredIndex && !mayAskMetered))
             {
                 return false;
             }

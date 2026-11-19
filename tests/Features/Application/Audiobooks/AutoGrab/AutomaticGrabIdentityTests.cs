@@ -399,12 +399,19 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
             checks.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(Found(waiting));
 
+            // Metered asking allowed, which is what lets a NeedsMeteredIndex book be
+            // offered at all: the state records that nothing asked, not that nothing holds it.
+            var configuration = new Mock<IConfigurationService>();
+            configuration.Setup(c => c.GetApplicationSettingsAsync())
+                .ReturnsAsync(new ApplicationSettings { PrepareReleasesMayUseMeteredIndexes = true });
+
             return new AutoGrabBackfillService(
                 library.Object,
                 books.Object,
                 downloads.Object,
                 checks.Object,
                 releases.Object,
+                configuration.Object,
                 TimeProvider.System,
                 NullLogger<AutoGrabBackfillService>.Instance);
         }
@@ -447,12 +454,19 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
                     It.IsAny<Audiobook>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<string?>()))
                 .ReturnsAsync((Audiobook book, CancellationToken _, bool _, string? _) => onGrab(book));
 
+            // Metered asking allowed, which is what lets a NeedsMeteredIndex book be
+            // offered at all: the state records that nothing asked, not that nothing holds it.
+            var configuration = new Mock<IConfigurationService>();
+            configuration.Setup(c => c.GetApplicationSettingsAsync())
+                .ReturnsAsync(new ApplicationSettings { PrepareReleasesMayUseMeteredIndexes = true });
+
             return new AutoGrabBackfillService(
                 library.Object,
                 books.Object,
                 downloads.Object,
                 checks.Object,
                 releases.Object,
+                configuration.Object,
                 TimeProvider.System,
                 NullLogger<AutoGrabBackfillService>.Instance);
         }
