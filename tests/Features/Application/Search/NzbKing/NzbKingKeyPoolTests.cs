@@ -141,4 +141,32 @@ public sealed class NzbKingKeyPoolTests : BaseTests
         Assert.False(NzbKingTokenPolicy.IsResting(now.AddMinutes(-1), now));
         Assert.False(NzbKingTokenPolicy.IsResting(null, now));
     }
+
+    [Fact]
+    public void AKeyThatHasNeverWorkedIsDoubtedSoonerThanOneThatHas()
+    {
+        // The two are not the same question. A key NZBKing has accepted before and now
+        // refuses is out of tokens, and that recovers - measured here, a key with 553
+        // lifetime spends was still working the next day. A key never accepted at all is
+        // not out of anything, because a fresh key is issued with a hundred tokens, so its
+        // refusals say it is invalid or revoked. This installation has exactly one: nought
+        // spends against twenty-four refusals.
+        Assert.False(NzbKingTokenPolicy.NeedsAttention(3, everUsed: true));
+        Assert.True(NzbKingTokenPolicy.NeedsAttention(3, everUsed: false));
+
+        Assert.True(
+            NzbKingTokenPolicy.RefusalsBeforeAttentionWhenNeverUsed
+                < NzbKingTokenPolicy.RefusalsBeforeAttention,
+            "a key that has never worked should be doubted sooner, not later");
+    }
+
+    [Fact]
+    public void ANewKeyIsNotCalledBadMerelyForBeingNew()
+    {
+        // Never used is not a verdict on its own: a key configured a moment ago has not
+        // been used either. It only means something with refusals behind it.
+        Assert.True(NzbKingTokenPolicy.NeverUsed(null));
+        Assert.False(NzbKingTokenPolicy.NeverUsed(new DateTime(2026, 11, 19, 0, 0, 0, DateTimeKind.Utc)));
+        Assert.False(NzbKingTokenPolicy.NeedsAttention(0, everUsed: false));
+    }
 }

@@ -127,9 +127,41 @@ namespace Listenarr.Application.Search.NzbKing
         /// </summary>
         public const int RefusalsBeforeAttention = 8;
 
-        /// <summary>Whether a key has been refused often enough to be worth replacing.</summary>
-        public static bool NeedsAttention(int consecutiveRefusals) =>
-            consecutiveRefusals >= RefusalsBeforeAttention;
+        /// <summary>
+        /// Refusals after which a key that has never once worked is called bad.
+        ///
+        /// <para>
+        /// Lower, because the two cases are not the same question. A key NZBKing has
+        /// accepted before and now refuses is out of tokens, and that recovers: measured
+        /// here, a key with 553 lifetime spends was still working the next day. A key that
+        /// has never been accepted at all is not out of anything - a fresh key is issued
+        /// with a hundred tokens - so its refusals say it is invalid, revoked, or mistyped.
+        /// This installation has exactly one: nought spends against twenty-four refusals.
+        /// </para>
+        /// </summary>
+        public const int RefusalsBeforeAttentionWhenNeverUsed = 3;
+
+        /// <summary>
+        /// Whether a key is worth replacing rather than waiting for.
+        ///
+        /// <para>
+        /// A key that has worked before has to be refused across hours before it is
+        /// doubted, because running out of tokens looks exactly like this and fixes itself.
+        /// A key that has never worked is doubted far sooner, because nothing it has done
+        /// suggests it ever will.
+        /// </para>
+        /// </summary>
+        public static bool NeedsAttention(int consecutiveRefusals, bool everUsed = true) =>
+            consecutiveRefusals >= (everUsed
+                ? RefusalsBeforeAttention
+                : RefusalsBeforeAttentionWhenNeverUsed);
+
+        /// <summary>
+        /// True for a key NZBKing has never once accepted. Not a verdict on its own - a
+        /// key configured a moment ago has not been used either - but with refusals behind
+        /// it, it is the difference between a key that is empty and a key that is wrong.
+        /// </summary>
+        public static bool NeverUsed(DateTime? lastSuccessfulUseAt) => lastSuccessfulUseAt is null;
 
         /// <summary>
         /// How long to rest a key that NZBKing has just refused, doubling with each

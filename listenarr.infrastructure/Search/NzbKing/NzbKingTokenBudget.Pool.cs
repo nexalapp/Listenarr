@@ -112,7 +112,9 @@ namespace Listenarr.Infrastructure.Search.NzbKing
                 state.KeyDeletedAt.HasValue,
                 state.ConsecutiveRefusals,
                 state.RetryAfter,
-                NzbKingTokenPolicy.NeedsAttention(state.ConsecutiveRefusals));
+                NzbKingTokenPolicy.NeedsAttention(
+                    state.ConsecutiveRefusals,
+                    everUsed: !NzbKingTokenPolicy.NeverUsed(state.LastSuccessfulUseAt)));
         }
 
         /// <summary>
