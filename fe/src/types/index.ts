@@ -2346,6 +2346,18 @@ export interface NzbKingKeyStatus {
   nextRefillAt: string | null
   lastSuccessfulUseAt?: string | null
   keyDeleted: boolean
+  /** Refusals in a row from NZBKing. Any accepted query clears it. */
+  consecutiveRefusals?: number
+  /**
+   * While this is in the future the key is resting and will not be asked. A rest is a
+   * wait, not a verdict -- nothing retires a key.
+   */
+  retryAfter?: string | null
+  /**
+   * Refused across a span no ordinary allowance covers, so likelier revoked than empty
+   * and worth replacing. It is still being tried, on a lengthening backoff.
+   */
+  needsAttention?: boolean
 }
 
 export interface NzbKingStatus {

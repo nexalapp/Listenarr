@@ -98,9 +98,38 @@ namespace Listenarr.Application.Search.NzbKing
         /// </summary>
         public static bool CanSpend(int balance) => balance - 1 >= ReserveFloor;
 
-        /// <summary>The shortest rest after a refusal, and the longest.</summary>
-        public static readonly TimeSpan MinBackoff = TimeSpan.FromHours(1);
+        /// <summary>
+        /// The shortest rest after a refusal, and the longest.
+        ///
+        /// <para>
+        /// Two minutes, not an hour. An hour was chosen to match NZBKing's documented
+        /// refill of a token per key per hour, but that model is exactly what is in doubt
+        /// here: six hours of accrual still met a refusal, so the real interval is unknown
+        /// and starting an hour out only makes it slower to find. Doubling from two
+        /// minutes reaches an hour in six steps and a day in eleven, and a refusal costs a
+        /// request rather than a token.
+        /// </para>
+        /// </summary>
+        public static readonly TimeSpan MinBackoff = TimeSpan.FromMinutes(2);
         public static readonly TimeSpan MaxBackoff = TimeSpan.FromHours(24);
+
+        /// <summary>
+        /// Refusals in a row after which a key is worth a person's attention.
+        ///
+        /// <para>
+        /// By here the rest is already hours long, so the key has been refused across a
+        /// span no ordinary allowance covers and is likelier revoked than empty. It is
+        /// flagged and never disabled: a 429 cannot tell a key with no tokens from a key
+        /// NZBKing has never heard of, and inferring the second retired a whole working
+        /// pool here for five days. The pool keeps trying it on the backoff; the operator
+        /// decides whether to replace it.
+        /// </para>
+        /// </summary>
+        public const int RefusalsBeforeAttention = 8;
+
+        /// <summary>Whether a key has been refused often enough to be worth replacing.</summary>
+        public static bool NeedsAttention(int consecutiveRefusals) =>
+            consecutiveRefusals >= RefusalsBeforeAttention;
 
         /// <summary>
         /// How long to rest a key that NZBKing has just refused, doubling with each
@@ -118,7 +147,7 @@ namespace Listenarr.Application.Search.NzbKing
             }
 
             // Shifting rather than Math.Pow, and capped before the shift can overflow.
-            var doublings = Math.Min(consecutiveRefusals - 1, 16);
+            var doublings = Math.Min(consecutiveRefusals - 1, 20);
             var ticks = MinBackoff.Ticks * (1L << doublings);
             return ticks >= MaxBackoff.Ticks ? MaxBackoff : TimeSpan.FromTicks(ticks);
         }

@@ -57,7 +57,12 @@ namespace Listenarr.Application.Search.Contracts.Repositories
         /// <summary>
         /// Records how a previously granted attempt actually ended.
         /// </summary>
-        Task RecordOutcomeAsync(
+        /// <returns>
+        /// How many times NZBKing has now refused this key in a row, so a caller can tell
+        /// the moment it crosses into being worth a person's attention. Zero for any
+        /// outcome that is not a refusal.
+        /// </returns>
+        Task<int> RecordOutcomeAsync(
             int accessId,
             string fingerprint,
             NzbKingAccessOutcome outcome,

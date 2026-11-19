@@ -87,11 +87,15 @@ public sealed class NzbKingKeyPoolTests : BaseTests
         // only "not now". Asking again on the same schedule gets the same answer:
         // measured 2026-11-19, a hundred drained keys produced about sixteen refusals an
         // hour, every hour, with 813,515 requests turned away in between.
-        Assert.Equal(TimeSpan.FromHours(1), NzbKingTokenPolicy.BackoffFor(1));
-        Assert.Equal(TimeSpan.FromHours(2), NzbKingTokenPolicy.BackoffFor(2));
-        Assert.Equal(TimeSpan.FromHours(4), NzbKingTokenPolicy.BackoffFor(3));
-        Assert.Equal(TimeSpan.FromHours(8), NzbKingTokenPolicy.BackoffFor(4));
-        Assert.Equal(TimeSpan.FromHours(16), NzbKingTokenPolicy.BackoffFor(5));
+        // Two minutes, not an hour: NZBKing's documented token-an-hour refill is exactly
+        // the model in doubt, so the schedule probes rather than assumes. It reaches an
+        // hour in six steps and a day in eleven.
+        Assert.Equal(TimeSpan.FromMinutes(2), NzbKingTokenPolicy.BackoffFor(1));
+        Assert.Equal(TimeSpan.FromMinutes(4), NzbKingTokenPolicy.BackoffFor(2));
+        Assert.Equal(TimeSpan.FromMinutes(8), NzbKingTokenPolicy.BackoffFor(3));
+        Assert.Equal(TimeSpan.FromMinutes(16), NzbKingTokenPolicy.BackoffFor(4));
+        Assert.Equal(TimeSpan.FromMinutes(32), NzbKingTokenPolicy.BackoffFor(5));
+        Assert.Equal(TimeSpan.FromMinutes(64), NzbKingTokenPolicy.BackoffFor(6));
     }
 
     [Fact]
@@ -99,7 +103,8 @@ public sealed class NzbKingKeyPoolTests : BaseTests
     {
         // A day is long enough to stop the churn and short enough that a key which comes
         // back is found the same day. Nothing here may overflow into a wait of years.
-        Assert.Equal(NzbKingTokenPolicy.MaxBackoff, NzbKingTokenPolicy.BackoffFor(6));
+        Assert.Equal(TimeSpan.FromMinutes(1024), NzbKingTokenPolicy.BackoffFor(10));
+        Assert.Equal(NzbKingTokenPolicy.MaxBackoff, NzbKingTokenPolicy.BackoffFor(11));
         Assert.Equal(NzbKingTokenPolicy.MaxBackoff, NzbKingTokenPolicy.BackoffFor(50));
         Assert.Equal(NzbKingTokenPolicy.MaxBackoff, NzbKingTokenPolicy.BackoffFor(int.MaxValue));
     }
@@ -109,6 +114,21 @@ public sealed class NzbKingKeyPoolTests : BaseTests
     {
         Assert.Equal(NzbKingTokenPolicy.MinBackoff, NzbKingTokenPolicy.BackoffFor(0));
         Assert.Equal(NzbKingTokenPolicy.MinBackoff, NzbKingTokenPolicy.BackoffFor(-3));
+    }
+
+    [Fact]
+    public void AKeyIsWorthReplacingOnlyAfterHoursOfRefusals()
+    {
+        // The flag has to mean more than "out of tokens". At the threshold the wait
+        // between attempts is already hours, so the key has been refused across a span no
+        // ordinary allowance covers.
+        Assert.False(NzbKingTokenPolicy.NeedsAttention(1));
+        Assert.False(NzbKingTokenPolicy.NeedsAttention(NzbKingTokenPolicy.RefusalsBeforeAttention - 1));
+        Assert.True(NzbKingTokenPolicy.NeedsAttention(NzbKingTokenPolicy.RefusalsBeforeAttention));
+
+        Assert.True(
+            NzbKingTokenPolicy.BackoffFor(NzbKingTokenPolicy.RefusalsBeforeAttention) >= TimeSpan.FromHours(4),
+            "the flag should not fire while the key has only been rested for minutes");
     }
 
     [Fact]

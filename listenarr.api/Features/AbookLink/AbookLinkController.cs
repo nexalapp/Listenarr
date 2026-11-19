@@ -218,7 +218,10 @@ namespace Listenarr.Api.Features.AbookLink
                         : Math.Max(0, key.EstimatedBalance - NzbKingTokenPolicy.ReserveFloor),
                     NextRefillAt = key.NextRefillAt,
                     LastSuccessfulUseAt = key.LastSuccessfulUseAt,
-                    KeyDeleted = key.KeyDeleted
+                    KeyDeleted = key.KeyDeleted,
+                    ConsecutiveRefusals = key.ConsecutiveRefusals,
+                    RetryAfter = key.RetryAfter,
+                    NeedsAttention = key.NeedsAttention
                 })
                 .ToList();
 

@@ -65,6 +65,19 @@
         {{ deadKeyCount }} of them {{ deadKeyCount === 1 ? 'has' : 'have' }} been deleted.
         <a :href="KEY_PAGE" target="_blank" rel="noopener noreferrer">Request a replacement</a>.
       </p>
+
+      <!-- Refused for hours rather than minutes, which is longer than running out of
+           tokens explains. Flagged and never disabled: a 429 cannot tell a spent key from
+           a revoked one, and reading it as revoked retired a whole working pool for five
+           days. The pool keeps trying it on the backoff. -->
+      <p v-if="suspectKeyCount > 0" class="token-note suspect">
+        <span class="suspect-mark" aria-hidden="true">!</span>
+        <span :title="suspectTooltip">
+          {{ suspectKeyCount }} {{ suspectKeyCount === 1 ? 'key has' : 'keys have' }} been
+          refused repeatedly and may need replacing.
+        </span>
+        <a :href="KEY_PAGE" target="_blank" rel="noopener noreferrer">Request a new key</a>.
+      </p>
     </template>
 
     <!-- A refusal is an event, not a level: a grab was asked for and did not happen.
@@ -89,6 +102,26 @@ const KEY_PAGE = 'https://nzbking.com/rss/'
 const keyCount = computed(() => tokens.status?.keyCount ?? 0)
 const deadKeyCount = computed(() => tokens.status?.deletedKeyCount ?? 0)
 const liveKeyCount = computed(() => Math.max(0, keyCount.value - deadKeyCount.value))
+
+// Keys NZBKing has refused across hours. Counted from the per-key rows rather than a
+// pooled figure, because one bad key among many is exactly the case this exists to show.
+const suspectKeyCount = computed(
+  () => (tokens.status?.keys ?? []).filter((key) => key.needsAttention).length,
+)
+
+const suspectTooltip = computed(() => {
+  const worst = Math.max(
+    0,
+    ...(tokens.status?.keys ?? [])
+      .filter((key) => key.needsAttention)
+      .map((key) => key.consecutiveRefusals ?? 0),
+  )
+  return worst > 0
+    ? `NZBKing has refused this key ${worst} times in a row, over hours rather than minutes. ` +
+        'That is longer than running out of tokens explains, so it may have been revoked. ' +
+        'It has not been disabled and is still being tried, with a longer wait after each refusal.'
+    : 'Refused repeatedly over hours. Still being tried, with a longer wait after each refusal.'
+})
 
 const deletedLabel = computed(() =>
   keyCount.value > 1 ? `all ${keyCount.value} keys deleted` : 'key deleted',
@@ -167,6 +200,29 @@ onBeforeUnmount(() => {
 .token-count.deleted,
 .token-note.deleted {
   color: #ff6b6b;
+}
+
+/* Amber, not red: the key is suspect and still in use, which is not the same as gone. */
+.token-note.suspect {
+  color: #e0a33c;
+  display: flex;
+  align-items: baseline;
+  gap: 0.35em;
+  flex-wrap: wrap;
+}
+
+.suspect-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.15em;
+  height: 1.15em;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  font-size: 0.78em;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .token-bar {

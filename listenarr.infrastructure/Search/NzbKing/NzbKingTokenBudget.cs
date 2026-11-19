@@ -331,7 +331,29 @@ namespace Listenarr.Infrastructure.Search.NzbKing
             }
 
             var now = _timeProvider.GetUtcNow().UtcDateTime;
-            await _ledger.RecordOutcomeAsync(accessId, lease.KeyFingerprint, outcome, httpStatus, now, ct);
+            var refusals = await _ledger.RecordOutcomeAsync(
+                accessId, lease.KeyFingerprint, outcome, httpStatus, now, ct);
+
+            // Said once, as the key crosses the line rather than on every refusal after
+            // it. By here the rest between attempts is already hours long, so the key has
+            // been refused across a span no ordinary allowance covers and is likelier
+            // revoked than empty. It is still never disabled: a 429 cannot tell a key with
+            // no tokens from a key NZBKing has never heard of, and inferring the second
+            // retired a whole working pool here for five days.
+            if (refusals == NzbKingTokenPolicy.RefusalsBeforeAttention)
+            {
+                _logger.LogWarning(
+                    "NZBKing has refused key {Key} {Count} times in a row; it may have been revoked "
+                    + "and is worth replacing. It is still being tried, on a lengthening backoff.",
+                    lease.KeyFingerprint,
+                    refusals);
+
+                await NotifyQuietly(
+                    "An NZBKing key may need replacing",
+                    $"NZBKing has refused one key {refusals} times in a row, over hours rather than "
+                    + "minutes, which is longer than running out of tokens explains. Open the "
+                    + "Abook.link indexer's settings to replace it. It is still being tried.");
+            }
         }
 
         /// <summary>

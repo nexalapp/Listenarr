@@ -109,7 +109,10 @@ namespace Listenarr.Infrastructure.Search.NzbKing
                 accrued.Balance,
                 NzbKingTokenPolicy.NextRefillAt(accrued.RefillAnchor),
                 state.LastSuccessfulUseAt,
-                state.KeyDeletedAt.HasValue);
+                state.KeyDeletedAt.HasValue,
+                state.ConsecutiveRefusals,
+                state.RetryAfter,
+                NzbKingTokenPolicy.NeedsAttention(state.ConsecutiveRefusals));
         }
 
         /// <summary>

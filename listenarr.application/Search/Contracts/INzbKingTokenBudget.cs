@@ -41,12 +41,22 @@ namespace Listenarr.Application.Search.Contracts
     /// <summary>
     /// Ledger state for one key, for reporting to an operator.
     /// </summary>
+    /// <remarks>
+    /// ConsecutiveRefusals counts refusals in a row and is cleared by any accepted query.
+    /// RetryAfter, while it is in the future, means the key is resting and will not be
+    /// asked - a wait, not a verdict, because nothing here retires a key. NeedsAttention
+    /// means it has been refused across a span no ordinary allowance covers, so it is
+    /// likelier revoked than empty and worth replacing; the pool keeps trying it anyway.
+    /// </remarks>
     public sealed record NzbKingKeyStatus(
         string KeyFingerprint,
         int EstimatedBalance,
         DateTime NextRefillAt,
         DateTime? LastSuccessfulUseAt,
-        bool KeyDeleted);
+        bool KeyDeleted,
+        int ConsecutiveRefusals = 0,
+        DateTime? RetryAfter = null,
+        bool NeedsAttention = false);
 
     /// <summary>
     /// A lease drawn from a pool of keys, together with the key it was charged to.

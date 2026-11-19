@@ -114,7 +114,7 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
             return new NzbKingSpendResult(true, state.EstimatedBalance, accrued.RefillAnchor, accessId, KeyDeleted: false);
         }
 
-        public async Task RecordOutcomeAsync(
+        public async Task<int> RecordOutcomeAsync(
             int accessId,
             string fingerprint,
             NzbKingAccessOutcome outcome,
@@ -179,6 +179,7 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
             }
 
             await _db.SaveChangesAsync(ct);
+            return state?.ConsecutiveRefusals ?? 0;
         }
 
         public async Task<bool> EnsureKeyAsync(string fingerprint, DateTime now, CancellationToken ct = default)

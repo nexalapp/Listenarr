@@ -606,13 +606,13 @@ public sealed class NzbKingTokenBudgetTests : BaseTests
             CancellationToken ct = default)
             => Task.FromResult(new NzbKingSpendResult(false, 0, now, 1, true));
 
-        public Task RecordOutcomeAsync(
+        public Task<int> RecordOutcomeAsync(
             int accessId,
             string fingerprint,
             NzbKingAccessOutcome outcome,
             int httpStatus,
             DateTime now,
-            CancellationToken ct = default) => Task.CompletedTask;
+            CancellationToken ct = default) => Task.FromResult(0);
 
         public Task<bool> EnsureKeyAsync(string fingerprint, DateTime now, CancellationToken ct = default)
             => Task.FromResult(false);

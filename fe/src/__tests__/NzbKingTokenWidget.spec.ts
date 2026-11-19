@@ -224,4 +224,43 @@ describe('NzbKingTokenWidget', () => {
     expect(wrapper.text()).toContain('all 3 keys deleted')
     expect(wrapper.text()).not.toContain('available')
   })
+
+  it('flags a key refused for hours as worth replacing, without calling it gone', async () => {
+    // A 429 cannot tell a spent key from a revoked one, and reading it as revoked
+    // retired a whole working pool here for five days. So this says "may need
+    // replacing" and the key goes on being tried.
+    const wrapper = await mountWidget(
+      status({
+        keyCount: 2,
+        estimatedBalance: 40,
+        keys: [
+          key({ label: 'aaaaaaaa', estimatedBalance: 40 }),
+          key({ label: 'bbbbbbbb', estimatedBalance: 0, consecutiveRefusals: 9, needsAttention: true }),
+        ],
+      }),
+    )
+
+    expect(wrapper.text()).toContain('may need replacing')
+    expect(wrapper.text()).not.toContain('deleted')
+    expect(wrapper.find('.suspect-mark').exists()).toBe(true)
+  })
+
+  it('says how many times the key was refused, in the tooltip rather than the line', async () => {
+    const wrapper = await mountWidget(
+      status({
+        keys: [key({ estimatedBalance: 0, consecutiveRefusals: 11, needsAttention: true })],
+      }),
+    )
+
+    expect(wrapper.get('.token-note.suspect span[title]').attributes('title')).toContain('11 times')
+  })
+
+  it('shows nothing about replacement while keys are merely empty', async () => {
+    // Out of tokens is ordinary and self-correcting; the flag has to mean more than that.
+    const wrapper = await mountWidget(
+      status({ estimatedBalance: 0, keys: [key({ estimatedBalance: 0, consecutiveRefusals: 3 })] }),
+    )
+
+    expect(wrapper.find('.token-note.suspect').exists()).toBe(false)
+  })
 })

@@ -91,6 +91,21 @@ namespace Listenarr.Api.Features.AbookLink
         public DateTime NextRefillAt { get; set; }
         public DateTime? LastSuccessfulUseAt { get; set; }
         public bool KeyDeleted { get; set; }
+
+        /// <summary>Refusals in a row from NZBKing. Any accepted query clears it.</summary>
+        public int ConsecutiveRefusals { get; set; }
+
+        /// <summary>
+        /// While this is in the future the key is resting and will not be asked. A rest is
+        /// a wait, not a verdict: nothing here retires a key.
+        /// </summary>
+        public DateTime? RetryAfter { get; set; }
+
+        /// <summary>
+        /// Refused across a span no ordinary allowance covers, so likelier revoked than
+        /// empty and worth replacing. The pool keeps trying it on the backoff regardless.
+        /// </summary>
+        public bool NeedsAttention { get; set; }
     }
 
     public sealed class NzbKingStatusResponse
