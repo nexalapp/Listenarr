@@ -27,22 +27,54 @@ namespace Listenarr.Application.Search.Nzb
     /// names one upload. Indexes treat it as words, though, and answer with whatever
     /// shares the common ones - every recent "abook.link - …" upload - newest first.
     /// Taking the top hit downloaded someone else's book, whose archives the post's
-    /// password then could not open. So a hit is only accepted when every word of the
-    /// search string is in its subject: the distinguishing code has to be there, not
-    /// merely the uploader's prefix.
+    /// password then could not open. So a hit is only accepted when the distinguishing
+    /// code is in its subject.
+    ///
+    /// The code is all that can be required. A search string names where the post was
+    /// found as well as what it is - "abook.link - zMswqAtzJMwDHhpiScwGt" - and a Usenet
+    /// subject carries only the upload: "zMswqAtzJMwDHhpiScwGt [01/10]". Requiring every
+    /// word meant requiring "abook" and "link" of a subject that can never hold them, so
+    /// every correct hit was discarded after the token had been spent. Measured on 32
+    /// releases this installation had written off, 18 were on NZBKing, none of their
+    /// subjects held either word, and the rule accepted none of them.
     /// </summary>
     public static partial class NzbSearchStringMatch
     {
         [GeneratedRegex(@"[^\p{L}\p{N}]+")]
         private static partial Regex Separators();
 
+        [GeneratedRegex(@"^\s*[\p{L}\p{N}][\p{L}\p{N}.-]*\.[\p{L}]{2,}\s*-\s*")]
+        private static partial Regex SitePrefix();
+
         /// <summary>
-        /// True when every word of <paramref name="searchString"/> appears as a word of
-        /// <paramref name="subject"/>, ignoring case and punctuation.
+        /// The part of a search string that names the upload, with any leading site prefix
+        /// removed: "abook.link - CODE" gives "CODE".
+        ///
+        /// <para>
+        /// Only a leading hostname followed by a dash is taken off, so an identifier that
+        /// is merely hyphenated - "ERB-TN19-TRZQST", whose subject really is
+        /// "ERB-TN19-TRZQST.part02.rar" - is left whole and still has to appear in full.
+        /// </para>
+        /// </summary>
+        public static string Identifier(string? searchString)
+        {
+            if (string.IsNullOrWhiteSpace(searchString))
+            {
+                return string.Empty;
+            }
+
+            var stripped = SitePrefix().Replace(searchString, string.Empty);
+            return stripped.Length > 0 ? stripped : searchString;
+        }
+
+        /// <summary>
+        /// True when every word of the search string's identifier appears as a word of
+        /// <paramref name="subject"/>, ignoring case and punctuation. The site prefix is
+        /// not required, because a Usenet subject never carries it.
         /// </summary>
         public static bool Matches(string? searchString, string? subject)
         {
-            var wanted = Words(searchString);
+            var wanted = Words(Identifier(searchString));
             if (wanted.Count == 0)
             {
                 return false;
@@ -65,7 +97,7 @@ namespace Listenarr.Application.Search.Nzb
         public static string QueryFor(string searchString)
         {
             var longest = Separators()
-                .Split(searchString)
+                .Split(Identifier(searchString))
                 .Aggregate(string.Empty, (best, word) => word.Length > best.Length ? word : best);
 
             return longest.Length > 0 ? longest : searchString;

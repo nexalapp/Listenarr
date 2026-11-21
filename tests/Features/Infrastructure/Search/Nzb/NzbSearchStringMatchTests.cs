@@ -154,4 +154,64 @@ public sealed class NzbSearchStringMatchTests : BaseTests
         Assert.NotNull(dir);
         return File.ReadAllText(Path.Combine(dir!.FullName, "Fixtures", "Resolvers", name));
     }
+
+    [Fact]
+    public void ASubjectNeedNotNameTheSiteThePostWasFoundOn()
+    {
+        // Verbatim subjects from NZBKing for releases this installation had written off.
+        // A search string names where the post was found as well as what it is; a Usenet
+        // subject carries only the upload. Requiring every word required "abook" and
+        // "link" of subjects that never hold them, so every correct hit was discarded
+        // after the token had been spent.
+        var subjects = new[]
+        {
+            "zMswqAtzJMwDHhpiScwGt [01/10] \"zMswqAtzJMwDHhpiScwGt.7z.001\" yEnc",
+            "oC0BprqRm574E9MEU27wg [01/79] - ",
+            "eeeae3904e63418abc [2/70] ",
+            "8131ea45f587452492d5a98e82a3648f [1/63] ",
+            "h47boNyTlyqrfevGIq - [1/5] - ",
+        };
+
+        foreach (var subject in subjects)
+        {
+            var code = subject.Split(' ')[0];
+            Assert.True(
+                NzbSearchStringMatch.Matches($"abook.link - {code}", subject),
+                $"the release named by {code} should be recognised in its own subject");
+        }
+    }
+
+    [Fact]
+    public void AHyphenatedIdentifierIsStillRequiredInFull()
+    {
+        // ERB-TN19-TRZQST is one identifier, not a site prefix and a code, and its real
+        // subject carries the whole of it. Nothing here may shorten it to its last part.
+        const string subject = "ERB-TN19-TRZQST.part02.rar";
+
+        Assert.Equal("ERB-TN19-TRZQST", NzbSearchStringMatch.Identifier("ERB-TN19-TRZQST"));
+        Assert.True(NzbSearchStringMatch.Matches("abook.link - ERB-TN19-TRZQST", subject));
+        Assert.True(NzbSearchStringMatch.Matches("ERB-TN19-TRZQST", subject));
+
+        // Another book of the same series is not this one.
+        Assert.False(NzbSearchStringMatch.Matches("ERB-TN18-TRZQST", subject));
+    }
+
+    [Fact]
+    public void TheDistinguishingCodeIsStillRequired()
+    {
+        // The whole point of the rule: the newest "abook.link - ..." upload is not the
+        // release we asked for, and accepting it once downloaded someone else's book.
+        const string someoneElse = "KJqVgDl6wPTtmdvhYbZG6l [01/42] - ";
+
+        Assert.False(NzbSearchStringMatch.Matches("abook.link - zMswqAtzJMwDHhpiScwGt", someoneElse));
+        Assert.False(NzbSearchStringMatch.Matches("zMswqAtzJMwDHhpiScwGt", someoneElse));
+    }
+
+    [Fact]
+    public void AStringThatIsNothingButASitePrefixIsNotMatchedByAnything()
+    {
+        // Stripping must never leave an empty wanted set, which would accept every hit.
+        Assert.False(NzbSearchStringMatch.Matches("abook.link - ", "anything at all [1/2]"));
+        Assert.False(NzbSearchStringMatch.Matches("abook.link", "anything at all [1/2]"));
+    }
 }
