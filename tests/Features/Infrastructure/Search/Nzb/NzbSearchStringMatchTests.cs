@@ -214,4 +214,56 @@ public sealed class NzbSearchStringMatchTests : BaseTests
         Assert.False(NzbSearchStringMatch.Matches("abook.link - ", "anything at all [1/2]"));
         Assert.False(NzbSearchStringMatch.Matches("abook.link", "anything at all [1/2]"));
     }
+
+    [Theory]
+    // Every pair below is a real search string from this library with the subject NZBKing
+    // actually holds for it. All of them were rejected before.
+    [InlineData("abook - Ohchio2cei9TheX2eeGheoveid", "Ohchio2cei9TheX2eeGheoveid.rar\" yEnc")]
+    [InlineData("PW - RH-RH10-SNDSLP", "SNDSLP.par2\" [01/14] yEnc")]
+    [InlineData("abook.link - zMswqAtzJMwDHhpiScwGt", "zMswqAtzJMwDHhpiScwGt [01/10] yEnc")]
+    [InlineData("abook.ws-xygptzsm", "xygptzsm [1/9] yEnc")]
+    [InlineData("53cbac3269194b13a4f20.7z", "53cbac3269194b13a4f20 [1/7] \"53cbac3269194b13a4f20.7z.001\" yEnc")]
+    [InlineData("ERB-TN19-TRZQST", "ERB-TN19-TRZQST.part02.rar")]
+    [InlineData("PW - JD-PRPRL17-CLTHRT", "PW  - \"JD-PRPRL17-CLTHRT.par2\" [01/16] yEnc")]
+    [InlineData("nC8lh7KmbdHYqH2wclI7d", "nC8lh7KmbdHYqH2wclI7d [01/13] yEnc")]
+    public void AReleaseIsRecognisedInTheSubjectItsPosterActuallyWrote(string searchString, string subject)
+    {
+        Assert.True(NzbSearchStringMatch.Matches(searchString, subject),
+            $"'{searchString}' should be recognised in '{subject}'");
+    }
+
+    [Fact]
+    public void APosterMayPostOnlyTheLastSegmentOfAHyphenatedCode()
+    {
+        // RH-RH10-SNDSLP was posted as "SNDSLP.par2", and ERB-TN19-TRZQST whole. One rule
+        // has to accept both, so a code is matched on its distinguishing segment.
+        Assert.True(NzbSearchStringMatch.Matches("PW - RH-RH10-SNDSLP", "SNDSLP.par2\" [01/14] yEnc"));
+        Assert.True(NzbSearchStringMatch.Matches("ERB-TN19-TRZQST", "ERB-TN19-TRZQST.part02.rar"));
+
+        // But a different book in the same scheme is still not this one.
+        Assert.False(NzbSearchStringMatch.Matches("PW - RH-RH10-SNDSLP", "SNDSLQ.par2\" [01/14] yEnc"));
+    }
+
+    [Fact]
+    public void WordsOfATitleAreAllStillRequired()
+    {
+        // The weaker rule is for codes only. A search string with spaces in it is a name,
+        // and matching on its longest word alone would accept any release sharing it.
+        Assert.False(NzbSearchStringMatch.Matches(
+            "Jack Campbell - Invasion", "Some Other Book - Invasion [01/20] yEnc"));
+        Assert.True(NzbSearchStringMatch.Matches(
+            "Jack Campbell - Invasion", "Jack Campbell - Invasion [01/20] yEnc"));
+    }
+
+    [Fact]
+    public void ASourceMarkerIsStrippedButATitlesOwnWordsAreNot()
+    {
+        Assert.Equal("Ohchio2cei9TheX2eeGheoveid", NzbSearchStringMatch.Identifier("abook - Ohchio2cei9TheX2eeGheoveid"));
+        Assert.Equal("RH-RH10-SNDSLP", NzbSearchStringMatch.Identifier("PW - RH-RH10-SNDSLP"));
+
+        // Not a source marker: the first words of a name must survive.
+        Assert.Equal(
+            "Harry Potter 01 - Philosopher's Stone",
+            NzbSearchStringMatch.Identifier("Harry Potter 01 - Philosopher's Stone"));
+    }
 }

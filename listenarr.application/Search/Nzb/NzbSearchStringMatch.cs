@@ -43,8 +43,19 @@ namespace Listenarr.Application.Search.Nzb
         [GeneratedRegex(@"[^\p{L}\p{N}]+")]
         private static partial Regex Separators();
 
+        // A hostname prefix, e.g. "abook.link - CODE" or the glued "abook.ws-CODE".
         [GeneratedRegex(@"^\s*[\p{L}\p{N}][\p{L}\p{N}.-]*\.[\p{L}]{2,}\s*-\s*")]
         private static partial Regex SitePrefix();
+
+        // The same markers without a domain. Measured on this library: "abook - CODE" and
+        // "PW - CODE" (a password warning, not part of the name). Enumerated rather than
+        // generalised to "anything before a dash", which would eat the first words of a
+        // title - "Harry Potter 01 - Philosopher's Stone" names a book, not a source.
+        [GeneratedRegex(@"^\s*(?:abook|pw)\s*-\s*", RegexOptions.IgnoreCase)]
+        private static partial Regex BareSourcePrefix();
+
+        [GeneratedRegex(@"\s")]
+        private static partial Regex AnyWhitespace();
 
         /// <summary>
         /// The part of a search string that names the upload, with any leading site prefix
@@ -64,6 +75,7 @@ namespace Listenarr.Application.Search.Nzb
             }
 
             var stripped = SitePrefix().Replace(searchString, string.Empty);
+            stripped = BareSourcePrefix().Replace(stripped, string.Empty);
             return stripped.Length > 0 ? stripped : searchString;
         }
 
@@ -74,14 +86,40 @@ namespace Listenarr.Application.Search.Nzb
         /// </summary>
         public static bool Matches(string? searchString, string? subject)
         {
-            var wanted = Words(Identifier(searchString));
+            var identifier = Identifier(searchString);
+            var wanted = Words(identifier);
             if (wanted.Count == 0)
             {
                 return false;
             }
 
             var present = Words(subject);
-            return wanted.All(present.Contains);
+
+            // Anything with a space in it is words of a name, and all of them are still
+            // required: "Invasion" alone would otherwise accept any release sharing the
+            // word.
+            if (AnyWhitespace().IsMatch(identifier))
+            {
+                return wanted.All(present.Contains);
+            }
+
+            // A hyphenated code is one name, and the poster decides how much of it to put
+            // in the subject: RH-RH10-SNDSLP was posted as "SNDSLP.par2 [01/14]", while
+            // ERB-TN19-TRZQST was posted whole. Requiring every segment threw the first
+            // kind away, so the distinguishing segment - the one the index was asked for -
+            // is what must be there.
+            var distinguishing = Longest(identifier);
+            if (!present.Contains(distinguishing))
+            {
+                return false;
+            }
+
+            // But where the subject carries any *other* segment of the code, it is written
+            // in the same scheme, and then a segment that disagrees is a different book:
+            // ERB-TN18-TRZQST must not be accepted by book nineteen's subject, which it
+            // would be on the shared TRZQST alone. So the whole code is required again.
+            var others = wanted.Where(word => !word.Equals(distinguishing, StringComparison.OrdinalIgnoreCase));
+            return !others.Any(present.Contains) || wanted.All(present.Contains);
         }
 
         /// <summary>
@@ -96,12 +134,15 @@ namespace Listenarr.Application.Search.Nzb
         /// </summary>
         public static string QueryFor(string searchString)
         {
-            var longest = Separators()
-                .Split(Identifier(searchString))
-                .Aggregate(string.Empty, (best, word) => word.Length > best.Length ? word : best);
-
+            var longest = Longest(Identifier(searchString));
             return longest.Length > 0 ? longest : searchString;
         }
+
+        /// <summary>The longest run of letters and digits in a value: its distinguishing part.</summary>
+        private static string Longest(string value) =>
+            Separators()
+                .Split(value)
+                .Aggregate(string.Empty, (best, word) => word.Length > best.Length ? word : best);
 
         /// <summary>The hits that are the named release, in their original order.</summary>
         public static IReadOnlyList<NzbCandidate> Filter(
