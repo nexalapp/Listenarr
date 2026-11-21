@@ -102,7 +102,9 @@ namespace Listenarr.Infrastructure.Search.NzbKing
         private NzbKingKeyStatus StatusOf(NzbKingKeyState state)
         {
             var now = _timeProvider.GetUtcNow().UtcDateTime;
-            var accrued = NzbKingTokenPolicy.Accrue(state.EstimatedBalance, state.LastRefillAt, now);
+            var accrued = NzbKingTokenPolicy.Accrue(
+                state.EstimatedBalance, state.LastRefillAt, now,
+                refusedSinceLastSuccess: state.ConsecutiveRefusals > 0);
 
             return new NzbKingKeyStatus(
                 state.KeyFingerprint,
@@ -164,7 +166,9 @@ namespace Listenarr.Infrastructure.Search.NzbKing
                     continue;
                 }
 
-                var accrued = NzbKingTokenPolicy.Accrue(state.EstimatedBalance, state.LastRefillAt, now);
+                var accrued = NzbKingTokenPolicy.Accrue(
+                state.EstimatedBalance, state.LastRefillAt, now,
+                refusedSinceLastSuccess: state.ConsecutiveRefusals > 0);
                 members.Add(new NzbKingPoolMember(
                     fingerprint,
                     accrued.Balance,

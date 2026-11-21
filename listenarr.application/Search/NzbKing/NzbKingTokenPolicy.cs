@@ -68,8 +68,29 @@ namespace Listenarr.Application.Search.NzbKing
         /// advances, which is what stops an idle key from banking a refill backlog it
         /// never actually earned.
         /// </summary>
-        public static NzbKingBalance Accrue(int balance, DateTime refillAnchor, DateTime now)
+        /// <remarks>
+        /// refusedSinceLastSuccess says NZBKing has refused this key since it last served
+        /// a request. When it has, no time is credited at all: the refusal is direct
+        /// evidence the key has nothing, and elapsed time has not been shown to change
+        /// that.
+        /// </remarks>
+        public static NzbKingBalance Accrue(
+            int balance, DateTime refillAnchor, DateTime now, bool refusedSinceLastSuccess = false)
         {
+            // Measured here, this is what emptied a hundred keys. The hourly rate was
+            // taken on trust and credited whether or not NZBKing ever honoured it, so an
+            // idle key climbed back towards the cap on paper, the reserve of five was
+            // measured against tokens that did not exist, and every call spent against
+            // them came back 429. Keys served a median of 160 requests and one served 553
+            // against a ceiling of 100: the reserve never had a chance to hold.
+            //
+            // So a refusal stops the clock. Only a request NZBKing actually serves proves
+            // the key has anything, and the backoff is what goes and asks.
+            if (refusedSinceLastSuccess)
+            {
+                return new NzbKingBalance(Clamp(balance), now);
+            }
+
             var elapsed = now - refillAnchor;
             if (elapsed <= TimeSpan.Zero)
             {

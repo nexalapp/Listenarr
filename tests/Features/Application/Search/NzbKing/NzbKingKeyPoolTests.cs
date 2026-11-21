@@ -169,4 +169,45 @@ public sealed class NzbKingKeyPoolTests : BaseTests
         Assert.False(NzbKingTokenPolicy.NeverUsed(new DateTime(2026, 11, 19, 0, 0, 0, DateTimeKind.Utc)));
         Assert.False(NzbKingTokenPolicy.NeedsAttention(0, everUsed: false));
     }
+
+    [Fact]
+    public void TimeAloneDoesNotRefillAKeyNzbKingHasRefused()
+    {
+        // This is what emptied a hundred keys. The hourly rate was credited whether or
+        // not NZBKing honoured it, so an idle key climbed back towards the cap on paper
+        // and the reserve of five was measured against tokens that did not exist. Keys
+        // served a median of 160 requests against a ceiling of 100, and one served 553.
+        var anchor = new DateTime(2026, 11, 19, 0, 0, 0, DateTimeKind.Utc);
+        var twoDaysLater = anchor.AddDays(2);
+
+        var refused = NzbKingTokenPolicy.Accrue(0, anchor, twoDaysLater, refusedSinceLastSuccess: true);
+        Assert.Equal(0, refused.Balance);
+        Assert.False(NzbKingTokenPolicy.CanSpend(refused.Balance));
+    }
+
+    [Fact]
+    public void AKeyThatHasNotBeenRefusedStillAccruesNormally()
+    {
+        // The rate is only distrusted once NZBKing has contradicted it. A working key is
+        // unaffected, or the pool would never recover on its own.
+        var anchor = new DateTime(2026, 11, 19, 0, 0, 0, DateTimeKind.Utc);
+
+        var healthy = NzbKingTokenPolicy.Accrue(10, anchor, anchor.AddHours(5));
+        Assert.Equal(15, healthy.Balance);
+    }
+
+    [Fact]
+    public void ARefusalAdvancesTheAnchorSoNoBacklogIsBankedForLater()
+    {
+        // If the anchor stood still while a key was refused, the first success would hand
+        // back every hour since - the same phantom balance by another route.
+        var anchor = new DateTime(2026, 11, 19, 0, 0, 0, DateTimeKind.Utc);
+        var later = anchor.AddDays(3);
+
+        var refused = NzbKingTokenPolicy.Accrue(0, anchor, later, refusedSinceLastSuccess: true);
+        Assert.Equal(later, refused.RefillAnchor);
+
+        var afterwards = NzbKingTokenPolicy.Accrue(refused.Balance, refused.RefillAnchor, later.AddHours(2));
+        Assert.Equal(2, afterwards.Balance);
+    }
 }
