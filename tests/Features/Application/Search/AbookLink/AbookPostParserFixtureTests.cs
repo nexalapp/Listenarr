@@ -40,6 +40,18 @@ public sealed class AbookPostParserFixtureTests : BaseTests
 
     public static TheoryData<Expected> Corpus() =>
     [
+        // Topic 83279. The payload labels the search string "Header:" with its value on
+        // the same line and names the group beside it, instead of the "Search:" / "Code:"
+        // pair. Both were read as prose, so the post parsed as having no search string -
+        // after its thank had been spent, publicly, while NZBKing held the release all
+        // along as "53cbac3269194b13a4f20 [1/7] \"53cbac3269194b13a4f20.7z.001\" yEnc".
+        // The fixture is the part of that post that was observed, which carries no
+        // identity block, so the outcome turns on identity rather than on the payload.
+        // What it pins is the payload: both labels read, and neither left as prose.
+        new Expected("header-group-payload.txt", AbookParseOutcome.MissingIdentity,
+            SearchString: "53cbac3269194b13a4f20.7z",
+            NewsgroupHint: "alt.binaries.mp3.abooks"),
+
         new Expected("degaussed-mistborn-mp3.txt", AbookParseOutcome.Complete,
             Title: "The Hero of Ages", Author: "Brandon Sanderson", Narrator: "Michael Kramer",
             SeriesName: "Mistborn", SeriesPosition: "03", Year: 2008,

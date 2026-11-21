@@ -288,6 +288,7 @@ namespace Listenarr.Application.Search.AbookLink
 
             var lines = payload.Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
             string? pending = null;
+            string? newsgroup = null;
             var notes = new StringBuilder();
 
             for (var i = 0; i < lines.Length; i++)
@@ -300,6 +301,37 @@ namespace Listenarr.Application.Search.AbookLink
 
                 if (IsPasswordLabel(line)) { pending = "password"; continue; }
                 if (IsSearchLabel(line)) { pending = "search"; continue; }
+
+                // Some posters label the payload "Header:" with the value on the same
+                // line, and name the group beside it, instead of the "Search:" / "Code:"
+                // pair. Both were read as unlabelled prose, so the post parsed as having
+                // no search string at all - after its thank had been spent, publicly, and
+                // with the release sitting in the index all along. Measured on topic
+                // 83279: "Header: 53cbac3269194b13a4f20.7z" against NZBKing's
+                // "53cbac3269194b13a4f20 [1/7] \"53cbac3269194b13a4f20.7z.001\" yEnc".
+                if (IsHeaderLabel(line))
+                {
+                    var header = ValueAfterLabel(line, lines, i);
+                    if (header is { Length: > 0 })
+                    {
+                        post.SearchString ??= header;
+                    }
+
+                    pending = null;
+                    continue;
+                }
+
+                if (IsGroupLabel(line))
+                {
+                    var group = ValueAfterLabel(line, lines, i);
+                    if (group is { Length: > 0 })
+                    {
+                        newsgroup ??= group;
+                    }
+
+                    pending = null;
+                    continue;
+                }
 
                 if (line.StartsWith("Code:", StringComparison.OrdinalIgnoreCase))
                 {
@@ -335,6 +367,13 @@ namespace Listenarr.Application.Search.AbookLink
                 post.NewsgroupHint = NewsgroupMention().Match(prose) is { Success: true } n ? n.Groups[1].Value : null;
                 post.MultiPart = MultiPartHint().IsMatch(prose);
             }
+
+            // A group the poster labelled outright beats one mentioned in passing in the
+            // prose, so it is applied after the prose has had its say.
+            if (newsgroup is { Length: > 0 })
+            {
+                post.NewsgroupHint = newsgroup;
+            }
         }
 
         private static string? NextValue(string[] lines, int from)
@@ -359,6 +398,25 @@ namespace Listenarr.Application.Search.AbookLink
         private static bool IsSearchLabel(string line) =>
             line.Equals("Search:", StringComparison.OrdinalIgnoreCase)
             || line.Equals("Search for:", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>A payload label whose value is the search string, carried on the same line.</summary>
+        private static bool IsHeaderLabel(string line) =>
+            line.StartsWith("Header:", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>A payload label naming the newsgroup the upload sits in.</summary>
+        private static bool IsGroupLabel(string line) =>
+            line.StartsWith("Group:", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// The value of a "Label: value" payload line, falling back to the next non-empty
+        /// line when the poster put the value underneath instead.
+        /// </summary>
+        private static string? ValueAfterLabel(string line, string[] lines, int index)
+        {
+            var colon = line.IndexOf(':', StringComparison.Ordinal);
+            var inline = colon >= 0 ? StripCopyLabel(line[(colon + 1)..]) : string.Empty;
+            return inline.Length > 0 ? inline : NextValue(lines, index);
+        }
 
         private static bool IsPasswordLabel(string line) =>
             line.Equals("Password:", StringComparison.OrdinalIgnoreCase)
