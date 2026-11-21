@@ -102,9 +102,16 @@ namespace Listenarr.Infrastructure.Search.NzbKing
             // that could have answered ever being asked.
             //
             // Bounded, because the point is to survive an unlucky pick and not to walk the
-            // pool: each attempt is a real request, and a search worth three of them is not
+            // pool: each attempt is a real request, and a search worth two of them is not
             // worth a hundred.
-            const int MaxKeysPerSearch = 3;
+            //
+            // Two rather than three. A refusal is the one thing that might retire a key -
+            // the same 429 answers a spent key and a key NZBKing has never heard of, which
+            // was measured here by asking with a made-up one - so when every key is
+            // refusing, a fall-through multiplies exactly the signal that is dangerous.
+            // One retry still covers the case this exists for, an estimate that drifted
+            // high on a single key.
+            const int MaxKeysPerSearch = 2;
 
             var remaining = apiKeys.ToList();
             NzbKingApiResult? refusal = null;
