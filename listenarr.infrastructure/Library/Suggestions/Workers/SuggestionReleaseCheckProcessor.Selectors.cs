@@ -230,10 +230,23 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 // books whose answer was already in hand stayed buried behind them. Ordering
                 // by rank alone was worse again: they sat wherever their section fell,
                 // behind 4,500 unchecked books, which at 231 checks an hour is most of a day.
-                .. fromLibrary.OrderBy(Sendability)
-                    .Concat(followed
-                        .OrderBy(Sendability)
-                        .ThenBy(target => Rank(target.SourceKey, order)))
+                // Both lists are ranked together. They used to be concatenated, the
+                // library's books first, with the configured order applied only within
+                // what followed - so a section ranked first still waited behind every book
+                // the library wanted. Measured 2026-11-23: the queue was working "From
+                // your series" while 957 newly posted books sat untouched, behind seven
+                // thousand. A list the operator put fourteenth should not outrank one they
+                // put first; the ordering in the settings is the whole statement of what
+                // matters to them.
+                //
+                // Sendability still leads, because a release already in hand costs seconds
+                // to send and a check costs a request. Rank decides within each tier, and a
+                // target with no source - everything the library itself wants - ranks last
+                // there, which is where "series" and "authors" sit in the settings anyway.
+                .. fromLibrary
+                    .Concat(followed)
+                    .OrderBy(Sendability)
+                    .ThenBy(target => Rank(target.SourceKey, order))
                     .Where(target => seen.Add(target.Asin))
             ];
 

@@ -233,9 +233,15 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
         }
 
         [Fact]
-        public void TheLibraryLeadsWhateverTheGrabOrderSays()
+        public void TheConfiguredOrderLeads_IncludingOverTheLibrary()
         {
-            // Documented behaviour, asserted so the shared rule cannot quietly lose it.
+            // This replaces "the library leads whatever the grab order says". That rule
+            // applied the configured order only within the followed lists, so a section
+            // ranked first waited behind every book the library wanted: measured
+            // 2026-11-23, the queue was working "From your series" while 957 newly posted
+            // books sat untouched behind seven thousand. The order in the settings is the
+            // operator's whole statement of what matters, and a library book carries no
+            // source key, so it ranks where "series" and "authors" sit - last.
             var order = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
             {
                 ["discover:scifi"] = 0
@@ -246,8 +252,29 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
                 SuggestionReleaseCheckProcessor.DueInDiscover([(Book("THEIRS"), "discover:scifi")], Checks(), Now, NoOrder, Week),
                 order);
 
+            Assert.Equal("THEIRS", targets[0].Asin);
+            Assert.Equal("discover:scifi", targets[0].SourceKey);
+            Assert.Equal("MINE", targets[1].Asin);
+        }
+
+        [Fact]
+        public void AReleaseAlreadyInHandStillLeadsWhateverListItCameFrom()
+        {
+            // Ranking must not undo the thing it sits beneath: sending a resolved release
+            // costs seconds, asking about an unchecked one costs a request.
+            var order = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["discover:scifi"] = 0
+            };
+            var checks = Checks(Check("MINE", SuggestionReleaseStatus.Found, Now));
+
+            var targets = SuggestionReleaseCheckProcessor.InGrabOrder(
+                SuggestionReleaseCheckProcessor.DueInLibrary([LibraryBook("MINE")], checks, Now, NoOrder, Week),
+                SuggestionReleaseCheckProcessor.DueInDiscover([(Book("THEIRS"), "discover:scifi")], Checks(), Now, NoOrder, Week),
+                order,
+                checks);
+
             Assert.Equal("MINE", targets[0].Asin);
-            Assert.Null(targets[0].SourceKey);
         }
 
         private static LibraryAudiobookListItem LibraryBook(
