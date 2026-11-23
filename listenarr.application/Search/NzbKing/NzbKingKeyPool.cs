@@ -27,8 +27,13 @@ namespace Listenarr.Application.Search.NzbKing
     /// True while NZBKing's last refusal of this key is still being waited out. A refusal
     /// is the only true reading of its balance there is, and it says only "not now".
     /// </param>
+    /// <param name="Retired">
+    /// True once the refusals have run for days across a backoff already at its cap, which
+    /// says more than "not now". Such a key is no longer offered; it is not deleted, and
+    /// the operator still holds it.
+    /// </param>
     public readonly record struct NzbKingPoolMember(
-        string Fingerprint, int Balance, bool Deleted, bool Resting = false);
+        string Fingerprint, int Balance, bool Deleted, bool Resting = false, bool Retired = false);
 
     /// <summary>
     /// Decides which of several NZBKing keys a request should be charged to.

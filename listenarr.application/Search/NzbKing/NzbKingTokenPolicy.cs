@@ -163,6 +163,35 @@ namespace Listenarr.Application.Search.NzbKing
         public const int RefusalsBeforeAttentionWhenNeverUsed = 3;
 
         /// <summary>
+        /// Refusals, and the span they must cover, before a key is dropped from automatic
+        /// use altogether.
+        ///
+        /// <para>
+        /// Both are required, and the span is the one that matters. A count alone can be
+        /// run up in a minute by a burst of searches against a key that is merely out of
+        /// tokens for the hour - which is how reading a 429 as death once retired a whole
+        /// working pool here for five days. Two days of refusals across a backoff that
+        /// has reached its daily cap is a different claim, and the one measured on this
+        /// installation: a hundred keys refused every request, from two unrelated egress
+        /// addresses, for two days, while a freshly issued key answered immediately.
+        /// </para>
+        /// </summary>
+        public const int RefusalsBeforeRetirement = 12;
+
+        /// <summary>How long the refusals must have been going on. See <see cref="RefusalsBeforeRetirement"/>.</summary>
+        public static readonly TimeSpan RefusingForBeforeRetirement = TimeSpan.FromHours(48);
+
+        /// <summary>
+        /// Whether a key has been refused for long enough, and often enough, to stop
+        /// offering it. Retirement removes the key from automatic selection; it never
+        /// deletes it, so the operator still holds it and can put it back.
+        /// </summary>
+        public static bool IsRetired(int consecutiveRefusals, DateTime? refusingSince, DateTime now) =>
+            consecutiveRefusals >= RefusalsBeforeRetirement
+            && refusingSince is { } since
+            && now - since >= RefusingForBeforeRetirement;
+
+        /// <summary>
         /// Whether a key is worth replacing rather than waiting for.
         ///
         /// <para>

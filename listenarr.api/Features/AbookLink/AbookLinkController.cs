@@ -221,7 +221,8 @@ namespace Listenarr.Api.Features.AbookLink
                     KeyDeleted = key.KeyDeleted,
                     ConsecutiveRefusals = key.ConsecutiveRefusals,
                     RetryAfter = key.RetryAfter,
-                    NeedsAttention = key.NeedsAttention
+                    NeedsAttention = key.NeedsAttention,
+                    Retired = key.Retired
                 })
                 .ToList();
 

@@ -3666,6 +3666,9 @@ namespace Listenarr.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("LastSuccessfulUseAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("RefusingSince")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime?>("RetryAfter")
                         .HasColumnType("TEXT");
 

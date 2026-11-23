@@ -116,7 +116,8 @@ namespace Listenarr.Infrastructure.Search.NzbKing
                 state.RetryAfter,
                 NzbKingTokenPolicy.NeedsAttention(
                     state.ConsecutiveRefusals,
-                    everUsed: !NzbKingTokenPolicy.NeverUsed(state.LastSuccessfulUseAt)));
+                    everUsed: !NzbKingTokenPolicy.NeverUsed(state.LastSuccessfulUseAt)),
+                NzbKingTokenPolicy.IsRetired(state.ConsecutiveRefusals, state.RefusingSince, now));
         }
 
         /// <summary>
@@ -173,7 +174,8 @@ namespace Listenarr.Infrastructure.Search.NzbKing
                     fingerprint,
                     accrued.Balance,
                     state.KeyDeletedAt.HasValue,
-                    NzbKingTokenPolicy.IsResting(state.RetryAfter, now)));
+                    NzbKingTokenPolicy.IsResting(state.RetryAfter, now),
+                    NzbKingTokenPolicy.IsRetired(state.ConsecutiveRefusals, state.RefusingSince, now)));
             }
 
             return members;

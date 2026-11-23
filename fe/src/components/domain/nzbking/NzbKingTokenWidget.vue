@@ -70,6 +70,17 @@
            tokens explains. Flagged and never disabled: a 429 cannot tell a spent key from
            a revoked one, and reading it as revoked retired a whole working pool for five
            days. The pool keeps trying it on the backoff. -->
+      <!-- Dropped from use. Stated before the softer warning, because this one has
+           already stopped something from happening. -->
+      <p v-if="retiredKeyCount > 0" class="token-note retired">
+        <span class="suspect-mark" aria-hidden="true">!</span>
+        <span :title="retiredTooltip">
+          {{ retiredKeyCount }} {{ retiredKeyCount === 1 ? 'key is' : 'keys are' }} no longer
+          being used after days of refusals.
+        </span>
+        <a :href="KEY_PAGE" target="_blank" rel="noopener noreferrer">Request a new key</a>.
+      </p>
+
       <p v-if="suspectKeyCount > 0" class="token-note suspect">
         <span class="suspect-mark" aria-hidden="true">!</span>
         <span :title="suspectTooltip">
@@ -106,7 +117,21 @@ const liveKeyCount = computed(() => Math.max(0, keyCount.value - deadKeyCount.va
 // Keys NZBKing has refused across hours. Counted from the per-key rows rather than a
 // pooled figure, because one bad key among many is exactly the case this exists to show.
 const suspectKeyCount = computed(
-  () => (tokens.status?.keys ?? []).filter((key) => key.needsAttention).length,
+  () => (tokens.status?.keys ?? []).filter((key) => key.needsAttention && !key.retired).length,
+)
+
+// Keys dropped from use altogether: refused for days across a backoff already at its
+// daily cap. Shown apart from the suspect ones, because the two ask for different things
+// - one says look at this, the other says nothing will use it until you replace it.
+const retiredKeyCount = computed(
+  () => (tokens.status?.keys ?? []).filter((key) => key.retired).length,
+)
+
+const retiredTooltip = computed(
+  () =>
+    'Refused every request for more than two days, with the wait between attempts already ' +
+    'at its maximum. It is no longer offered to a search. The key has not been deleted and ' +
+    'is still in the indexer settings, so replacing it is yours to do.',
 )
 
 const suspectTooltip = computed(() => {
@@ -209,6 +234,10 @@ onBeforeUnmount(() => {
   align-items: baseline;
   gap: 0.35em;
   flex-wrap: wrap;
+}
+
+.token-note.retired {
+  color: var(--color-danger, #b3261e);
 }
 
 .suspect-mark {

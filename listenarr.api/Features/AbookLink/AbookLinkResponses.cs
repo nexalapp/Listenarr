@@ -106,6 +106,13 @@ namespace Listenarr.Api.Features.AbookLink
         /// empty and worth replacing. The pool keeps trying it on the backoff regardless.
         /// </summary>
         public bool NeedsAttention { get; set; }
+
+        /// <summary>
+        /// Refused for days on end across a backoff already at its daily cap, so it is no
+        /// longer offered to a search at all. The key is not deleted and is still in the
+        /// indexer's settings: replacing it is the operator's to do.
+        /// </summary>
+        public bool Retired { get; set; }
     }
 
     public sealed class NzbKingStatusResponse

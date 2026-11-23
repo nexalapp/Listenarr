@@ -47,6 +47,9 @@ namespace Listenarr.Application.Search.Contracts
     /// asked - a wait, not a verdict, because nothing here retires a key. NeedsAttention
     /// means it has been refused across a span no ordinary allowance covers, so it is
     /// likelier revoked than empty and worth replacing; the pool keeps trying it anyway.
+    /// Retired means it has been refused for days across a backoff at its cap, so it is no
+    /// longer offered at all - dropped from selection, never deleted, and still held by
+    /// the operator to put back.
     /// </remarks>
     public sealed record NzbKingKeyStatus(
         string KeyFingerprint,
@@ -56,7 +59,8 @@ namespace Listenarr.Application.Search.Contracts
         bool KeyDeleted,
         int ConsecutiveRefusals = 0,
         DateTime? RetryAfter = null,
-        bool NeedsAttention = false);
+        bool NeedsAttention = false,
+        bool Retired = false);
 
     /// <summary>
     /// A lease drawn from a pool of keys, together with the key it was charged to.

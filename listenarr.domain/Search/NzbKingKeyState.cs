@@ -60,6 +60,14 @@ namespace Listenarr.Domain.Search
         public DateTime? LastSuccessfulUseAt { get; set; }
 
         /// <summary>
+        /// When the current unbroken run of refusals began, or null while the key is
+        /// serving requests. With <see cref="ConsecutiveRefusals"/> it is what separates a
+        /// key that is briefly out of tokens from one that is finished: a count alone can
+        /// be run up in a minute, while a span cannot.
+        /// </summary>
+        public DateTime? RefusingSince { get; set; }
+
+        /// <summary>
         /// Historic: set when a 429 was read as the key being gone, which stopped spending
         /// against this fingerprint permanently.
         ///

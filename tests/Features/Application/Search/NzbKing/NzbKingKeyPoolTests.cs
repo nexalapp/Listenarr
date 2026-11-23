@@ -210,4 +210,56 @@ public sealed class NzbKingKeyPoolTests : BaseTests
         var afterwards = NzbKingTokenPolicy.Accrue(refused.Balance, refused.RefillAnchor, later.AddHours(2));
         Assert.Equal(2, afterwards.Balance);
     }
+
+    [Fact]
+    public void AKeyRefusedForDaysIsDroppedFromSelection()
+    {
+        // The measured case: a hundred keys refused every request for two days, from two
+        // unrelated egress addresses, while a freshly issued key answered immediately.
+        var since = new DateTime(2026, 11, 19, 0, 0, 0, DateTimeKind.Utc);
+        var twoDaysOn = since.AddHours(49);
+
+        Assert.True(NzbKingTokenPolicy.IsRetired(20, since, twoDaysOn));
+    }
+
+    [Fact]
+    public void ABurstOfRefusalsInOneAfternoonIsNotRetirement()
+    {
+        // A count alone can be run up in minutes by a burst of searches against a key
+        // that is merely out of tokens for the hour. Reading that as death once retired a
+        // whole working pool here for five days, so the span is required as well.
+        var since = new DateTime(2026, 11, 19, 0, 0, 0, DateTimeKind.Utc);
+
+        Assert.False(NzbKingTokenPolicy.IsRetired(40, since, since.AddHours(2)));
+        Assert.False(NzbKingTokenPolicy.IsRetired(40, since, since.AddHours(47)));
+    }
+
+    [Fact]
+    public void RefusalsAloneDoNotRetireAKeyThatHasNotBeenRefusingLongEnoughToHaveASpan()
+    {
+        // No recorded start means no claim can be made about duration.
+        Assert.False(NzbKingTokenPolicy.IsRetired(99, null, DateTime.UtcNow));
+    }
+
+    [Fact]
+    public void RetirementTakesMoreThanTheFlagThatAsksForAttention()
+    {
+        // Two different claims: one asks the operator to look, the other stops using the
+        // key. The second must never be the easier of the two to reach.
+        Assert.True(
+            NzbKingTokenPolicy.RefusalsBeforeRetirement > NzbKingTokenPolicy.RefusalsBeforeAttention,
+            "a key should be flagged well before it is dropped");
+    }
+
+    [Fact]
+    public void ARetiredKeyIsNotOfferedToASearch()
+    {
+        var healthy = new NzbKingPoolMember("good", 80, false);
+        var retired = new NzbKingPoolMember("dead", 80, false, Resting: false, Retired: true);
+
+        var order = NzbKingKeyPool.SpendOrder([retired, healthy]);
+
+        Assert.Contains(order, m => m.Fingerprint == "good");
+        Assert.DoesNotContain(order.Where(m => m.Retired), m => m.Fingerprint == "good");
+    }
 }

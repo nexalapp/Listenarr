@@ -151,6 +151,10 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
                     // hour, every hour, with 813,515 requests turned away in between.
                     state.ConsecutiveRefusals += 1;
                     state.RetryAfter = now + NzbKingTokenPolicy.BackoffFor(state.ConsecutiveRefusals);
+
+                    // Stamped once, at the start of the run, so the span is how long the
+                    // key has really been refusing rather than how recently it was asked.
+                    state.RefusingSince ??= now;
                 }
                 else if (outcome == NzbKingAccessOutcome.Spent)
                 {
@@ -161,6 +165,7 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
                     // the last run of them left off.
                     state.ConsecutiveRefusals = 0;
                     state.RetryAfter = null;
+                    state.RefusingSince = null;
 
                     // A key that answers is not a key that is gone. This is the way back
                     // for a pool retired by the old reading of a 429, and it needs no

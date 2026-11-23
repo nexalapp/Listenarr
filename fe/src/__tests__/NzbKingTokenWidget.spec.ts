@@ -263,4 +263,46 @@ describe('NzbKingTokenWidget', () => {
 
     expect(wrapper.find('.token-note.suspect').exists()).toBe(false)
   })
+
+  it('says a key is no longer used once it has been refused for days', async () => {
+    const wrapper = await mountWidget(
+      status({
+        keyCount: 2,
+        keys: [
+          key({ label: 'aaaaaaaa', estimatedBalance: 40 }),
+          key({
+            label: 'bbbbbbbb',
+            estimatedBalance: 0,
+            consecutiveRefusals: 20,
+            needsAttention: true,
+            retired: true,
+          }),
+        ],
+      }),
+    )
+
+    expect(wrapper.text()).toContain('no longer being used')
+    expect(wrapper.find('.token-note.retired').exists()).toBe(true)
+  })
+
+  it('does not also count a retired key among the ones merely worth watching', async () => {
+    // The two lines ask for different things; counting a key in both reads as two faults.
+    const wrapper = await mountWidget(
+      status({
+        keys: [key({ estimatedBalance: 0, consecutiveRefusals: 20, needsAttention: true, retired: true })],
+      }),
+    )
+
+    expect(wrapper.find('.token-note.retired').exists()).toBe(true)
+    expect(wrapper.find('.token-note.suspect').exists()).toBe(false)
+  })
+
+  it('still says a flagged key is being tried, when it has not been retired', async () => {
+    const wrapper = await mountWidget(
+      status({ keys: [key({ estimatedBalance: 0, consecutiveRefusals: 9, needsAttention: true })] }),
+    )
+
+    expect(wrapper.text()).toContain('may need replacing')
+    expect(wrapper.find('.token-note.retired').exists()).toBe(false)
+  })
 })

@@ -2358,6 +2358,7 @@ export interface NzbKingKeyStatus {
    * and worth replacing. It is still being tried, on a lengthening backoff.
    */
   needsAttention?: boolean
+  retired?: boolean
 }
 
 export interface NzbKingStatus {

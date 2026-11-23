@@ -108,6 +108,9 @@ namespace Listenarr.Infrastructure.Search.NzbKing
             var candidates = ordered
                 .Where(member => !member.Deleted
                     && !member.Resting
+                    // Refused for days across a backoff already at its cap: it is not
+                    // coming back on its own, and asking only produces another refusal.
+                    && !member.Retired
                     && NzbKingTokenPolicy.CanSpend(member.Balance))
                 .ToList();
 
