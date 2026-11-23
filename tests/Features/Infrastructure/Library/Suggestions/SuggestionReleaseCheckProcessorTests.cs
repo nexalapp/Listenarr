@@ -419,6 +419,59 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
             Assert.Equal("B", projected[1].Asin);
         }
 
+        [Fact]
+        public void AHighlyRankedListIsNotHeldBehindEveryBookAnotherListHasAlreadyFound()
+        {
+            // The ordering that mattered in practice. "Found but not yet resolved" was
+            // true of 24,340 books here and "never checked" of the 697 newly posted ones,
+            // so sendability alone put the whole of the first group ahead of the second -
+            // about fifty days of it, at nineteen checks an hour - no matter that newly
+            // posted was ranked first and series fourteenth.
+            var order = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["abook:9"] = 0,
+                ["series"] = 14,
+            };
+            var checks = Checks(
+                Check("FOUND_SERIES", SuggestionReleaseStatus.Found, Now, ReleasePreparationState.NotPrepared));
+
+            var targets = SuggestionReleaseCheckProcessor.InGrabOrder(
+                [],
+                SuggestionReleaseCheckProcessor
+                    .DueInDiscover([(Book("FOUND_SERIES"), "series")], checks, Now, order, Week)
+                    .Concat(SuggestionReleaseCheckProcessor
+                        .DueInDiscover([(Book("NEVER_CHECKED"), "abook:9")], Checks(), Now, order, Week)),
+                order,
+                checks);
+
+            Assert.Equal("NEVER_CHECKED", targets[0].Asin);
+        }
+
+        [Fact]
+        public void AResolvedReleaseIsStillSentBeforeAnyRankedWork()
+        {
+            // The one tier that outranks the operator's ordering, because it costs no
+            // request at all: the answer is already in hand and sending takes seconds.
+            var order = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["abook:9"] = 0,
+                ["series"] = 14,
+            };
+            var checks = Checks(
+                Check("READY_SERIES", SuggestionReleaseStatus.Found, Now, ReleasePreparationState.Ready));
+
+            var targets = SuggestionReleaseCheckProcessor.InGrabOrder(
+                [],
+                SuggestionReleaseCheckProcessor
+                    .DueInDiscover([(Book("READY_SERIES"), "series")], checks, Now, order, Week)
+                    .Concat(SuggestionReleaseCheckProcessor
+                        .DueInDiscover([(Book("NEVER_CHECKED"), "abook:9")], Checks(), Now, order, Week)),
+                order,
+                checks);
+
+            Assert.Equal("READY_SERIES", targets[0].Asin);
+        }
+
         /// <summary>No list is ranked, so every one keeps the full recheck window.</summary>
         private static readonly IReadOnlyDictionary<string, int> NoOrder =
             new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);

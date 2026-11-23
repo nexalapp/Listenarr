@@ -245,10 +245,23 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 // there, which is where "series" and "authors" sit in the settings anyway.
                 .. fromLibrary
                     .Concat(followed)
-                    .OrderBy(Sendability)
+                    .OrderBy(SendsNow)
                     .ThenBy(target => Rank(target.SourceKey, order))
+                    .ThenBy(Sendability)
                     .Where(target => seen.Add(target.Asin))
             ];
+
+            // A release already resolved is sent in seconds and costs no request, so it
+            // goes first whatever list it came from. Everything else is work of comparable
+            // cost, and the operator's ordering decides which work.
+            //
+            // Sendability used to lead outright, which quietly cancelled that ordering:
+            // being "found but not yet resolved" is true of 24,340 books here, so all of
+            // them outranked the 697 newly posted ones that had never been checked, in a
+            // queue serving about nineteen an hour. The first list in the settings was
+            // fifty days behind the fourteenth. It now breaks ties within a rank instead
+            // of deciding before the rank is read.
+            int SendsNow(AvailabilityCheckTarget target) => Sendability(target) == 0 ? 0 : 1;
 
             // 0: resolved and sendable now. 1: found, still to resolve. 2: wants a check.
             int Sendability(AvailabilityCheckTarget target) =>
