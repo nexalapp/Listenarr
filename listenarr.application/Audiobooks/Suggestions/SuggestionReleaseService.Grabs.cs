@@ -82,6 +82,33 @@ namespace Listenarr.Application.Audiobooks.Suggestions
 
             var candidate = TrustedDownloadCandidateFactory.Create(SearchResultConverters.ToSearchResult(result));
 
+            // Asked here rather than only at the moment of sending, because the send is
+            // the end of a chain that has already cost something: the post was thanked and
+            // an NZBKing token was spent to prepare a release the blocklist was always
+            // going to refuse. Worse, nothing recorded the refusal, so the release stayed
+            // Ready and came round again on the next pass - measured 2026-11-23, 650
+            // blocked releases were re-offered 24,089 times in a day while 5,028 Ready
+            // releases waited behind them and one download started in six hours.
+            if (releaseBlocklist is not null)
+            {
+                var blocklist = new ReleaseBlocklist(
+                    await releaseBlocklist.GetForAudiobookAsync(audiobook.Id, cancellationToken));
+                if (blocklist.Find(stored.ReleaseTitle, null, stored.SizeBytes ?? 0) is { } blocked)
+                {
+                    logger.LogInformation(
+                        "Not offering '{Release}' for '{Title}': blocked on {When} after a {Reason} failure. "
+                        + "Recorded so it is not prepared or offered again.",
+                        stored.ReleaseTitle, audiobook.Title, blocked.BlockedAt, blocked.Reason);
+
+                    stored.Preparation = ReleasePreparationState.Unresolvable;
+                    stored.PreparationDetail =
+                        $"Blocked on {blocked.BlockedAt:yyyy-MM-dd} after a {blocked.Reason} failure. "
+                        + "Unblock it to try this release again.";
+                    await store.SaveAsync(stored, cancellationToken);
+                    return false;
+                }
+            }
+
             var downloadId = await downloads.SendToDownloadClientAsync(
                 candidate,
                 null,
@@ -90,6 +117,9 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                 automatic);
             if (string.IsNullOrEmpty(downloadId))
             {
+                // Deliberately not recorded as terminal: a client that is down, full or
+                // briefly unreachable is a reason to try later, not a verdict on the
+                // release. Only the blocklist above speaks for the release itself.
                 logger.LogWarning(
                     "The download client accepted nothing for '{Title}' ({Asin}) from {Indexer}: {Release}",
                     audiobook.Title, audiobook.Asin, stored.IndexerName, stored.ReleaseTitle);
