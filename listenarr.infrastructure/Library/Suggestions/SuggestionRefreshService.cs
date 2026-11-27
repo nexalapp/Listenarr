@@ -161,10 +161,29 @@ namespace Listenarr.Infrastructure.Library.Suggestions
             var library = await repository.GetAllAsync();
             cancellationToken.ThrowIfCancellationRequested();
             var memberships = await repository.GetAllSeriesMembershipsGroupedByAudiobookIdAsync(cancellationToken);
+            // Grouped, not keyed directly: two rows can normalise to one name. The library
+            // holds "George R.R. Martin" and "George R. R. Martin", both of which reduce to
+            // "george rr martin", and ToDictionary threw on the pair - which failed the
+            // whole cycle, every cycle. Measured 2026-11-27: the catalog fetch had been
+            // failing sixty times an hour for days, each attempt re-reading the catalogue
+            // first, 624,675 book reads across 2,176 titles, and the check runners sat idle
+            // behind it. The books list already guards itself with DistinctBy; the cache
+            // read did not.
+            //
+            // The freshest row wins, because the question asked of it is whether the entry
+            // is stale, and the other spelling's answer would retire work already done.
             var cachedAuthors = (await repository.GetAllCachedAuthorsAsync(cancellationToken))
-                .ToDictionary(entry => SuggestionNames.Normalize(entry.AuthorName), entry => entry, StringComparer.Ordinal);
+                .GroupBy(entry => SuggestionNames.Normalize(entry.AuthorName), StringComparer.Ordinal)
+                .ToDictionary(
+                    group => group.Key,
+                    group => group.OrderByDescending(entry => entry.LastFetchedAt ?? entry.UpdatedAt).First(),
+                    StringComparer.Ordinal);
             var cachedSeries = (await repository.GetAllCachedSeriesAsync(cancellationToken))
-                .ToDictionary(entry => SuggestionNames.Normalize(entry.SeriesName), entry => entry, StringComparer.Ordinal);
+                .GroupBy(entry => SuggestionNames.Normalize(entry.SeriesName), StringComparer.Ordinal)
+                .ToDictionary(
+                    group => group.Key,
+                    group => group.OrderByDescending(entry => entry.LastFetchedAt ?? entry.UpdatedAt).First(),
+                    StringComparer.Ordinal);
 
             var authors = library
                 .SelectMany(book => book.Authors ?? [])
