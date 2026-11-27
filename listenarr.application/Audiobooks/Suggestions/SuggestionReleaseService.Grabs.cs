@@ -91,9 +91,14 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             // releases waited behind them and one download started in six hours.
             if (releaseBlocklist is not null)
             {
+                // Matched on exactly what the send will match on. Asking with the stored
+                // title and size instead looked equivalent and was not: the candidate is
+                // built from the unprotected result and carries the indexer's own id,
+                // so the guard never fired and the release went on being offered and
+                // refused - 5,131 of them, re-served about four thousand times an hour.
                 var blocklist = new ReleaseBlocklist(
                     await releaseBlocklist.GetForAudiobookAsync(audiobook.Id, cancellationToken));
-                if (blocklist.Find(stored.ReleaseTitle, null, stored.SizeBytes ?? 0) is { } blocked)
+                if (blocklist.Find(candidate.Title, candidate.Id, candidate.Size) is { } blocked)
                 {
                     logger.LogInformation(
                         "Not offering '{Release}' for '{Title}': blocked on {When} after a {Reason} failure. "

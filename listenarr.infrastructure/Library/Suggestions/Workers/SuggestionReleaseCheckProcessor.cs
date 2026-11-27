@@ -61,6 +61,7 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
         /// </summary>
         private static readonly TimeSpan RebuildFloor = TimeSpan.FromSeconds(30);
 
+
         private readonly Queue<AvailabilityCheckTarget> _work = new();
 
         /// <summary>
