@@ -62,6 +62,7 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
         ISuggestionService suggestions,
         IDiscoverService discover,
         ISuggestionReleaseRepository releases,
+        IAudiobookRepository audiobooks,
         ILibraryAddService library,
         IAbookThankBudget thanks,
         TimeProvider timeProvider,
@@ -185,6 +186,17 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
                     },
                     cancellationToken);
 
+                // Already in the library and already holding its audio is the end of
+                // this release, not a quiet no-op. Left unrecorded it stays Ready and is
+                // offered again on every pass: measured 2026-11-28, 5,158 of 7,777 Ready
+                // releases were for books that already have files, and each one came back
+                // round, re-read its metadata and said nothing - 624,675 of those reads in
+                // a day. The runners were never idle; they were doing this.
+                if (result.AlreadyExists && result.Audiobook is { } existing)
+                {
+                    await RetireIfAlreadyHeldAsync(candidate, existing, cancellationToken);
+                }
+
                 // Already in the library counts as nothing to do rather than a failure:
                 // two lists offering one book is ordinary.
                 if (result.Added)
@@ -298,5 +310,43 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
         /// <summary>The year out of a published date, which the catalogue writes as a full date.</summary>
         private static string? Year(string? publishedDate) =>
             publishedDate is { Length: >= 4 } date && int.TryParse(date[..4], out _) ? date[..4] : null;
+        /// <summary>
+        /// Takes a release out of the queue when the book it offers is already held.
+        ///
+        /// <para>
+        /// Owned means the audio is actually there - a tracked file, or the legacy path
+        /// for a row written before those were kept. A monitored book with no files is
+        /// still waiting and is left alone; only a book that needs nothing is retired.
+        /// </para>
+        /// </summary>
+        private async Task RetireIfAlreadyHeldAsync(
+            AutoGrabCandidate candidate,
+            Audiobook existing,
+            CancellationToken cancellationToken)
+        {
+            var withFiles = await audiobooks.GetByIdAsync(existing.Id) ?? existing;
+            var owned = withFiles.Files is { Count: > 0 }
+                || !string.IsNullOrWhiteSpace(withFiles.FilePath);
+            if (!owned)
+            {
+                return;
+            }
+
+            var release = await releases.GetAsync(candidate.Asin, cancellationToken);
+            if (release is null || release.Preparation == ReleasePreparationState.Unresolvable)
+            {
+                return;
+            }
+
+            release.Preparation = ReleasePreparationState.Unresolvable;
+            release.PreparationDetail =
+                "The library already holds this book, so there is nothing to fetch.";
+            await releases.SaveAsync(release, cancellationToken);
+
+            logger.LogInformation(
+                "Retiring the release for '{Title}': the library already holds it.",
+                candidate.Title);
+        }
+
     }
 }

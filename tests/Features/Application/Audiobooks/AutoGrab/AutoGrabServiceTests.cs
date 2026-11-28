@@ -43,6 +43,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
         private readonly Mock<ISuggestionService> _suggestions = new();
         private readonly Mock<IDiscoverService> _discover = new();
         private readonly Mock<ISuggestionReleaseRepository> _releases = new();
+        private readonly Mock<IAudiobookRepository> _audiobooks = new();
         private readonly Mock<ILibraryAddService> _library = new();
         private readonly Mock<IAbookThankBudget> _thanks = new();
         private readonly ApplicationSettings _settings = new();
@@ -91,6 +92,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
                 _suggestions.Object,
                 _discover.Object,
                 _releases.Object,
+                _audiobooks.Object,
                 _library.Object,
                 _thanks.Object,
                 new FixedClock(Now),
@@ -375,6 +377,78 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
         private void Configure(bool enabled, params AutoGrabSource[] sources) =>
             _settings.AutoGrabSettingsJson = AutoGrabSettingsJson.Write(
                 new AutoGrabSettings(enabled, 60, sources));
+
+        [Fact]
+        public async Task AReleaseForABookAlreadyHeldIsTakenOutOfTheQueue()
+        {
+            // Left unrecorded it stays Ready and comes round on every pass: measured
+            // 2026-11-28, 5,158 of 7,777 Ready releases were for books that already have
+            // files, each re-read every cycle - 624,675 metadata reads in a day, which is
+            // what made four runners look like one.
+            var release = Held("B001", id: 7, withFiles: true, out var service);
+
+            await service.GrabAsync(Candidate("B001"));
+
+            Assert.Equal(ReleasePreparationState.Unresolvable, release.Preparation);
+            _releases.Verify(r => r.SaveAsync(release, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task AMonitoredBookWithNoFilesIsLeftWaiting()
+        {
+            // Only a book that needs nothing is retired. One in the library but still
+            // empty is exactly what the queue exists to fill.
+            var release = Held("B002", id: 8, withFiles: false, out var service);
+
+            await service.GrabAsync(Candidate("B002"));
+
+            Assert.Equal(ReleasePreparationState.Ready, release.Preparation);
+            _releases.Verify(
+                r => r.SaveAsync(It.IsAny<SuggestionRelease>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        /// <summary>
+        /// A book the library already has, offered again. The service is built first on
+        /// purpose: building it registers the library mock, so an override set before
+        /// that is silently replaced.
+        /// </summary>
+        private SuggestionRelease Held(string asin, int id, bool withFiles, out AutoGrabService service)
+        {
+            Configure(true, new AutoGrabSource("series", null, true));
+            service = BuildService();
+
+            var existing = new Audiobook { Id = id, Title = "Already here", Monitored = true };
+            if (withFiles)
+            {
+                existing.Files = [new AudiobookFile { Id = 1, AudiobookId = id }];
+            }
+
+            _library
+                .Setup(l => l.AddToLibraryAsync(
+                    It.IsAny<LibraryAddOperationRequest>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new LibraryAddOperationResult
+                {
+                    AlreadyExists = true,
+                    Message = "Audiobook already exists in library",
+                    Audiobook = existing,
+                });
+            _audiobooks.Setup(r => r.GetByIdAsync(id)).ReturnsAsync(existing);
+
+            var release = new SuggestionRelease
+            {
+                Asin = asin,
+                Status = SuggestionReleaseStatus.Found,
+                Preparation = ReleasePreparationState.Ready,
+            };
+            _releases.Setup(r => r.GetAsync(asin, It.IsAny<CancellationToken>())).ReturnsAsync(release);
+            return release;
+        }
+
+        private static AutoGrabCandidate Candidate(string asin) =>
+            new(asin,
+                new SuggestedBook(asin, "A book", null, ["An author"], [], null, null, null, null, [],
+                    null, null, null, null, null, "Audible", null, null, null, null),
+                "series", "From your series", null, null, null);
 
         private static void Offer(
             List<SuggestedBook> into,
