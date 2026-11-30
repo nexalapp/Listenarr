@@ -91,6 +91,28 @@
 
       <FormRow
         v-if="showNaming"
+        label="Rename When Metadata Changes"
+        help="A folder is named once, when the book is imported, from whatever was known then. Correcting a narrator or series afterwards leaves the name behind it, and nothing else reconciles that. Turn this on and a corrected record renames its folder and files to match the pattern."
+      >
+        <label class="rename-toggle">
+          <input
+            type="checkbox"
+            :checked="settings.autoRenameAfterMetadataChange === true"
+            @change="
+              (e) =>
+                updateField('autoRenameAfterMetadataChange', (e.target as HTMLInputElement).checked)
+            "
+          />
+          <span>Rename automatically after a metadata change</span>
+        </label>
+        <p class="rename-note">
+          Off by default, because it moves files. A book already named correctly is never
+          touched.
+        </p>
+      </FormRow>
+
+      <FormRow
+        v-if="showNaming"
         label="Series Words to Drop"
         help="Words removed from the end of a series name wherever it is written into a folder, file or tag. Audible calls most series 'X Series' or 'X Trilogy'; a library rarely wants a folder that says so. The stored series name is never changed. Comma-separated; leave empty to keep names as they are."
       >
@@ -1088,20 +1110,23 @@ h3 svg {
   color: #6c757d;
 }
 
-.conversion-toggle {
+.conversion-toggle,
+.rename-toggle {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   cursor: pointer;
 }
 
-.conversion-toggle input {
+.conversion-toggle input,
+.rename-toggle input {
   width: auto;
   margin: 0;
   cursor: pointer;
 }
 
-.conversion-note {
+.conversion-note,
+.rename-note {
   margin: 0.5rem 0 0;
   font-size: 0.8rem;
   color: #6c757d;

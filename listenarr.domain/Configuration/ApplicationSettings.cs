@@ -59,6 +59,13 @@ namespace Listenarr.Domain.Configuration
         // {Quality} - Audio quality (e.g., "64kbps mp3")
         public string MultiFileNamingPattern { get; set; } = "{Title}-{DiskNumber:00}-{ChapterNumber:00}";
 
+        // Whether correcting a record's metadata also renames its folder and files to the
+        // names the pattern now produces. Off by default: turning it on moves files, and
+        // that is not a side effect to discover. A folder is named once, when the book is
+        // imported, from whatever was known then — so every narrator filled in afterwards
+        // leaves the name behind it, and nothing else ever reconciles that.
+        public bool AutoRenameAfterMetadataChange { get; set; } = false;
+
         public bool EnableMetadataProcessing { get; set; } = true;
         public bool EnableCoverArtDownload { get; set; } = true;
         public string AudnexusApiUrl { get; set; } = "https://api.audnex.us";

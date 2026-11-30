@@ -134,11 +134,105 @@ public sealed partial class LibraryUpdateWorkflow
                 {
                     await index.BuildAsync(refresh: false, CancellationToken.None, audiobookIds: [audiobookId]);
                 }
+
+                await AutoRenameIfAskedAsync(scope.ServiceProvider, audiobookId);
             }
             catch (Exception exception) when (exception is not OutOfMemoryException && exception is not StackOverflowException)
             {
                 _logger.LogDebug(exception, "Could not refresh health facts for audiobook {AudiobookId} after its edit", audiobookId);
             }
         });
+    }
+
+    /// <summary>
+    /// Rename the book to the names the pattern now produces, when the operator has asked
+    /// for that to follow a metadata change.
+    /// </summary>
+    /// <remarks>
+    /// Renaming is otherwise only ever started by hand, so a folder is named once — at
+    /// import, from whatever metadata was known then — and every correction afterwards
+    /// leaves it behind. Nothing reconciles it. Measured on a 10,576-book library: 6,662
+    /// books whose record carried a narrator the folder did not, because the narrator
+    /// arrived after the folder was named.
+    ///
+    /// <para>
+    /// Runs after the index rebuild above, so the decision is made against facts that
+    /// already include this edit. Off by default, and a no-op when the preview reports no
+    /// change, so a book already correctly named is never touched.
+    /// </para>
+    /// </remarks>
+    private async Task AutoRenameIfAskedAsync(IServiceProvider services, int audiobookId)
+    {
+        try
+        {
+            var configuration = services.GetService<IConfigurationService>();
+            if (configuration == null)
+            {
+                return;
+            }
+
+            var settings = await configuration.GetApplicationSettingsAsync();
+            if (!settings.AutoRenameAfterMetadataChange)
+            {
+                return;
+            }
+
+            var renames = services.GetService<IRenameService>();
+            if (renames == null)
+            {
+                return;
+            }
+
+            var preview = (await renames.PreviewRenameAsync([audiobookId], CancellationToken.None))
+                .FirstOrDefault();
+            if (preview == null || !preview.HasChanges)
+            {
+                return;
+            }
+
+            var results = await renames.ExecuteRenameAsync(
+                [
+                    new RenameOperation
+                    {
+                        AudiobookId = audiobookId,
+                        CurrentFolderPath = preview.CurrentFolderPath,
+                        CurrentFolderSemantics = preview.CurrentFolderSemantics,
+                        NewFolderPath = preview.NewFolderPath,
+                        FileRenames = preview.FileRenames
+                            .Select(file => new FileRenameOperation
+                            {
+                                FileId = file.FileId,
+                                CurrentPath = file.CurrentPath ?? string.Empty,
+                                NewPath = file.NewPath ?? string.Empty,
+                            })
+                            .ToList(),
+                    }
+                ],
+                CancellationToken.None);
+
+            var result = results.FirstOrDefault();
+            if (result?.Success == true)
+            {
+                _logger.LogInformation(
+                    "Renamed audiobook {AudiobookId} to follow its metadata change",
+                    audiobookId);
+            }
+            else
+            {
+                _logger.LogInformation(
+                    "Did not rename audiobook {AudiobookId} after its metadata change: {Reason}",
+                    audiobookId,
+                    result?.Error ?? "no result");
+            }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException && exception is not StackOverflowException)
+        {
+            // The edit is saved. A rename that could not run is the state this setting
+            // exists to improve, not a reason to surface a failure on the edit.
+            _logger.LogWarning(
+                exception,
+                "Could not rename audiobook {AudiobookId} after its metadata change",
+                audiobookId);
+        }
     }
 }

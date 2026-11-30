@@ -7,6 +7,7 @@
  * by the Free Software Foundation, either version 3 of the License, or
  * (at your option) any later version.
  */
+using Listenarr.Application.Audiobooks.Tagging;
 using Listenarr.Application.Common.Exceptions;
 using Microsoft.AspNetCore.Mvc;
 
@@ -14,8 +15,62 @@ namespace Listenarr.Api.Features.Library;
 
 public sealed class LibraryRenameWorkflow(
     ILibraryFilesystemMutationGate filesystemMutationGate,
-    IRenameService? renameService = null)
+    IRenameService? renameService = null,
+    ILibraryTagIndexService? tagIndex = null,
+    ILogger<LibraryRenameWorkflow>? logger = null)
 {
+    /// <summary>
+    /// Re-measure the naming facts of the books that were just renamed.
+    /// </summary>
+    /// <remarks>
+    /// The health page reads stored facts and a rename does not touch them, so a book
+    /// whose folder was just corrected went on reporting "the folder name differs from
+    /// the naming pattern" until somebody pressed Refresh. Measured on a 10,576-book
+    /// library: 7,734 books renamed, and every one of them still read dirty afterwards.
+    ///
+    /// <para>
+    /// This lives in the workflow rather than in <c>RenameService</c> because the index
+    /// already depends on <c>IRenameService</c>; calling back the other way from inside
+    /// the service would close a dependency cycle. The workflow sits above both.
+    /// </para>
+    /// </remarks>
+    private async Task RefreshNamingFactsAsync(
+        IReadOnlyList<RenameResult> results,
+        CancellationToken cancellationToken)
+    {
+        if (tagIndex == null)
+        {
+            return;
+        }
+
+        var renamed = results
+            .Where(result => result.Success)
+            .Select(result => result.AudiobookId)
+            .Distinct()
+            .ToArray();
+        if (renamed.Length == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            // refresh: false — only the paths moved, and naming is derived from those.
+            // Re-reading every file's tags would be work for an answer that cannot have
+            // changed.
+            await tagIndex.BuildAsync(refresh: false, cancellationToken, audiobookIds: renamed);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // The rename is done and recorded. Leaving the fact stale is the behaviour
+            // this method set out to fix, not a reason to report the rename as failed.
+            logger?.LogWarning(
+                exception,
+                "Renamed {Count} audiobook(s) but could not re-measure their naming facts",
+                renamed.Length);
+        }
+    }
+
     public async Task<IActionResult> PreviewAsync(
         BulkRenameRequest request,
         CancellationToken cancellationToken)
@@ -62,8 +117,9 @@ public sealed class LibraryRenameWorkflow(
 
         try
         {
-            return new OkObjectResult(
-                await renameService.ExecuteRenameAsync(request.Operations, cancellationToken));
+            var results = await renameService.ExecuteRenameAsync(request.Operations, cancellationToken);
+            await RefreshNamingFactsAsync(results, cancellationToken);
+            return new OkObjectResult(results);
         }
         catch (ApplicationConflictException exception)
         {
@@ -106,8 +162,9 @@ public sealed class LibraryRenameWorkflow(
         filesystemMutationGate.EnsureReady();
         try
         {
-            var result = (await renameService.ExecuteRenameAsync([operation], cancellationToken))
-                .FirstOrDefault();
+            var results = await renameService.ExecuteRenameAsync([operation], cancellationToken);
+            await RefreshNamingFactsAsync(results, cancellationToken);
+            var result = results.FirstOrDefault();
             return result == null
                 ? new NotFoundObjectResult(new { message = "Audiobook not found" })
                 : new OkObjectResult(result);
