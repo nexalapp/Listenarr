@@ -766,6 +766,9 @@ export interface ApplicationSettings {
   folderNamingPattern: string
   fileNamingPattern: string
   multiFileNamingPattern: string
+  // Rename a book's folder and files when its metadata changes, so a narrator filled
+  // in later does not leave the name behind it
+  autoRenameAfterMetadataChange?: boolean
   enableMetadataProcessing: boolean
   enableCoverArtDownload: boolean
   audnexusApiUrl: string

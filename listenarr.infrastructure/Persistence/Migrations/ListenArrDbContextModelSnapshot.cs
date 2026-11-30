@@ -2436,6 +2436,9 @@ namespace Listenarr.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT")
                         .HasDefaultValue("{}");
 
+                    b.Property<bool>("AutoRenameAfterMetadataChange")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("AutoRepairAudio")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")

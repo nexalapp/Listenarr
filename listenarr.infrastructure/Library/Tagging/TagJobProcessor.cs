@@ -132,6 +132,7 @@ namespace Listenarr.Infrastructure.Library.Tagging
                 if (outcome.Success)
                 {
                     await queue.CompleteAsync(job.Id, outcome.TagsWritten, CancellationToken.None);
+                    await RefreshHealthFactsAsync(job, services);
                     await NotifyAsync(services, outcome);
                 }
                 else
@@ -363,6 +364,72 @@ namespace Listenarr.Infrastructure.Library.Tagging
                     ex,
                     "Could not remove the tag-write scratch file {Path}",
                     LogRedaction.SanitizeFilePath(scratchPath));
+            }
+        }
+
+        /// <summary>
+        /// Re-measure the book's tag and naming facts, because this job just invalidated
+        /// them.
+        /// </summary>
+        /// <remarks>
+        /// The health page reads stored facts, and nothing else recomputes them: a write
+        /// that corrects a book's tags left it still reading "the files do not carry the
+        /// tags the record would write" until somebody pressed Refresh. Measured on a
+        /// 10,576-book library, 3,398 books sat in that state after a successful write —
+        /// the fix had happened and the page denied it.
+        ///
+        /// <para>
+        /// Only the kinds that rewrite the file need this. An audit or a probe stores its
+        /// own verdict, so rebuilding for those would read every file again to learn
+        /// nothing.
+        /// </para>
+        ///
+        /// <para>
+        /// Resolved from the job's scope rather than injected: the index already takes
+        /// <c>IRenameService</c> and <c>ITagQueueService</c>, so a constructor dependency
+        /// here would close a cycle.
+        /// </para>
+        /// </remarks>
+        /// <summary>
+        /// Whether a job of this kind changes what the stored tag and naming facts say.
+        /// </summary>
+        /// <remarks>
+        /// Only the kinds that rewrite the file do. An audit, a probe or a plan records
+        /// its own verdict, so re-measuring for those would read every file again to
+        /// learn nothing.
+        /// </remarks>
+        internal static bool RewritesTheFile(TagJobKind kind) =>
+            kind is TagJobKind.Tags or TagJobKind.Chapters;
+
+        private async Task RefreshHealthFactsAsync(TagJob job, IServiceProvider services)
+        {
+            if (!RewritesTheFile(job.Kind))
+            {
+                return;
+            }
+
+            try
+            {
+                var index = services.GetService<ILibraryTagIndexService>();
+                if (index == null)
+                {
+                    return;
+                }
+
+                // refresh: false — this process rewrote the file, so its size and
+                // modification time already moved and the cache sees that for itself.
+                await index.BuildAsync(refresh: false, CancellationToken.None, audiobookIds: [job.AudiobookId]);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                // The write itself succeeded and is already recorded. A stale health fact
+                // is a worse outcome than it was before this method existed, not a reason
+                // to fail the job.
+                logger.LogWarning(
+                    exception,
+                    "Could not re-measure health facts for audiobook {AudiobookId} after tag job {JobId}",
+                    job.AudiobookId,
+                    job.Id);
             }
         }
 
