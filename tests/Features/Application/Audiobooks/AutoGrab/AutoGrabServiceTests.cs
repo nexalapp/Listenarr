@@ -44,6 +44,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
         private readonly Mock<IDiscoverService> _discover = new();
         private readonly Mock<ISuggestionReleaseRepository> _releases = new();
         private readonly Mock<IAudiobookRepository> _audiobooks = new();
+        private readonly Mock<IAutoGrabBackfillService> _backfill = new();
         private readonly Mock<ILibraryAddService> _library = new();
         private readonly Mock<IAbookThankBudget> _thanks = new();
         private readonly ApplicationSettings _settings = new();
@@ -93,6 +94,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
                 _discover.Object,
                 _releases.Object,
                 _audiobooks.Object,
+                _backfill.Object,
                 _library.Object,
                 _thanks.Object,
                 new FixedClock(Now),
@@ -391,6 +393,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
 
             Assert.Equal(ReleasePreparationState.Unresolvable, release.Preparation);
             _releases.Verify(r => r.SaveAsync(release, It.IsAny<CancellationToken>()), Times.Once);
+            _backfill.Verify(
+                b => b.SendForAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
@@ -402,9 +406,12 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
 
             await service.GrabAsync(Candidate("B002"));
 
+            // Still Ready, and now actually sent: the add was the only thing that ever
+            // despatched a download, so a book already in the library got nothing at all.
             Assert.Equal(ReleasePreparationState.Ready, release.Preparation);
             _releases.Verify(
                 r => r.SaveAsync(It.IsAny<SuggestionRelease>(), It.IsAny<CancellationToken>()), Times.Never);
+            _backfill.Verify(b => b.SendForAsync(8, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         /// <summary>

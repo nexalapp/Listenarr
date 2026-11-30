@@ -63,6 +63,7 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
         IDiscoverService discover,
         ISuggestionReleaseRepository releases,
         IAudiobookRepository audiobooks,
+        IAutoGrabBackfillService backfill,
         ILibraryAddService library,
         IAbookThankBudget thanks,
         TimeProvider timeProvider,
@@ -194,7 +195,7 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
                 // a day. The runners were never idle; they were doing this.
                 if (result.AlreadyExists && result.Audiobook is { } existing)
                 {
-                    await RetireIfAlreadyHeldAsync(candidate, existing, cancellationToken);
+                    await SettleAlreadyInLibraryAsync(candidate, existing, cancellationToken);
                 }
 
                 // Already in the library counts as nothing to do rather than a failure:
@@ -319,7 +320,7 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
         /// still waiting and is left alone; only a book that needs nothing is retired.
         /// </para>
         /// </summary>
-        private async Task RetireIfAlreadyHeldAsync(
+        private async Task SettleAlreadyInLibraryAsync(
             AutoGrabCandidate candidate,
             Audiobook existing,
             CancellationToken cancellationToken)
@@ -329,6 +330,13 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
                 || !string.IsNullOrWhiteSpace(withFiles.FilePath);
             if (!owned)
             {
+                // In the library and still empty. The add was the only thing that ever
+                // sent a download, so a book that was already there got nothing: the
+                // release stayed Ready and came round again on every pass. Measured
+                // 2026-11-30, that was the queue - 2,279 of these, drained and rebuilt
+                // every ninety seconds, each one finishing in milliseconds, which is why
+                // four runners could only ever show one busy.
+                await backfill.SendForAsync(withFiles.Id, cancellationToken);
                 return;
             }
 
