@@ -216,6 +216,14 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 _workBuiltAt = now;
                 _upcoming = [.. _work];
 
+                // How long the list took to build and how much it found. Four runners can
+                // only be busy while there is something to dequeue, so a build that costs
+                // more than the queue takes to drain is the whole of the idle time.
+                logger.LogInformation(
+                    "Check work list rebuilt in {Seconds:F1}s with {Count} book(s)",
+                    (timeProvider.GetUtcNow().UtcDateTime - now).TotalSeconds,
+                    _work.Count);
+
                 // The same candidates and the same order, with the due filter lifted, so
                 // a list can show what it will ask about next rather than only what it
                 // happens to be asking about this second. Capped per list: a discover
@@ -309,6 +317,12 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
 
                 if (running.Count == 0)
                 {
+                    logger.LogInformation(
+                        "Check cycle ending: queue holds {Queued}, list {Age:F0}s old",
+                        _work.Count,
+                        _workBuiltAt is { } at
+                            ? (timeProvider.GetUtcNow().UtcDateTime - at).TotalSeconds
+                            : -1);
                     // Nothing in flight, and either nothing queued or a list too old to
                     // trust. The cycle ends and the next one rebuilds it.
                     return;

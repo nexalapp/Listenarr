@@ -87,7 +87,8 @@ namespace Listenarr.Application.Audiobooks.Catalog
             var metadata = request.Metadata ?? new AudibleBookMetadata();
 
             _logger.LogInformation(
-                "LibraryAddService received metadata: Title={Title}, Asin={Asin}, PublishYear={PublishYear}, Authors={Authors}, Series={Series}",
+                "LibraryAddService received metadata from {Source}: Title={Title}, Asin={Asin}, PublishYear={PublishYear}, Authors={Authors}, Series={Series}",
+                request.HistorySource,
                 metadata.Title,
                 metadata.Asin,
                 metadata.PublishYear,
