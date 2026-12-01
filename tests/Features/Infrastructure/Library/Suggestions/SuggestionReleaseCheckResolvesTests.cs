@@ -92,7 +92,8 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
             harness.Preparation.Verify(
                 p => p.PrepareAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
             harness.Grabs.Verify(
-                g => g.SendForAsync(LibraryBookId, It.IsAny<CancellationToken>()), Times.Once);
+                g => g.SendForAsync(LibraryBookId, It.IsAny<CancellationToken>(), It.IsAny<string?>()),
+                Times.Once);
         }
 
         [Fact]
@@ -105,7 +106,8 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
             // Not a message to another worker with a list and a timer of its own: the
             // runner that found it sends it, before it takes another book.
             harness.Grabs.Verify(
-                g => g.SendForAsync(LibraryBookId, It.IsAny<CancellationToken>()), Times.Once);
+                g => g.SendForAsync(LibraryBookId, It.IsAny<CancellationToken>(), It.IsAny<string?>()),
+                Times.Once);
         }
 
         [Theory]
@@ -151,7 +153,8 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
             harness.Preparation.Verify(
                 p => p.PrepareAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
             harness.Grabs.Verify(
-                g => g.SendForAsync(LibraryBookId, It.IsAny<CancellationToken>()), Times.Once);
+                g => g.SendForAsync(LibraryBookId, It.IsAny<CancellationToken>(), It.IsAny<string?>()),
+                Times.Once);
         }
 
         private sealed record TestHarness(

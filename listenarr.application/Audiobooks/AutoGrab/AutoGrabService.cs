@@ -336,7 +336,8 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
                 // 2026-11-30, that was the queue - 2,279 of these, drained and rebuilt
                 // every ninety seconds, each one finishing in milliseconds, which is why
                 // four runners could only ever show one busy.
-                await backfill.SendForAsync(withFiles.Id, cancellationToken);
+                await backfill.SendForAsync(
+                    withFiles.Id, cancellationToken, releaseKey: candidate.Asin);
                 return;
             }
 

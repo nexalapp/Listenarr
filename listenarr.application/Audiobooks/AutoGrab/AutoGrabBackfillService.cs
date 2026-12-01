@@ -49,7 +49,17 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
         /// that reach that state by some other route.
         /// </para>
         /// </summary>
-        Task<bool> SendForAsync(int audiobookId, CancellationToken cancellationToken = default);
+        /// <param name="audiobookId"></param>
+        /// <param name="cancellationToken"></param>
+        /// <param name="releaseKey">
+        /// The key the stored answer was filed under, where the caller knows it. A
+        /// suggestion for a book with no ASIN is filed under a derived key, so looking it
+        /// up by the audiobook's ASIN finds nothing and the send abandons in silence.
+        /// </param>
+        Task<bool> SendForAsync(
+            int audiobookId,
+            CancellationToken cancellationToken = default,
+            string? releaseKey = null);
     }
 
     /// <summary>
@@ -111,7 +121,10 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
             IReadOnlyDictionary<string, SuggestionRelease> checks, string asin) =>
             checks.TryGetValue(asin.Trim(), out var check) ? check : null;
 
-        public async Task<bool> SendForAsync(int audiobookId, CancellationToken cancellationToken = default)
+        public async Task<bool> SendForAsync(
+            int audiobookId,
+            CancellationToken cancellationToken = default,
+            string? releaseKey = null)
         {
             var audiobook = await audiobooks.GetByIdAsync(audiobookId);
             if (audiobook is null)
@@ -133,9 +146,17 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
             // By ASIN, not the whole table. This read the entire stored-check set - 26,041
             // rows and growing with every book checked - to pick one row out of it, once
             // per grab and four runners at a time. Nothing else here wants the rest of it.
-            var check = audiobook.Asin is { Length: > 0 } asin
-                ? await checks.GetAsync(asin.Trim(), cancellationToken)
+            // The caller's key first. A book with no ASIN of its own has its answer filed
+            // under a derived key, so asking by the audiobook's ASIN found nothing and
+            // this returned false without a word: measured 2026-12-01, one download in a
+            // day while thousands of Ready releases were offered and dropped here.
+            var check = releaseKey is { Length: > 0 } key
+                ? await checks.GetAsync(key.Trim(), cancellationToken)
                 : null;
+            if (check is null && audiobook.Asin is { Length: > 0 } asin)
+            {
+                check = await checks.GetAsync(asin.Trim(), cancellationToken);
+            }
             // Unresolvable is terminal; NeedsMeteredIndex is not. It records that the
             // metered index was never asked, which is a question the setting answers - so
             // skipping it whatever the setting says leaves a book that one request would
@@ -160,7 +181,8 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
                 return false;
             }
 
-            return await releases.GrabStoredAsync(audiobook, cancellationToken, automatic: true);
+            return await releases.GrabStoredAsync(
+                audiobook, cancellationToken, automatic: true, releaseKey: check.Asin);
         }
 
         public async Task<AutoGrabBackfillReport> RunAsync(

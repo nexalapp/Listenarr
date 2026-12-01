@@ -394,7 +394,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
             Assert.Equal(ReleasePreparationState.Unresolvable, release.Preparation);
             _releases.Verify(r => r.SaveAsync(release, It.IsAny<CancellationToken>()), Times.Once);
             _backfill.Verify(
-                b => b.SendForAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+                b => b.SendForAsync(It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()),
+                Times.Never);
         }
 
         [Fact]
@@ -411,7 +412,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
             Assert.Equal(ReleasePreparationState.Ready, release.Preparation);
             _releases.Verify(
                 r => r.SaveAsync(It.IsAny<SuggestionRelease>(), It.IsAny<CancellationToken>()), Times.Never);
-            _backfill.Verify(b => b.SendForAsync(8, It.IsAny<CancellationToken>()), Times.Once);
+            _backfill.Verify(
+                b => b.SendForAsync(8, It.IsAny<CancellationToken>(), It.IsAny<string?>()), Times.Once);
         }
 
         /// <summary>
