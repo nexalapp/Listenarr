@@ -66,11 +66,25 @@ namespace Listenarr.Infrastructure.Downloads.Submission
         /// was grabbed from the interactive list.
         /// </summary>
         public bool CanResolve(TrustedDownloadCandidate candidate)
-            => string.Equals(
-                   candidate.SourceDescriptor.IndexerImplementation,
-                   "AbookLink",
-                   StringComparison.OrdinalIgnoreCase)
-               || TryReadTopicId(candidate) is not null;
+            // Nothing to resolve when the NZB is already in hand. This claimed a candidate
+            // on the indexer's name alone, so a release prepared earlier - its url stored
+            // and carried here as a locator - was resolved from the forum post all over
+            // again, asking the indexes a question already answered. With the token budget
+            // spent that throws, and the grab dies holding a working url.
+            //
+            // Measured 2026-12-02: 7,758 Ready releases, every one of them with a stored
+            // url, produced 66,652 of those and four downloads in a day.
+            => !HasNzb(candidate)
+               && (string.Equals(
+                       candidate.SourceDescriptor.IndexerImplementation,
+                       "AbookLink",
+                       StringComparison.OrdinalIgnoreCase)
+                   || TryReadTopicId(candidate) is not null);
+
+        private static bool HasNzb(TrustedDownloadCandidate candidate) =>
+            candidate.SourceDescriptor.Locators.Any(locator =>
+                locator.Kind == DownloadSourceLocatorKind.NzbUrl
+                && !string.IsNullOrWhiteSpace(locator.Value));
 
         public async Task<PreparedDownloadSubmission> ResolveAsync(
             TrustedDownloadCandidate candidate,
