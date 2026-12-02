@@ -172,6 +172,19 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
                 return false;
             }
 
+            // Ready is the condition, not Found - the same rule the check runner states.
+            // A release with no NZB in hand is resolved by the download path, which asks
+            // the metered index, and a book sent in that state when the budget is spent
+            // throws, is caught, logged with a stack, and tried again next pass. Measured
+            // 2026-12-02: 1,513 unprepared releases produced 65,423 of those and 197,967
+            // budget denials in a day, for four tokens actually spent, while 7,758 Ready
+            // releases with their NZB already in hand waited behind them. Preparation is
+            // what moves a Found release on; a grab is not.
+            if (check.Preparation != ReleasePreparationState.Ready)
+            {
+                return false;
+            }
+
             if (await HasExhaustedDailyAttemptsAsync(audiobookId, cancellationToken))
             {
                 logger.LogInformation(
