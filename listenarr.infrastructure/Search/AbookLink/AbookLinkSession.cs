@@ -38,8 +38,8 @@ namespace Listenarr.Infrastructure.Search.AbookLink
     /// </summary>
     public class AbookLinkSession
     {
-        private const string LoginUrl = "https://abook.link/book/index.php?action=login";
-        private const string LoginPostUrl = "https://abook.link/book/index.php?action=login2";
+        private const string LoginUrl = AbookSites.OldRoot + "index.php?action=login";
+        private const string LoginPostUrl = AbookSites.OldRoot + "index.php?action=login2";
 
         // Ask the forum for a long-lived session so signing in stays rare.
         private const string CookieLength = "3153600";
@@ -192,9 +192,9 @@ namespace Listenarr.Infrastructure.Search.AbookLink
 
                 // Probe the pages the browser actually uses, because a session that
                 // authenticates on the forum index has still been rejected elsewhere.
-                await ProbeAsync(report, "forumIndex", "https://abook.link/book/index.php", cookie, ct);
+                await ProbeAsync(report, "forumIndex", AbookSites.OldRoot + "index.php", cookie, ct);
                 await ProbeAsync(report, "fuzzySearch",
-                    "https://abook.link/book/tools/search_abook.php?search=mistborn", cookie, ct);
+                    AbookSites.OldRoot + "tools/search_abook.php?search=mistborn", cookie, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -369,7 +369,7 @@ namespace Listenarr.Infrastructure.Search.AbookLink
         {
             try
             {
-                using var request = new HttpRequestMessage(HttpMethod.Get, "https://abook.link/book/index.php");
+                using var request = new HttpRequestMessage(HttpMethod.Get, AbookSites.OldRoot + "index.php");
                 request.Headers.TryAddWithoutValidation("Cookie", cookie);
                 request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
 

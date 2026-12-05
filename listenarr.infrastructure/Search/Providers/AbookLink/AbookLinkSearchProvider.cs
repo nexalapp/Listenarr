@@ -36,12 +36,15 @@ namespace Listenarr.Infrastructure.Search.Providers.AbookLink
     {
         private const int MaxTopicsInspected = 15;
 
-        private readonly IAbookLinkBrowser _browser;
+        private readonly IAbookForums _forums;
+        private readonly IAbookSiteRouting _routing;
         private readonly ILogger<AbookLinkSearchProvider> _logger;
 
-        public AbookLinkSearchProvider(IAbookLinkBrowser browser, ILogger<AbookLinkSearchProvider> logger)
+        public AbookLinkSearchProvider(
+            IAbookForums forums, IAbookSiteRouting routing, ILogger<AbookLinkSearchProvider> logger)
         {
-            _browser = browser ?? throw new ArgumentNullException(nameof(browser));
+            _forums = forums ?? throw new ArgumentNullException(nameof(forums));
+            _routing = routing ?? throw new ArgumentNullException(nameof(routing));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         }
 
@@ -61,7 +64,8 @@ namespace Listenarr.Infrastructure.Search.Providers.AbookLink
             // that - the topic titles already say which book each post is - and asking
             // for it costs fifteen requests to somebody's forum per book checked.
             var inspect = request?.IncludeEnrichment == false ? 0 : MaxTopicsInspected;
-            var browse = await _browser.SearchAsync(query, inspect);
+            var forum = _forums.For(_routing.Search);
+            var browse = await forum.SearchAsync(query, inspect);
             if (!browse.Succeeded)
             {
                 _logger.LogWarning("abook.link search failed: {Reason}", browse.Reason);
@@ -88,7 +92,7 @@ namespace Listenarr.Infrastructure.Search.Providers.AbookLink
 
                 results.Add(new IndexerSearchResult
                 {
-                    Id = $"abook:{candidate.TopicId}",
+                    Id = AbookSites.ResultId(forum.Site, candidate.TopicId),
                     Title = BuildTitle(post, candidate.TopicTitle),
                     Artist = post.Author ?? "Unknown",
                     Album = post.Title ?? candidate.TopicTitle,
@@ -103,8 +107,8 @@ namespace Listenarr.Infrastructure.Search.Providers.AbookLink
                     // before - the topic reference is what a grab needs.
                     NzbUrl = string.Empty,
                     DownloadReference = candidate.TopicId.ToString(),
-                    ResultUrl = $"https://abook.link/book/index.php?topic={candidate.TopicId}",
-                    SourceLink = $"https://abook.link/book/index.php?topic={candidate.TopicId}",
+                    ResultUrl = AbookSites.TopicUrl(forum.Site, candidate.TopicId),
+                    SourceLink = AbookSites.TopicUrl(forum.Site, candidate.TopicId),
 
                     DownloadType = "Usenet",
                     Format = post.Format,

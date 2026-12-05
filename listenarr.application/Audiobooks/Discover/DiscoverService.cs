@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Application.Search.AbookLink;
 using Listenarr.Application.Audiobooks.Suggestions;
 using Listenarr.Domain.Audiobooks.Discover;
 
@@ -178,7 +179,8 @@ namespace Listenarr.Application.Audiobooks.Discover
                         // ranked third stays third when the two above it are on the shelf.
                         source == DiscoverSources.AudibleCharts ? item.Rank : rank,
                         item.PostedAt,
-                        item.SourceUrl,
+                        // Kept as it was read; the old forum has since moved host.
+                        AbookSites.Current(item.SourceUrl),
                         item.SourceNote,
                         item.Enriched,
                         WithRelease(DiscoverMapping.ToSuggestedBook(book), checks)));

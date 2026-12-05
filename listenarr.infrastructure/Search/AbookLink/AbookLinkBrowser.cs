@@ -51,6 +51,8 @@ namespace Listenarr.Infrastructure.Search.AbookLink
         private const string NotConfigured =
             "No abook.link source is configured. Add a username and password in its settings.";
 
+        public AbookSite Site => AbookSite.Old;
+
         public AbookLinkBrowser(
             AbookLinkClient client,
             AbookLinkSession session,

@@ -44,7 +44,7 @@ namespace Listenarr.Infrastructure.Search.AbookLink
     /// </summary>
     public partial class AbookLinkClient
     {
-        private const string BaseUrl = "https://abook.link/book/";
+        private const string BaseUrl = AbookSites.OldRoot;
 
         /// <summary>How long a read waits for a place before giving up for this cycle.</summary>
         private static readonly TimeSpan LaneWait = TimeSpan.FromSeconds(30);
@@ -54,7 +54,7 @@ namespace Listenarr.Infrastructure.Search.AbookLink
         // session. The MyAnonamouse provider sets one for the same reason.
         private const string UserAgent =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
-        private const string FuzzySearchPath = "https://abook.link/book/tools/search_abook.php";
+        private const string FuzzySearchPath = AbookSites.OldRoot + "tools/search_abook.php";
 
         [GeneratedRegex(@"action=thank;msg=(\d+);member=(\d+)", RegexOptions.IgnoreCase)]
         private static partial Regex ThankLink();

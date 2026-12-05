@@ -40,14 +40,13 @@ namespace Listenarr.Infrastructure.Library.Discover
     /// </para>
     /// </summary>
     public sealed class AbookBoardsReader(
-        IAbookLinkBrowser browser,
+        IAbookForums forums,
+        IAbookSiteRouting routing,
         IIndexerRepository indexers,
         ISecretProtector secrets,
         ILogger<AbookBoardsReader> logger,
         TimeProvider? timeProvider = null) : IDiscoverSourceReader
     {
-        private const string TopicUrlFormat = "https://abook.link/book/index.php?topic={0}";
-
         private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
         public string Source => DiscoverSources.AbookLink;
@@ -70,7 +69,7 @@ namespace Listenarr.Infrastructure.Library.Discover
         public async Task<IReadOnlyList<DiscoverSectionOption>> ListSectionsAsync(
             CancellationToken cancellationToken = default)
         {
-            var boards = await browser.ListBoardsAsync(cancellationToken);
+            var boards = await forums.For(routing.Boards).ListBoardsAsync(cancellationToken);
             if (!boards.Succeeded)
             {
                 logger.LogDebug("abook.link board list unavailable: {Reason}", boards.Reason);
@@ -89,7 +88,8 @@ namespace Listenarr.Infrastructure.Library.Discover
         {
             ArgumentNullException.ThrowIfNull(section);
 
-            var listing = await browser.BoardTopicsAsync(section.Id, page, cancellationToken);
+            var forum = forums.For(routing.Boards);
+            var listing = await forum.BoardTopicsAsync(section.Id, page, cancellationToken);
             if (!listing.Succeeded)
             {
                 return DiscoverPage.Failed(listing.Reason ?? "abook.link could not be read.");
@@ -105,8 +105,7 @@ namespace Listenarr.Infrastructure.Library.Discover
                     continue;
                 }
 
-                var url = string.Format(
-                    System.Globalization.CultureInfo.InvariantCulture, TopicUrlFormat, topic.TopicId);
+                var url = AbookSites.TopicUrl(forum.Site, topic.TopicId);
 
                 items.Add(new DiscoverPageItem(
                     topic.TopicId.ToString(System.Globalization.CultureInfo.InvariantCulture),

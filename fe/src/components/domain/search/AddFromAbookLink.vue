@@ -31,7 +31,7 @@
           v-model="input"
           class="form-input abook-input"
           type="text"
-          placeholder="https://abook.link/book/index.php?topic=71604"
+          placeholder="https://old.abook.link/book/index.php?topic=71604"
           aria-label="abook.link post link or topic number"
         />
         <button class="btn btn-secondary" type="submit" :disabled="loading || !input.trim()">
@@ -155,7 +155,7 @@ function openAdd() {
     genres: post.genre ? [post.genre] : [],
     source: 'abook.link',
     metadataSource: 'abook.link',
-    sourceLink: `https://abook.link/book/index.php?topic=${post.topicId}`,
+    sourceLink: `https://old.abook.link/book/index.php?topic=${post.topicId}`,
   }
 }
 

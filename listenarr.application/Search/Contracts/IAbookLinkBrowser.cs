@@ -43,27 +43,12 @@ namespace Listenarr.Application.Search.Contracts
     }
 
     /// <summary>
-    /// Reads abook.link. Everything here is free — no "thanks" is posted and no metered
-    /// index is queried — so it is safe to call as often as needed.
+    /// The old forum's reader, with the things only it has: a sign-in that can be
+    /// diagnosed, and the NZBKing figures its settings page shows. Reading itself is
+    /// <see cref="IAbookForum"/>, which both forums implement.
     /// </summary>
-    public interface IAbookLinkBrowser
+    public interface IAbookLinkBrowser : IAbookForum
     {
-        /// <summary>The boards the forum lists, with the topic counts it shows.</summary>
-        Task<AbookListingResult<AbookBoard>> ListBoardsAsync(CancellationToken ct = default);
-
-        /// <summary>One page of a single board's topics. <paramref name="page"/> is 1-based.</summary>
-        Task<AbookListingResult<AbookTopicListing>> BoardTopicsAsync(
-            string boardId,
-            int page,
-            CancellationToken ct = default);
-
-        /// <summary>
-        /// Searches, then fetches and parses up to <paramref name="inspect"/> of the hits.
-        /// </summary>
-        Task<AbookBrowseResult> SearchAsync(string query, int inspect, CancellationToken ct = default);
-
-        Task<AbookBrowseResult> GetTopicAsync(int topicId, CancellationToken ct = default);
-
         /// <summary>
         /// Reports what the forum replies to a sign-in, for diagnosing a login that does
         /// not take. Never returns the credentials themselves.

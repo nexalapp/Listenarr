@@ -18,6 +18,7 @@
 using Listenarr.Application.Audiobooks.Discover;
 using Listenarr.Application.Search.AbookLink;
 using Listenarr.Infrastructure.Library.Discover;
+using Listenarr.Infrastructure.Search.AbookLink;
 using Listenarr.Tests.Common;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -49,8 +50,12 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Discover
                     It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => new AbookListingResult<AbookTopicListing>(true, _topics, null));
 
+            var forums = new Mock<IAbookForums>();
+            forums.Setup(all => all.For(AbookSite.Old)).Returns(_browser.Object);
+
             return new AbookBoardsReader(
-                _browser.Object,
+                forums.Object,
+                new AbookSiteRouting(),
                 _indexers.Object,
                 _secrets.Object,
                 NullLogger<AbookBoardsReader>.Instance,
@@ -88,7 +93,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Discover
             Assert.Equal("Lost Fleet", item.Book.Series);
             Assert.Equal("04", item.Book.SeriesNumber);
             Assert.Equal("2022", item.Book.PublishedDate);
-            Assert.Equal("https://abook.link/book/index.php?topic=123463", item.SourceUrl);
+            Assert.Equal("https://old.abook.link/book/index.php?topic=123463", item.SourceUrl);
 
             // The poster's own line says what no catalogue does - the bitrate, the
             // narration, which rip this is - so it is kept verbatim.

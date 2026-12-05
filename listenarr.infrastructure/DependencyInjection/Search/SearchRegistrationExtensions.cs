@@ -8,6 +8,7 @@
  * (at your option) any later version.
  */
 using Listenarr.Application.Audiobooks.AutoGrab;
+using Listenarr.Application.Search.AbookLink;
 using Listenarr.Application.Search.Guards;
 using Listenarr.Infrastructure.Persistence.Repositories;
 using Listenarr.Infrastructure.Search.AbookLink;
@@ -69,6 +70,14 @@ internal static class SearchRegistrationExtensions
                 UseProxy = false
             });
         services.AddScoped<IAbookLinkBrowser, AbookLinkBrowser>();
+
+        // The two forums, each under its own key, so a caller names the one it wants
+        // and gets that one's reader. Which is asked for what is IAbookSiteRouting's.
+        services.AddKeyedScoped<IAbookForum>(
+            AbookSite.Old, (provider, _) => provider.GetRequiredService<IAbookLinkBrowser>());
+        services.AddKeyedScoped<IAbookForum, FlarumAbookForum>(AbookSite.New);
+        services.AddScoped<IAbookForums, AbookForums>();
+        services.AddSingleton<IAbookSiteRouting, AbookSiteRouting>();
         services.AddScoped<IAbookThankBudget, AbookThankBudget>();
         services.AddScoped<IAutoGrabBackfillService, AutoGrabBackfillService>();
         services.AddScoped<IAbookGrabResolver, AbookGrabResolver>();
