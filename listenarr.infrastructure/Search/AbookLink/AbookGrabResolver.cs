@@ -75,14 +75,14 @@ namespace Listenarr.Infrastructure.Search.AbookLink
             var credentials = await ResolveCredentialsAsync(ct);
             if (credentials is null || !credentials.HasAnything)
             {
-                return Failed(topicId, "Not configured",
+                return Failed(topicId, AbookGrabStages.NotConfigured,
                     "No abook.link source is configured. Add a username and password in its settings.");
             }
 
             var signIn = await _session.GetCookieAsync(credentials, forceRefresh: false, ct);
             if (!signIn.Succeeded || signIn.Cookie is null)
             {
-                return Failed(topicId, "Sign in", signIn.Reason ?? "Could not sign in to abook.link.");
+                return Failed(topicId, AbookGrabStages.SignIn, signIn.Reason ?? "Could not sign in to abook.link.");
             }
 
             // Read the post first. If it already carries a payload the account has thanked
@@ -90,7 +90,7 @@ namespace Listenarr.Infrastructure.Search.AbookLink
             var before = await _client.GetTopicAsync(signIn.Cookie, topicId, ct);
             if (!before.Succeeded)
             {
-                return Failed(topicId, "Read topic", before.Reason ?? "Could not read the topic.");
+                return Failed(topicId, AbookGrabStages.ReadTopic, before.Reason ?? "Could not read the topic.");
             }
 
             var post = Parse(before.Body, topicId);
@@ -125,7 +125,7 @@ namespace Listenarr.Infrastructure.Search.AbookLink
 
                 if (!revealed.Succeeded)
                 {
-                    return Failed(topicId, "Say thanks",
+                    return Failed(topicId, AbookGrabStages.SayThanks,
                         revealed.Reason ?? "Could not thank the post, so its payload stays hidden.",
                         post, thanked);
                 }

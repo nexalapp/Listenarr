@@ -184,7 +184,12 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                 // written off permanently reading "120 thanks in the last hour, which is
                 // the configured limit of 120" - releases sitting right there, condemned
                 // by a shortage that lasts minutes.
-                || string.Equals(grab.Stage, AbookGrabStages.SayThanks, StringComparison.Ordinal);
+                || string.Equals(grab.Stage, AbookGrabStages.SayThanks, StringComparison.Ordinal)
+                // Nor is a post that would not open. The forum being down, resting or
+                // signed out is a fact about the forum; on 2026-12-05 it was replaced
+                // outright, and every release still waiting to be looked at would have
+                // been condemned by the first pass to try.
+                || AbookGrabStages.NeverOpenedThePost(grab.Stage);
 
             // A metered index that was down or out of allowance, with every free index
             // having answered "nothing", is the same position as one that was never

@@ -34,6 +34,24 @@ namespace Listenarr.Application.Search.Contracts
         /// produced an NZB. Whatever went wrong, it went wrong at an index.
         /// </summary>
         public const string ResolveNzb = "Resolve NZB";
+
+        /// <summary>No abook.link account is configured, so nothing could be opened.</summary>
+        public const string NotConfigured = "Not configured";
+
+        /// <summary>Signing in failed, so the post was never opened.</summary>
+        public const string SignIn = "Sign in";
+
+        /// <summary>The post would not open: the forum was down, resting or refused the read.</summary>
+        public const string ReadTopic = "Read topic";
+
+        /// <summary>
+        /// Whether a grab stopped before it had the post in hand. Whatever stopped it is
+        /// a fact about the forum or the account, and says nothing about the release.
+        /// </summary>
+        public static bool NeverOpenedThePost(string? stage) =>
+            string.Equals(stage, NotConfigured, StringComparison.Ordinal)
+            || string.Equals(stage, SignIn, StringComparison.Ordinal)
+            || string.Equals(stage, ReadTopic, StringComparison.Ordinal);
     }
 
     /// <summary>

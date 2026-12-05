@@ -381,6 +381,47 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
             Assert.Equal("The thank allowance is spent.", _releases["B1"].PreparationDetail);
         }
 
+        [Theory]
+        [InlineData(AbookGrabStages.ReadTopic, "abook.link returned HTTP 404.")]
+        [InlineData(AbookGrabStages.ReadTopic, "abook.link has not been answering since 5 Dec 10:08 UTC (HTTP 404), so it was not asked.")]
+        [InlineData(AbookGrabStages.SignIn, "abook.link returned HTTP 404 for the login page.")]
+        [InlineData(AbookGrabStages.NotConfigured, "No abook.link account is configured.")]
+        public async Task Prepare_WhenThePostCouldNotBeOpened_IsAskedAgainRatherThanWrittenOff(
+            string stage, string reason)
+        {
+            // Unresolvable is terminal and means nobody holds the release. A forum that
+            // is down, or gone, or signed out has said nothing of the kind: the day
+            // abook.link was replaced, this would have written off every release still
+            // waiting its turn, one failed read each.
+            Found("B1", AbookResult(1));
+            _grabs
+                .Setup(g => g.ResolveAsync(1, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new AbookGrabResult(1, false, stage, reason, false, null, null, null, null));
+
+            var state = await BuildService().PrepareAsync("B1");
+
+            Assert.Equal(ReleasePreparationState.NotPrepared, state);
+            Assert.Equal(reason, _releases["B1"].PreparationDetail);
+        }
+
+        [Theory]
+        [InlineData("Classify")]
+        [InlineData("Read payload")]
+        public async Task Prepare_WhenThePostWasOpenedAndHoldsNothingToFetch_IsStillUnresolvable(string stage)
+        {
+            // The other side of that line: the post was read, and it is the post that
+            // has nothing in it. Asking again would read the same page.
+            Found("B1", AbookResult(1));
+            _grabs
+                .Setup(g => g.ResolveAsync(1, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new AbookGrabResult(
+                    1, false, stage, "Nothing to fetch in this post.", true, new AbookPost(), null, null, null));
+
+            var state = await BuildService().PrepareAsync("B1");
+
+            Assert.Equal(ReleasePreparationState.Unresolvable, state);
+        }
+
         private void NotResolvedBy(int topicId, params NzbResolverResult[] attempts) =>
             _grabs
                 .Setup(g => g.ResolveAsync(topicId, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
