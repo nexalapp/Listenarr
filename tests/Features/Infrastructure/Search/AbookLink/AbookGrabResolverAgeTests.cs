@@ -125,11 +125,14 @@ namespace Listenarr.Tests.Features.Infrastructure.Search.AbookLink
                     new AbookLinkOutage(), Mock.Of<IToastService>(), clock, NullLogger<AbookLinkAvailability>.Instance);
 
                 Resolver = new AbookGrabResolver(
-                    new AbookLinkClient(
-                        new HttpClient(handler), new LaneRegistry(), availability, NullLogger<AbookLinkClient>.Instance),
-                    new AbookLinkSession(new HttpClient(handler), availability, NullLogger<AbookLinkSession>.Instance),
-                    indexers.Object,
-                    secrets.Object,
+                    new FixedGates(new SmfReleaseGate(
+                        new AbookLinkClient(
+                            new HttpClient(handler), new LaneRegistry(), availability, NullLogger<AbookLinkClient>.Instance),
+                        new AbookLinkSession(new HttpClient(handler), availability, NullLogger<AbookLinkSession>.Instance),
+                        indexers.Object,
+                        secrets.Object,
+                        clock,
+                        NullLogger<SmfReleaseGate>.Instance)),
                     new NzbResolverChain(
                         [NzbIndex, Binsearch, NzbKing],
                         new MeteredIndexYield(),

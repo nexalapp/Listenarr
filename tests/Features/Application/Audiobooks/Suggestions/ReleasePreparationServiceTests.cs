@@ -110,7 +110,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
             Assert.Equal(ReleasePreparationState.Ready, state);
             Assert.Equal("enc:https://geek/x.nzb", _releases["B1"].ProtectedNzbUrl);
             // Nothing to thank and nothing to resolve: the indexer handed us the link.
-            _grabs.Verify(g => g.ResolveAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+            _grabs.Verify(g => g.ResolveAsync(It.IsAny<AbookTopicRef>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
@@ -132,6 +132,26 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
         }
 
         [Fact]
+        public async Task Prepare_AReleaseFoundOnTheNewForumIsResolvedOnTheNewForum()
+        {
+            // The new forum renumbered every post: its 94704 is the old forum's 107230,
+            // and the old forum's 94704 is some other book. The reference says which.
+            Found("B1", AbookResult(94704, "new:94704"));
+            _grabs
+                .Setup(g => g.ResolveAsync(AbookTopicRef.New(94704), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new AbookGrabResult(
+                    94704, true, "Done", "Resolved via NZBIndex.", false,
+                    new AbookPost { SearchString = "payload" }, null, "https://nzbindex/nzb:abc", null));
+
+            var state = await BuildService().PrepareAsync("B1");
+
+            Assert.Equal(ReleasePreparationState.Ready, state);
+            _grabs.Verify(
+                g => g.ResolveAsync(AbookTopicRef.Old(94704), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+                Times.Never);
+        }
+
+        [Fact]
         public async Task Prepare_PassesTheMeteredChoiceStraightThrough()
         {
             _settings.PrepareReleasesMayUseMeteredIndexes = true;
@@ -140,7 +160,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
 
             await BuildService().PrepareAsync("B1");
 
-            _grabs.Verify(g => g.ResolveAsync(1, true, It.IsAny<CancellationToken>()), Times.Once);
+            _grabs.Verify(g => g.ResolveAsync(AbookTopicRef.Old(1), true, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -154,7 +174,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
 
             // The difference decides whether grabbing it by hand is worth a try.
             Assert.Equal(ReleasePreparationState.NeedsMeteredIndex, state);
-            _grabs.Verify(g => g.ResolveAsync(1, false, It.IsAny<CancellationToken>()), Times.Once);
+            _grabs.Verify(g => g.ResolveAsync(AbookTopicRef.Old(1), false, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Theory]
@@ -211,7 +231,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
 
             await BuildService().PrepareNextAsync();
 
-            _grabs.Verify(g => g.ResolveAsync(2, It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Once);
+            _grabs.Verify(g => g.ResolveAsync(AbookTopicRef.Old(2), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -229,10 +249,10 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
             Assert.Null(ReleasePreparationService.Fingerprint(new AbookPost()));
         }
 
-        private static IndexerSearchResult AbookResult(int topicId) => new()
+        private static IndexerSearchResult AbookResult(int topicId, string? reference = null) => new()
         {
             Title = $"Some release {topicId}",
-            DownloadReference = topicId.ToString(),
+            DownloadReference = reference ?? topicId.ToString(),
             NzbUrl = string.Empty,
             Source = "Abook.link"
         };
@@ -281,7 +301,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
             // and Unresolvable is terminal, so none of them would ever have been retried.
             Found("B1", AbookResult(1));
             _grabs
-                .Setup(g => g.ResolveAsync(1, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .Setup(g => g.ResolveAsync(AbookTopicRef.Old(1), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new AbookGrabResult(
                     1, false, AbookGrabStages.SayThanks,
                     "120 thanks in the last hour, which is the configured limit of 120.",
@@ -370,7 +390,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
             // reached an index, and saying it had would hide why it is waiting.
             Found("B1", AbookResult(1));
             _grabs
-                .Setup(g => g.ResolveAsync(1, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .Setup(g => g.ResolveAsync(AbookTopicRef.Old(1), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new AbookGrabResult(
                     1, false, AbookGrabStages.SayThanks, "The thank allowance is spent.",
                     false, null, null, null, null));
@@ -395,7 +415,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
             // waiting its turn, one failed read each.
             Found("B1", AbookResult(1));
             _grabs
-                .Setup(g => g.ResolveAsync(1, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .Setup(g => g.ResolveAsync(AbookTopicRef.Old(1), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new AbookGrabResult(1, false, stage, reason, false, null, null, null, null));
 
             var state = await BuildService().PrepareAsync("B1");
@@ -413,7 +433,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
             // hour" either, whatever the board says about when it was last touched.
             Found("B1", AbookResult(1));
             _grabs
-                .Setup(g => g.ResolveAsync(1, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .Setup(g => g.ResolveAsync(AbookTopicRef.Old(1), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new AbookGrabResult(
                     1, false, AbookGrabStages.TooOld, "This was put up 1,739 days ago.", false, new AbookPost(),
                     new NzbResolution(false, null, null,
@@ -440,7 +460,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
             // has nothing in it. Asking again would read the same page.
             Found("B1", AbookResult(1));
             _grabs
-                .Setup(g => g.ResolveAsync(1, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .Setup(g => g.ResolveAsync(AbookTopicRef.Old(1), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new AbookGrabResult(
                     1, false, stage, "Nothing to fetch in this post.", true, new AbookPost(), null, null, null));
 
@@ -451,7 +471,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
 
         private void NotResolvedBy(int topicId, params NzbResolverResult[] attempts) =>
             _grabs
-                .Setup(g => g.ResolveAsync(topicId, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .Setup(g => g.ResolveAsync(AbookTopicRef.Old(topicId), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new AbookGrabResult(
                     topicId, false, AbookGrabStages.ResolveNzb, "Not resolved.", true,
                     new AbookPost { SearchString = "payload" },
@@ -461,7 +481,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
 
         private void Resolves(int topicId, string nzbUrl, string via, string search = "payload") =>
             _grabs
-                .Setup(g => g.ResolveAsync(topicId, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .Setup(g => g.ResolveAsync(AbookTopicRef.Old(topicId), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new AbookGrabResult(
                     topicId, true, "Done", $"Resolved via {via}.", true,
                     new AbookPost { SearchString = search },
@@ -471,7 +491,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
 
         private void NotResolved(int topicId, NzbResolutionFailure failure, string detail) =>
             _grabs
-                .Setup(g => g.ResolveAsync(topicId, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .Setup(g => g.ResolveAsync(AbookTopicRef.Old(topicId), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new AbookGrabResult(
                     topicId, false, "Resolve NZB", detail, true,
                     new AbookPost { SearchString = "payload" },

@@ -349,6 +349,33 @@ folders the renamer produces under the default pattern. It now builds a matcher
 from `FolderNamingPattern` (see `NamingPatternFolderMatcher`), so scanning reads
 back the layout renaming writes.
 
+**abook.link is two forums, and a topic number belongs to one of them.** On 2026-12-05 the
+forum moved to a new one (Flarum) at `abook.link` and left the old one (SMF) at
+`old.abook.link` as a frozen archive. The new forum was built from the old one's posts and
+*renumbered every one*: the old forum's topic 107230 is the new forum's 94704, and the new
+forum's 107230 is a different book. So a reference always carries its forum
+(`AbookTopicRef`: a bare number is the old forum's, `new:<id>` the new one's), and each is
+read, thanked and fetched on the forum that numbered it. What survives the move is the
+subject line and the creation time to the second; boards keep the old board's number at the
+end of their slug (`science-fiction-7`); thanks given on the old forum arrived as likes, so
+those posts are already open; **edit dates did not come across**, so a post re-upped years
+after it was first posted reads on the new forum as its first posting.
+
+**One grab flow, two gates.** What differs between the forums - opening a post and pressing
+thank - is `IAbookReleaseGate`, one per forum, keyed by `AbookSite`. When a thank is worth
+pressing, the hourly budget and which indexes are asked stay in `AbookGrabResolver`, once.
+Which forum is asked for what is configuration: an `AbookRouting` section in the appsettings
+file with `Search` and `Boards` each `Old` or `New`, read on every ask.
+
+**The new forum answers a lapsed sign-in as a guest, without an error.** A guest's answer to
+a search or a listing is a 200 with an empty list, to a discussion 404, and to its own
+`/api/abook/*` routes 403 (not the 401 its guide describes). An expired token therefore
+looks exactly like "nothing was posted". `FlarumAbookClient` does not believe an answer a
+guest would also have got until a members-only request has shown the session live, and a
+sign-in the forum refused is not repeated for an hour, because five wrong passwords in a
+minute lock the login. It is talked to through the API the operators published for members'
+own scripts (`POST /api/token`, then `Authorization: Token`), not by reading its pages.
+
 **macOS is not a supported dev target here.** Scanning is broken on macOS: on
 x64 the wrong `fstat` ABI misclassifies every file as a character device, and on
 arm64 the platform gate exists for good reason — lifting it caused an unkillable

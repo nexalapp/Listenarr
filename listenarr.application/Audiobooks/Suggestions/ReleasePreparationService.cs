@@ -145,7 +145,9 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                     "The indexer's own NZB link.", result.NzbUrl, result.Source, null, cancellationToken);
             }
 
-            if (!int.TryParse(result.DownloadReference, out var topicId))
+            // A reference says which forum numbered it: the two forums count their
+            // topics separately, and a number asked of the wrong one is another book.
+            if (AbookTopicRef.Parse(result.DownloadReference) is not { } topic)
             {
                 return await SaveAsync(release, ReleasePreparationState.Unresolvable,
                     "This release has neither an NZB link nor a forum topic to resolve.",
@@ -153,7 +155,7 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             }
 
             var grab = await grabs.ResolveAsync(
-                topicId, settings.PrepareReleasesMayUseMeteredIndexes, cancellationToken);
+                topic, settings.PrepareReleasesMayUseMeteredIndexes, cancellationToken);
 
             if (grab.Succeeded && grab.NzbUrl is { Length: > 0 })
             {

@@ -54,6 +54,7 @@ import type {
   SearchSortDirection,
   AudibleSearchResponse,
   AudibleBookMetadata,
+  AbookSite,
   AbookTopic,
   AudibleSeriesSearchItem,
   AuthorCatalogResponse,
@@ -146,6 +147,11 @@ type ErrorWithStatus = Error & { status?: number; body?: string; retryAfter?: nu
 // to tell the two apart rather than reading both as "not found".
 const isNotFoundError = (err: unknown): boolean =>
   typeof err === 'object' && err !== null && (err as ErrorWithStatus).status === 404
+
+/** The query a request carries to name the new forum; the old one is the default. */
+function abookSiteQuery(site: AbookSite): string {
+  return site === 'new' ? '?site=new' : ''
+}
 
 class ApiService {
   private antiforgeryToken: string | null = null
@@ -969,19 +975,26 @@ class ApiService {
   }
 
   /** Parses one abook.link post without thanking it, so nothing public happens. */
-  async getAbookTopic(topicId: number): Promise<AbookTopic> {
-    return this.request<AbookTopic>(`/abook/topic/${topicId}`)
+  async getAbookTopic(topicId: number, site: AbookSite = 'old'): Promise<AbookTopic> {
+    return this.request<AbookTopic>(`/abook/topic/${topicId}${abookSiteQuery(site)}`)
   }
 
   /**
    * Sends one abook.link post as the download for a library book. The post is thanked
    * (publicly) and resolved to an NZB on the server, exactly as for a search result.
    */
-  async sendAbookTopic(topicId: number, audiobookId: number): Promise<{ downloadId: string }> {
-    return this.request<{ downloadId: string }>(`/abook/topic/${topicId}/send`, {
-      method: 'POST',
-      body: JSON.stringify({ audiobookId }),
-    })
+  async sendAbookTopic(
+    topicId: number,
+    audiobookId: number,
+    site: AbookSite = 'old',
+  ): Promise<{ downloadId: string }> {
+    return this.request<{ downloadId: string }>(
+      `/abook/topic/${topicId}/send${abookSiteQuery(site)}`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ audiobookId }),
+      },
+    )
   }
 
   async sendToDownloadClient(

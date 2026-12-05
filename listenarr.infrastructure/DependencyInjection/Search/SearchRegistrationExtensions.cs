@@ -16,6 +16,7 @@ using Listenarr.Infrastructure.Search.AbookLink;
 using Listenarr.Infrastructure.Search.Providers.AbookLink;
 using Listenarr.Infrastructure.Search.Nzb;
 using Listenarr.Infrastructure.Search.NzbKing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -50,13 +51,24 @@ internal static class SearchRegistrationExtensions
         services.AddSingleton<NzbKingOutage>();
         services.AddSingleton<AbookLinkOutage>();
         services.AddSingleton<AbookLinkAvailability>();
+        services.AddSingleton<NewAbookForumOutage>();
+        services.AddSingleton<NewAbookForumAvailability>();
         services.AddSingleton<MeteredIndexYield>();
         services.AddSingleton<AbookThankYield>();
 
         // Free indexes first; the metered one is only reached when they have nothing.
         // How long each free index keeps a post. Read from configuration so a figure
         // can be corrected without a build; the defaults are the indexes' own.
-        services.AddOptions<NzbIndexRetentionOptions>().BindConfiguration(NzbIndexRetentionOptions.Section);
+        //
+        // Bound by hand and not with BindConfiguration, which insists on there being a
+        // configuration at all: anything that composes these services without one -
+        // every test that builds the container - then fails to construct a resolver,
+        // for want of a file whose absence only means "use the defaults". The
+        // resolvers ask for a snapshot, which is built afresh for each scope, so a
+        // change to the file is still picked up without a restart.
+        services.AddOptions<NzbIndexRetentionOptions>()
+            .Configure<IServiceProvider>((options, provider) =>
+                provider.GetService<IConfiguration>()?.GetSection(NzbIndexRetentionOptions.Section).Bind(options));
         services.AddScoped<INzbResolver, NzbIndexResolver>();
         services.AddScoped<INzbResolver, BinsearchResolver>();
         services.AddScoped<INzbResolver, NzbKingResolver>();
@@ -81,6 +93,27 @@ internal static class SearchRegistrationExtensions
             AbookSite.Old, (provider, _) => provider.GetRequiredService<IAbookLinkBrowser>());
         services.AddKeyedScoped<IAbookForum, FlarumAbookForum>(AbookSite.New);
         services.AddScoped<IAbookForums, AbookForums>();
+
+        // The new forum's requests. One session for the process: the token is shared,
+        // and so is the memory of a sign-in the forum refused.
+        services.AddSingleton<FlarumSession>();
+        services.AddHttpClient<FlarumAbookClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+            {
+                AllowAutoRedirect = false,
+                UseCookies = false,
+                AutomaticDecompression = System.Net.DecompressionMethods.All,
+                UseProxy = false
+            });
+
+        // What differs between the forums when a release is fetched - opening the post
+        // and pressing thank - under the same keys as the readers.
+        services.AddKeyedScoped<IAbookReleaseGate, SmfReleaseGate>(AbookSite.Old);
+        services.AddKeyedScoped<IAbookReleaseGate, FlarumReleaseGate>(AbookSite.New);
+        services.AddScoped<IAbookReleaseGates, AbookReleaseGates>();
+
+        // Which forum is asked for what: an AbookRouting section in appsettings.json,
+        // read each time it is asked.
         services.AddSingleton<IAbookSiteRouting, AbookSiteRouting>();
         services.AddScoped<IAbookThankBudget, AbookThankBudget>();
         services.AddScoped<IAutoGrabBackfillService, AutoGrabBackfillService>();

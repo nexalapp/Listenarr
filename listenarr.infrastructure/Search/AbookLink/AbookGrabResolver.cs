@@ -32,10 +32,7 @@ namespace Listenarr.Infrastructure.Search.AbookLink
     /// </summary>
     public class AbookGrabResolver : IAbookGrabResolver
     {
-        private readonly AbookLinkClient _client;
-        private readonly AbookLinkSession _session;
-        private readonly IIndexerRepository _indexers;
-        private readonly ISecretProtector _secrets;
+        private readonly IAbookReleaseGates _gates;
         private readonly INzbResolverChain _resolvers;
         private readonly IAbookThankBudget _thanks;
         private readonly AbookThankYield _thankYield;
@@ -44,10 +41,7 @@ namespace Listenarr.Infrastructure.Search.AbookLink
         private readonly ILogger<AbookGrabResolver> _logger;
 
         public AbookGrabResolver(
-            AbookLinkClient client,
-            AbookLinkSession session,
-            IIndexerRepository indexers,
-            ISecretProtector secrets,
+            IAbookReleaseGates gates,
             INzbResolverChain resolvers,
             IAbookThankBudget thanks,
             AbookThankYield thankYield,
@@ -55,10 +49,7 @@ namespace Listenarr.Infrastructure.Search.AbookLink
             TimeProvider time,
             ILogger<AbookGrabResolver> logger)
         {
-            _client = client ?? throw new ArgumentNullException(nameof(client));
-            _session = session ?? throw new ArgumentNullException(nameof(session));
-            _indexers = indexers ?? throw new ArgumentNullException(nameof(indexers));
-            _secrets = secrets ?? throw new ArgumentNullException(nameof(secrets));
+            _gates = gates ?? throw new ArgumentNullException(nameof(gates));
             _resolvers = resolvers ?? throw new ArgumentNullException(nameof(resolvers));
             _thanks = thanks ?? throw new ArgumentNullException(nameof(thanks));
             _thankYield = thankYield ?? throw new ArgumentNullException(nameof(thankYield));
@@ -67,33 +58,33 @@ namespace Listenarr.Infrastructure.Search.AbookLink
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         }
 
-        public async Task<AbookGrabResult> ResolveAsync(
+        public Task<AbookGrabResult> ResolveAsync(
             int topicId,
             bool meteredAllowed = true,
-            CancellationToken ct = default)
-        {
-            var credentials = await ResolveCredentialsAsync(ct);
-            if (credentials is null || !credentials.HasAnything)
-            {
-                return Failed(topicId, AbookGrabStages.NotConfigured,
-                    "No abook.link source is configured. Add a username and password in its settings.");
-            }
+            CancellationToken ct = default) =>
+            ResolveAsync(AbookTopicRef.Old(topicId), meteredAllowed, ct);
 
-            var signIn = await _session.GetCookieAsync(credentials, forceRefresh: false, ct);
-            if (!signIn.Succeeded || signIn.Cookie is null)
-            {
-                return Failed(topicId, AbookGrabStages.SignIn, signIn.Reason ?? "Could not sign in to abook.link.");
-            }
+        public async Task<AbookGrabResult> ResolveAsync(
+            AbookTopicRef topic,
+            bool meteredAllowed,
+            CancellationToken ct)
+        {
+            // Everything that differs between the two forums is behind the gate: how a
+            // post is opened and how a thank is pressed. What follows is the same for
+            // both, so there is one place a thank is decided on and one budget for it.
+            var topicId = topic.Id;
+            var gate = _gates.For(topic.Site);
 
             // Read the post first. If it already carries a payload the account has thanked
             // it before, and thanking again would be a second public action for nothing.
-            var before = await _client.GetTopicAsync(signIn.Cookie, topicId, ct);
-            if (!before.Succeeded)
+            var before = await gate.ReadAsync(topicId, ct);
+            if (!before.Succeeded || before.Post is null)
             {
-                return Failed(topicId, AbookGrabStages.ReadTopic, before.Reason ?? "Could not read the topic.");
+                return Failed(topicId, before.Stage ?? AbookGrabStages.ReadTopic,
+                    before.Reason ?? "Could not read the topic.");
             }
 
-            var post = Parse(before.Body, topicId);
+            var post = before.Post;
             var thanked = false;
 
             if (post.Outcome == AbookParseOutcome.NotARelease)
@@ -101,11 +92,11 @@ namespace Listenarr.Infrastructure.Search.AbookLink
                 // Said by the topic's title, which a thank does not change. This stood
                 // beneath the thank, so a request was thanked in public and then
                 // refused.
-                return Failed(topicId, "Classify",
+                return Failed(topicId, AbookGrabStages.Classify,
                     "This topic is a request or a reading order, not a release.", post, thanked);
             }
 
-            var postedAt = PostedAt(before.Body, topicId);
+            var postedAt = before.PostedAt;
 
             if (!post.CanGrab && _resolvers.KnownWithoutAsking(postedAt, meteredAllowed) is { } settled)
             {
@@ -143,7 +134,7 @@ namespace Listenarr.Infrastructure.Search.AbookLink
                 // and so could not race itself, and resolving several at once makes the gap
                 // between the answer and the press reachable by another caller holding the
                 // same last place.
-                var budget = await _thanks.TryReserveAsync(topicId, ct);
+                var budget = await _thanks.TryReserveAsync(topic.LedgerKey, ct);
                 if (!budget.Granted || budget.ReservationId is not { } reservation)
                 {
                     return Failed(topicId, AbookGrabStages.SayThanks, budget.Reason
@@ -151,28 +142,28 @@ namespace Listenarr.Infrastructure.Search.AbookLink
                 }
 
                 _logger.LogInformation(
-                    "Thanking abook.link topic {TopicId} to reveal its payload; this is publicly "
-                    + "visible ({Count} in the last hour)",
-                    topicId, budget.ThanksThisHour);
+                    "Thanking abook.link topic {TopicId} on the {Site} forum to reveal its payload; this is "
+                    + "publicly visible ({Count} in the last hour)",
+                    topicId, topic.Site, budget.ThanksThisHour);
 
-                var revealed = await _client.ThankAsync(signIn.Cookie, topicId, ct);
+                var revealed = await gate.ThankAsync(topicId, ct);
                 thanked = true;
                 await _thanks.ReconcileAsync(reservation, revealed.Succeeded, revealed.Reason, ct);
 
-                if (!revealed.Succeeded)
+                if (!revealed.Succeeded || revealed.Post is null)
                 {
                     return Failed(topicId, AbookGrabStages.SayThanks,
                         revealed.Reason ?? "Could not thank the post, so its payload stays hidden.",
                         post, thanked);
                 }
 
-                post = Parse(revealed.Body, topicId);
+                post = revealed.Post;
             }
 
             if (!post.CanGrab)
             {
                 await RecordThankYieldAsync(thanked, fetched: false, topicId);
-                return Failed(topicId, "Read payload",
+                return Failed(topicId, AbookGrabStages.ReadPayload,
                     "The post was thanked but no search string could be read from it. "
                     + "Its payload is laid out in a way the reader does not recognise; "
                     + "open the topic to check it, and report the layout so it can be supported.",
@@ -257,85 +248,6 @@ namespace Listenarr.Infrastructure.Search.AbookLink
             {
                 _logger.LogDebug(ex, "Could not publish the thank-yield notification");
             }
-        }
-
-        /// <summary>Set once the layout of an undated page has been written to the log.</summary>
-        private static int _undatedLayoutLogged;
-
-        /// <summary>
-        /// When the post was put up, or null where the page does not say so in a form
-        /// that is recognised - which is taken as "age unknown", and every index asked.
-        ///
-        /// <para>
-        /// A page that will not give up its date is said so once, with the stretch of
-        /// it that was read: if the forum changes how it prints the date, nothing here
-        /// fails, the age check simply stops doing anything, and that needs to be seen.
-        /// </para>
-        /// </summary>
-        private DateTime? PostedAt(string? html, int topicId)
-        {
-            var postedAt = AbookPostDate.LastPutUp(html, _time.GetUtcNow().UtcDateTime);
-            if (postedAt is null
-                && AbookPostDate.WhereTheDateWasLookedFor(html) is { } layout
-                && Interlocked.Exchange(ref _undatedLayoutLogged, 1) == 0)
-            {
-                _logger.LogWarning(
-                    "abook.link topic {TopicId} carries no date this reader recognises, so its age is unknown "
-                    + "and every index is asked about it. Said once; where the date was looked for: {Layout}",
-                    topicId, layout);
-            }
-            else if (postedAt is { } put)
-            {
-                _logger.LogDebug("abook.link topic {TopicId} was put up {PostedAt:yyyy-MM-dd}", topicId, put);
-            }
-
-            return postedAt;
-        }
-
-        private static AbookPost Parse(string? html, int topicId) =>
-            AbookPostParser.Parse(
-                AbookPostHtml.ToText(AbookPostHtml.FirstPost(html)),
-                TopicTitleOf(html));
-
-        private static string? TopicTitleOf(string? body)
-        {
-            if (string.IsNullOrWhiteSpace(body))
-            {
-                return null;
-            }
-
-            const string open = "<title>";
-            const string close = "</title>";
-            var start = body.IndexOf(open, StringComparison.OrdinalIgnoreCase);
-            if (start < 0)
-            {
-                return null;
-            }
-
-            start += open.Length;
-            var end = body.IndexOf(close, start, StringComparison.OrdinalIgnoreCase);
-            if (end < 0)
-            {
-                return null;
-            }
-
-            var title = System.Net.WebUtility.HtmlDecode(body[start..end]).Trim();
-            var separator = title.IndexOf(" - ", StringComparison.Ordinal);
-            return separator >= 0 ? title[(separator + 3)..] : title;
-        }
-
-        private async Task<AbookCredentials?> ResolveCredentialsAsync(CancellationToken ct)
-        {
-            foreach (var indexer in await _indexers.GetAllAsync(ct))
-            {
-                var credentials = AbookLinkSettings.Read(indexer.AdditionalSettings, _secrets.Unprotect);
-                if (credentials.HasAnything)
-                {
-                    return credentials;
-                }
-            }
-
-            return null;
         }
 
         private static AbookGrabResult Failed(

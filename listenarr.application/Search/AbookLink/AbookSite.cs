@@ -35,6 +35,56 @@ namespace Listenarr.Application.Search.AbookLink
     }
 
     /// <summary>
+    /// A topic, and the forum that numbers it.
+    ///
+    /// <para>
+    /// The new forum was built from the old one's posts and renumbered every one of
+    /// them: the old forum's topic 107230 is the new forum's 94704, and the new
+    /// forum's 107230 is a different book. A number without its forum is therefore
+    /// not a reference to anything.
+    /// </para>
+    /// </summary>
+    public readonly record struct AbookTopicRef(AbookSite Site, int Id)
+    {
+        private const string NewPrefix = "new:";
+
+        public static AbookTopicRef Old(int id) => new(AbookSite.Old, id);
+
+        public static AbookTopicRef New(int id) => new(AbookSite.New, id);
+
+        /// <summary>What a result carries for whoever fetches it later.</summary>
+        public string Reference => AbookSites.Reference(Site, Id);
+
+        /// <summary>
+        /// What the thank ledger files it under. The ledger has one column for the
+        /// topic and the two forums' numbers overlap, so the new forum's are kept
+        /// below zero where an old one can never be.
+        /// </summary>
+        public int LedgerKey => Site == AbookSite.New ? -Id : Id;
+
+        /// <summary>
+        /// Reads a stored reference: a bare number is the old forum's, which is what
+        /// every reference written before the new forum existed is; the new forum's
+        /// says so. Null for anything else.
+        /// </summary>
+        public static AbookTopicRef? Parse(string? reference)
+        {
+            if (string.IsNullOrWhiteSpace(reference))
+            {
+                return null;
+            }
+
+            var text = reference.Trim();
+            if (text.StartsWith(NewPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return int.TryParse(text[NewPrefix.Length..], out var newId) && newId > 0 ? New(newId) : null;
+            }
+
+            return int.TryParse(text, out var oldId) && oldId > 0 ? Old(oldId) : null;
+        }
+    }
+
+    /// <summary>
     /// Where each forum lives.
     ///
     /// <para>

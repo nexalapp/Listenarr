@@ -51,6 +51,12 @@ namespace Listenarr.Application.Search.AbookLink
         public const string PasswordProperty = "abook_password";
         public const string SessionCookieProperty = "abook_session_cookie";
 
+        /// <summary>The new forum's username, where it differs from the old forum's.</summary>
+        public const string NewForumUsernameProperty = "abook_new_username";
+
+        /// <summary>The new forum's password, where it differs from the old forum's.</summary>
+        public const string NewForumPasswordProperty = "abook_new_password";
+
         /// <summary>
         /// Reads the credentials. <paramref name="unprotect"/> decrypts the stored
         /// password; a value that fails to decrypt is treated as absent rather than passed
@@ -62,27 +68,50 @@ namespace Listenarr.Application.Search.AbookLink
             var cookie = ReadProperty(additionalSettings, SessionCookieProperty);
             var stored = ReadProperty(additionalSettings, PasswordProperty);
 
-            string? password = null;
-            if (stored is { Length: > 0 })
-            {
-                if (unprotect is null)
-                {
-                    password = stored;
-                }
-                else
-                {
-                    try
-                    {
-                        password = unprotect(stored);
-                    }
-                    catch (Exception ex) when (ex is not OutOfMemoryException)
-                    {
-                        password = null;
-                    }
-                }
-            }
+            var password = Reveal(stored, unprotect);
 
             return new AbookCredentials(username, password, cookie);
+        }
+
+        private static string? Reveal(string? stored, Func<string, string>? unprotect)
+        {
+            if (stored is not { Length: > 0 })
+            {
+                return null;
+            }
+
+            if (unprotect is null)
+            {
+                return stored;
+            }
+
+            try
+            {
+                return unprotect(stored);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // A value that will not decrypt is no password. Saying so by returning
+                // none sends the caller to its "not configured" answer.
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// What the new forum is signed in to with: its own username and password
+        /// where they have been given, and the old forum's otherwise, since the
+        /// accounts were carried across. It has no cookie: it signs in for a token.
+        /// </summary>
+        public static AbookCredentials ReadNewForum(string? additionalSettings, Func<string, string>? unprotect = null)
+        {
+            var shared = Read(additionalSettings, unprotect);
+            var username = ReadProperty(additionalSettings, NewForumUsernameProperty);
+            var password = Reveal(ReadProperty(additionalSettings, NewForumPasswordProperty), unprotect);
+
+            return new AbookCredentials(
+                username is { Length: > 0 } ? username : shared.Username,
+                password is { Length: > 0 } ? password : shared.Password,
+                null);
         }
 
         public static string? TryGetSessionCookie(string? additionalSettings) =>

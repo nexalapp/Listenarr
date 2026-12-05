@@ -249,6 +249,17 @@ namespace Listenarr.Application.Search.Guards
     }
 
     /// <summary>
+    /// The new forum at abook.link, which is a different server from the old one and
+    /// fails or answers by itself.
+    /// </summary>
+    public sealed class NewAbookForumOutage() : ServiceOutageCircuit(
+        "abook.link's new forum",
+        failuresBeforeResting: 8,
+        firstRest: TimeSpan.FromMinutes(15),
+        longestRest: TimeSpan.FromHours(24),
+        probeWindow: TimeSpan.FromMinutes(2));
+
+    /// <summary>
     /// abook.link's circuit.
     ///
     /// <para>

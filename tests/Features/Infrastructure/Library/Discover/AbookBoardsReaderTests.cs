@@ -18,8 +18,8 @@
 using Listenarr.Application.Audiobooks.Discover;
 using Listenarr.Application.Search.AbookLink;
 using Listenarr.Infrastructure.Library.Discover;
-using Listenarr.Infrastructure.Search.AbookLink;
 using Listenarr.Tests.Common;
+using Listenarr.Tests.Features.Infrastructure.Search.AbookLink;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Listenarr.Tests.Features.Infrastructure.Library.Discover
@@ -40,6 +40,9 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Discover
         private readonly List<Indexer> _configured = [];
         private readonly List<AbookTopicListing> _topics = [];
 
+        /// <summary>Which forum the boards are being read from.</summary>
+        private AbookSite _site = AbookSite.Old;
+
         private AbookBoardsReader BuildReader()
         {
             _indexers.Setup(repository => repository.GetAllAsync(It.IsAny<CancellationToken>()))
@@ -51,11 +54,12 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Discover
                 .ReturnsAsync(() => new AbookListingResult<AbookTopicListing>(true, _topics, null));
 
             var forums = new Mock<IAbookForums>();
-            forums.Setup(all => all.For(AbookSite.Old)).Returns(_browser.Object);
+            forums.Setup(all => all.For(_site)).Returns(_browser.Object);
+            _browser.SetupGet(browser => browser.Site).Returns(_site);
 
             return new AbookBoardsReader(
                 forums.Object,
-                new AbookSiteRouting(),
+                new FixedRouting(_site, _site),
                 _indexers.Object,
                 _secrets.Object,
                 NullLogger<AbookBoardsReader>.Instance,
@@ -76,6 +80,23 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Discover
             Configured();
 
             Assert.Null(await BuildReader().UnavailableReasonAsync());
+        }
+
+        [Fact]
+        public async Task GetPage_FromTheNewForum_NamesEachRowWithItsForum()
+        {
+            // The forums number their topics separately, and the cache tells rows apart
+            // by this name: a bare 94704 from the new forum would be taken for whichever
+            // book the old forum gave that number to.
+            Configured();
+            _site = AbookSite.New;
+            _topics.Add(Listing(94704, "Jack Campbell - Lost Fleet 04 - Valiant (2022)", Now.AddHours(-1)));
+
+            var page = await BuildReader().GetPageAsync(Section(), 1);
+
+            var item = Assert.Single(page.Items);
+            Assert.Equal("new:94704", item.ExternalId);
+            Assert.Equal("https://abook.link/d/94704", item.SourceUrl);
         }
 
         [Fact]

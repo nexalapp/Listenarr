@@ -31,7 +31,7 @@
           v-model="input"
           class="form-input abook-input"
           type="text"
-          placeholder="https://old.abook.link/book/index.php?topic=71604"
+          placeholder="https://abook.link/d/112486 or https://old.abook.link/book/index.php?topic=71604"
           aria-label="abook.link post link or topic number"
         />
         <button class="btn btn-secondary" type="submit" :disabled="loading || !input.trim()">
@@ -74,7 +74,7 @@ import AddLibraryModal from '@/components/domain/audiobook/AddLibraryModal.vue'
 import { apiService } from '@/services/api'
 import { useToast } from '@/services/toastService'
 import { describeApiError } from '@/utils/apiError'
-import type { AbookTopic, Audiobook, AudibleBookMetadata } from '@/types'
+import type { AbookSite, AbookTopic, Audiobook, AudibleBookMetadata } from '@/types'
 
 const toast = useToast()
 
@@ -87,6 +87,8 @@ const loading = ref(false)
 const sending = ref(false)
 const error = ref<string | null>(null)
 const topic = ref<AbookTopic | null>(null)
+// Which forum the previewed post is on, so it is sent for on the same one.
+const site = ref<AbookSite>('old')
 const pendingBook = ref<AudibleBookMetadata | null>(null)
 
 onMounted(async () => {
@@ -100,27 +102,37 @@ onMounted(async () => {
   }
 })
 
-/** A topic number, from a full post link or the bare number. */
-function parseTopicId(value: string): number | null {
+/**
+ * A topic and the forum that numbers it, from a full post link or the bare number.
+ *
+ * The two forums count their topics separately, so the link says which one is meant:
+ * the new forum's reads /d/<number>, the old one's ?topic=<number>. A bare number is
+ * the old forum's, which is what it has always meant here.
+ */
+function parseTopic(value: string): { id: number; site: AbookSite } | null {
   const trimmed = value.trim()
-  const fromLink = /[?&]topic=(\d+)/.exec(trimmed)
-  const digits = fromLink?.[1] ?? (/^\d+$/.test(trimmed) ? trimmed : null)
+  const fromNew = /abook\.link\/d\/(\d+)/i.exec(trimmed)
+  const fromOld = /[?&]topic=(\d+)/.exec(trimmed)
+  const digits = fromNew?.[1] ?? fromOld?.[1] ?? (/^\d+$/.test(trimmed) ? trimmed : null)
   const id = digits ? Number(digits) : NaN
-  return Number.isInteger(id) && id > 0 ? id : null
+  return Number.isInteger(id) && id > 0 ? { id, site: fromNew ? 'new' : 'old' } : null
 }
 
 async function preview() {
   error.value = null
   topic.value = null
-  const id = parseTopicId(input.value)
-  if (id === null) {
+  const parsed = parseTopic(input.value)
+  if (parsed === null) {
     error.value = 'That is not an abook.link post link or topic number.'
     return
   }
 
+  const { id } = parsed
+  site.value = parsed.site
+
   loading.value = true
   try {
-    const result = await apiService.getAbookTopic(id)
+    const result = await apiService.getAbookTopic(id, parsed.site)
     if (result.outcome === 'NotARelease' || result.outcome === 'ArchiveSpot') {
       error.value = 'That topic is not a release that can be downloaded.'
       return
@@ -155,7 +167,10 @@ function openAdd() {
     genres: post.genre ? [post.genre] : [],
     source: 'abook.link',
     metadataSource: 'abook.link',
-    sourceLink: `https://old.abook.link/book/index.php?topic=${post.topicId}`,
+    sourceLink:
+      site.value === 'new'
+        ? `https://abook.link/d/${post.topicId}`
+        : `https://old.abook.link/book/index.php?topic=${post.topicId}`,
   }
 }
 
@@ -167,7 +182,7 @@ async function sendFor(audiobook: Audiobook) {
 
   sending.value = true
   try {
-    await apiService.sendAbookTopic(post.topicId, audiobook.id)
+    await apiService.sendAbookTopic(post.topicId, audiobook.id, site.value)
     toast.success('Downloading', `"${audiobook.title}" was sent to the download client.`)
     topic.value = null
     input.value = ''

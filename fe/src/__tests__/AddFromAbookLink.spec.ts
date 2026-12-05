@@ -95,7 +95,7 @@ describe('AddFromAbookLink', () => {
     await wrapper.find('form').trigger('submit')
     await flushPromises()
 
-    expect(api.getAbookTopic).toHaveBeenCalledWith(71604)
+    expect(api.getAbookTopic).toHaveBeenCalledWith(71604, 'old')
     expect(wrapper.find('.abook-title').text()).toBe('Solaris: The Definitive Edition')
 
     await wrapper.find('.abook-preview .btn-primary').trigger('click')
@@ -111,7 +111,39 @@ describe('AddFromAbookLink', () => {
 
     await wrapper.find('.confirm').trigger('click')
     await flushPromises()
-    expect(api.sendAbookTopic).toHaveBeenCalledWith(71604, 1273)
+    expect(api.sendAbookTopic).toHaveBeenCalledWith(71604, 1273, 'old')
+  })
+
+  it("reads a link to the new forum as the new forum's topic, and sends for it there", async () => {
+    // The two forums number their topics separately: 94704 here is another book on the
+    // old forum, so the forum the link named has to travel with the number.
+    api.getAbookTopic.mockResolvedValue({
+      topicId: 94704,
+      topicTitle: 'Stanislaw Lem - Solaris: The Definitive Edition (2011)',
+      outcome: 'Complete',
+      title: 'Solaris: The Definitive Edition',
+      author: 'Stanislaw Lem',
+    })
+    api.sendAbookTopic.mockResolvedValue({ downloadId: 'd-2' })
+    const wrapper = await mountConnected()
+
+    await wrapper.find('.abook-toggle').trigger('click')
+    await wrapper
+      .find('.abook-input')
+      .setValue('https://abook.link/d/94704-stanislaw-lem-solaris-the-definitive-edition-2011')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(api.getAbookTopic).toHaveBeenCalledWith(94704, 'new')
+
+    await wrapper.find('.abook-preview .btn-primary').trigger('click')
+    const seed = JSON.parse(wrapper.find('.seed').text())
+    expect(seed.sourceLink).toBe('https://abook.link/d/94704')
+
+    await wrapper.find('.confirm').trigger('click')
+    await flushPromises()
+
+    expect(api.sendAbookTopic).toHaveBeenCalledWith(94704, 1273, 'new')
   })
 
   it('accepts a bare topic number', async () => {
@@ -127,7 +159,7 @@ describe('AddFromAbookLink', () => {
     await wrapper.find('form').trigger('submit')
     await flushPromises()
 
-    expect(api.getAbookTopic).toHaveBeenCalledWith(51276)
+    expect(api.getAbookTopic).toHaveBeenCalledWith(51276, 'old')
   })
 
   it('refuses a topic that is not a release, and anything that is not a post', async () => {

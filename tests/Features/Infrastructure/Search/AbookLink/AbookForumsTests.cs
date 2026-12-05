@@ -19,6 +19,7 @@ using Listenarr.Application.Search.AbookLink;
 using Listenarr.Infrastructure.Search.AbookLink;
 using Listenarr.Infrastructure.Search.Providers.AbookLink;
 using Listenarr.Tests.Common;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Listenarr.Tests.Features.Infrastructure.Search.AbookLink
@@ -39,15 +40,20 @@ namespace Listenarr.Tests.Features.Infrastructure.Search.AbookLink
     {
         private readonly Mock<IAbookLinkBrowser> _old = new();
 
-        private ServiceProvider Services()
+        private readonly Mock<IAbookForum> _new = new();
+
+        private ServiceProvider Services(params (string Key, string Value)[] configured)
         {
-            // The registrations the application makes, with the old forum's reader
-            // stood in for: it is the keys and what they resolve to that is under test.
+            // The registrations the application makes, with each forum's reader stood
+            // in for: it is the keys and what they resolve to that is under test.
             var services = new ServiceCollection();
+            services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
+                .AddInMemoryCollection(configured.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value)))
+                .Build());
             services.AddScoped(_ => _old.Object);
             services.AddKeyedScoped<IAbookForum>(
                 AbookSite.Old, (provider, _) => provider.GetRequiredService<IAbookLinkBrowser>());
-            services.AddKeyedScoped<IAbookForum, FlarumAbookForum>(AbookSite.New);
+            services.AddKeyedScoped<IAbookForum>(AbookSite.New, (_, _) => _new.Object);
             services.AddScoped<IAbookForums, AbookForums>();
             services.AddSingleton<IAbookSiteRouting, AbookSiteRouting>();
             return services.BuildServiceProvider();
@@ -60,13 +66,41 @@ namespace Listenarr.Tests.Features.Infrastructure.Search.AbookLink
             var forums = services.GetRequiredService<IAbookForums>();
 
             Assert.Same(_old.Object, forums.For(AbookSite.Old));
-            Assert.IsType<FlarumAbookForum>(forums.For(AbookSite.New));
-            Assert.Equal(AbookSite.New, forums.For(AbookSite.New).Site);
+            Assert.Same(_new.Object, forums.For(AbookSite.New));
         }
 
         [Fact]
-        public void UntilTheNewForumCanBeRead_EverythingIsSentToTheOldOne()
+        public void WithNothingConfigured_EverythingIsSentToTheOldForum()
         {
+            // The old forum is what every stored topic number refers to, and it goes on
+            // working if the new one will not sign in.
+            using var services = Services();
+            var routing = services.GetRequiredService<IAbookSiteRouting>();
+
+            Assert.Equal(AbookSite.Old, routing.Search);
+            Assert.Equal(AbookSite.Old, routing.Boards);
+        }
+
+        [Theory]
+        [InlineData("new", AbookSite.New)]
+        [InlineData(" New ", AbookSite.New)]
+        [InlineData("Old", AbookSite.Old)]
+        // Not a forum: the old one, which is the one that cannot send a number astray.
+        [InlineData("both", AbookSite.Old)]
+        [InlineData("7", AbookSite.Old)]
+        [InlineData("", AbookSite.Old)]
+        public void WhatIsConfiguredIsReadForgivingly_AndAnythingElseIsTheOldForum(string configured, AbookSite expected)
+        {
+            using var services = Services(("AbookRouting:Search", configured));
+
+            Assert.Equal(expected, services.GetRequiredService<IAbookSiteRouting>().Search);
+        }
+
+        [Fact]
+        public void WithNoConfigurationAtAll_ItIsStillTheOldForum()
+        {
+            // Whatever composes the services without a configuration - a test, a tool -
+            // gets the defaults, not a failure to start.
             var routing = new AbookSiteRouting();
 
             Assert.Equal(AbookSite.Old, routing.Search);
@@ -74,27 +108,44 @@ namespace Listenarr.Tests.Features.Infrastructure.Search.AbookLink
         }
 
         [Fact]
-        public async Task TheNewForumSaysItIsNotConnected_AndAsksNobodyElseInstead()
+        public void EachKindOfQuestionIsRoutedByItself_FromConfiguration()
         {
-            using var services = Services();
-            var forum = services.GetRequiredService<IAbookForums>().For(AbookSite.New);
+            using var services = Services(("AbookRouting:Boards", "New"));
+            var routing = services.GetRequiredService<IAbookSiteRouting>();
 
-            var search = await forum.SearchAsync("dune", 5);
-            var topic = await forum.GetTopicAsync(71604);
-            var boards = await forum.ListBoardsAsync();
-            var page = await forum.BoardTopicsAsync("7", 1);
-
-            Assert.False(search.Succeeded);
-            Assert.False(topic.Succeeded);
-            Assert.False(boards.Succeeded);
-            Assert.False(page.Succeeded);
-            Assert.Contains("not connected yet", search.Reason);
-            Assert.Contains("invitation", boards.Reason);
-
-            // A request for the new forum that quietly read the old one would return a
-            // different book under the same number.
-            _old.VerifyNoOtherCalls();
+            // New posts are only on the new forum; the archive, with its edit dates, is
+            // only whole on the old one. So the two are set apart.
+            Assert.Equal(AbookSite.New, routing.Boards);
+            Assert.Equal(AbookSite.Old, routing.Search);
         }
+
+        [Theory]
+        [InlineData("71604", AbookSite.Old, 71604, 71604)]
+        [InlineData(" 71604 ", AbookSite.Old, 71604, 71604)]
+        [InlineData("new:94704", AbookSite.New, 94704, -94704)]
+        [InlineData("NEW:94704", AbookSite.New, 94704, -94704)]
+        public void AReferenceSaysWhichForumNumberedIt(string stored, AbookSite site, int id, int ledgerKey)
+        {
+            var topic = AbookTopicRef.Parse(stored);
+
+            Assert.Equal(new AbookTopicRef(site, id), topic);
+            Assert.Equal(ledgerKey, topic!.Value.LedgerKey);
+
+            // And says it again when written back, so nothing is lost on the way round.
+            Assert.Equal(topic, AbookTopicRef.Parse(topic.Value.Reference));
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("new:")]
+        [InlineData("new:abc")]
+        [InlineData("old:71604")]
+        [InlineData("-5")]
+        [InlineData("0")]
+        [InlineData("https://abook.link/d/94704")]
+        public void WhatIsNotAReferenceIsNotGuessedAt(string? stored) =>
+            Assert.Null(AbookTopicRef.Parse(stored));
 
         [Fact]
         public async Task ASearchGoesToTheForumRoutingNames_AndItsResultsSayWhichForumTheyAreFrom()
@@ -128,6 +179,44 @@ namespace Listenarr.Tests.Features.Infrastructure.Search.AbookLink
             Assert.Equal("abook:71604", result.Id);
             Assert.Equal("https://old.abook.link/book/index.php?topic=71604", result.ResultUrl);
             Assert.Equal("https://old.abook.link/book/index.php?topic=71604", result.SourceLink);
+        }
+
+        [Fact]
+        public async Task RoutedToTheNewForum_ASearchResultCarriesTheNewForumsNameForItsTopic()
+        {
+            _new.SetupGet(forum => forum.Site).Returns(AbookSite.New);
+            _new.Setup(forum => forum.SearchAsync("dune", It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new AbookBrowseResult(
+                    true,
+                    1,
+                    [
+                        new AbookCandidate(94704, "Frank Herbert - Dune", new AbookPost
+                        {
+                            Outcome = AbookParseOutcome.Complete,
+                            Title = "Dune",
+                            Author = "Frank Herbert"
+                        })
+                    ],
+                    new AbookParseReport(),
+                    null));
+
+            using var services = Services(("AbookRouting:Search", "New"));
+            var provider = new AbookLinkSearchProvider(
+                services.GetRequiredService<IAbookForums>(),
+                services.GetRequiredService<IAbookSiteRouting>(),
+                NullLogger<AbookLinkSearchProvider>.Instance);
+
+            var results = await provider.SearchAsync(
+                new Indexer { Id = 3, Name = "Abook.link", Implementation = "AbookLink" }, "dune");
+
+            // What is stored for later is the reference, and it has to come back as the
+            // new forum's: read as a bare 94704 it would be fetched, and thanked, on the
+            // old forum, where that number is another book.
+            var result = Assert.Single(results);
+            Assert.Equal("abook:new:94704", result.Id);
+            Assert.Equal(AbookTopicRef.New(94704), AbookTopicRef.Parse(result.DownloadReference));
+            Assert.Equal("https://abook.link/d/94704", result.ResultUrl);
+            _old.VerifyNoOtherCalls();
         }
 
         [Theory]

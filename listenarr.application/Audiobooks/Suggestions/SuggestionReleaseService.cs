@@ -17,6 +17,7 @@
  */
 
 using System.Text.Json;
+using Listenarr.Application.Search.AbookLink;
 using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Application.Audiobooks.Suggestions
@@ -79,7 +80,8 @@ namespace Listenarr.Application.Audiobooks.Suggestions
         IAbookLinkBrowser abook,
         ILogger<SuggestionReleaseService> logger,
         IReleaseBlocklistRepository? releaseBlocklist = null,
-        ICheckProgress? progress = null) : ISuggestionReleaseService
+        ICheckProgress? progress = null,
+        IAbookForums? forums = null) : ISuggestionReleaseService
     {
         private const string AbookLinkImplementation = "AbookLink";
 
@@ -304,16 +306,20 @@ namespace Listenarr.Application.Audiobooks.Suggestions
 
             foreach (var result in shortlist.Take(MaxPostsReadPerCheck))
             {
-                if (!int.TryParse(result.DownloadReference, out var topicId))
+                // The post is read on the forum that numbered it: the same number on
+                // the other one is a different book.
+                if (AbookTopicRef.Parse(result.DownloadReference) is not { } reference
+                    || (reference.Site == AbookSite.Old ? abook : forums?.For(reference.Site)) is not { } forum)
                 {
                     KeepIfAlreadyAMatch(result);
                     continue;
                 }
 
+                var topicId = reference.Id;
                 AbookBrowseResult topic;
                 try
                 {
-                    topic = await abook.GetTopicAsync(topicId, cancellationToken);
+                    topic = await forum.GetTopicAsync(topicId, cancellationToken);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {

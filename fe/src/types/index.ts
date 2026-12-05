@@ -928,6 +928,12 @@ export interface StartupConfigDto {
 }
 
 /** One abook.link post as the forum parses it, without revealing its payload. */
+/**
+ * Which abook.link forum a topic is on. They number their topics separately: `old` is
+ * the archive at old.abook.link, `new` the forum at abook.link.
+ */
+export type AbookSite = 'old' | 'new'
+
 export interface AbookTopic {
   topicId: number
   topicTitle: string

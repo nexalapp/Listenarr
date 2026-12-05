@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Application.Search.AbookLink;
 using Listenarr.Application.Search.NzbKing;
 using Microsoft.AspNetCore.Mvc;
 
@@ -39,17 +40,20 @@ namespace Listenarr.Api.Features.AbookLink
         private const int RecentAccessLimit = 100;
 
         private readonly IAbookLinkBrowser _browser;
+        private readonly IAbookForums _forums;
         private readonly IAbookGrabResolver _grabs;
         private readonly IAbookGrabDispatcher _dispatcher;
         private readonly ILogger<AbookLinkController> _logger;
 
         public AbookLinkController(
             IAbookLinkBrowser browser,
+            IAbookForums forums,
             IAbookGrabResolver grabs,
             IAbookGrabDispatcher dispatcher,
             ILogger<AbookLinkController> logger)
         {
             _browser = browser;
+            _forums = forums;
             _grabs = grabs;
             _dispatcher = dispatcher;
             _logger = logger;
@@ -58,12 +62,19 @@ namespace Listenarr.Api.Features.AbookLink
         /// <summary>
         /// Searches abook.link and parses the topics found, reporting how many were fully
         /// understood and which labels were not recognised.
+        ///
+        /// <para>
+        /// <c>site</c> says which forum to ask: <c>old</c>, the archive at
+        /// old.abook.link, or <c>new</c>, the one at abook.link. The same question can
+        /// be put to each to compare them.
+        /// </para>
         /// </summary>
         [HttpGet("search")]
         [ProducesResponseType(typeof(AbookSearchResponse), StatusCodes.Status200OK)]
         public async Task<ActionResult<AbookSearchResponse>> Search(
             [FromQuery] string q,
             [FromQuery] int inspect = DefaultInspect,
+            [FromQuery] AbookSite site = AbookSite.Old,
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(q))
@@ -71,7 +82,7 @@ namespace Listenarr.Api.Features.AbookLink
                 return BadRequest("A search term is required.");
             }
 
-            var result = await _browser.SearchAsync(q, Math.Clamp(inspect, 1, 25), cancellationToken);
+            var result = await _forums.For(site).SearchAsync(q, Math.Clamp(inspect, 1, 25), cancellationToken);
             if (!result.Succeeded)
             {
                 return StatusCode(StatusCodes.Status502BadGateway, result.Reason);
@@ -104,13 +115,15 @@ namespace Listenarr.Api.Features.AbookLink
         [ProducesResponseType(typeof(AbookGrabResponse), StatusCodes.Status200OK)]
         public async Task<ActionResult<AbookGrabResponse>> Resolve(
             int topicId,
+            [FromQuery] AbookSite site = AbookSite.Old,
             CancellationToken cancellationToken = default)
         {
-            var result = await _grabs.ResolveAsync(topicId, meteredAllowed: true, cancellationToken);
+            var result = await _grabs.ResolveAsync(
+                new AbookTopicRef(site, topicId), meteredAllowed: true, cancellationToken);
 
             _logger.LogInformation(
-                "abook.link grab for topic {TopicId} finished at stage {Stage} (succeeded: {Succeeded})",
-                topicId, result.Stage, result.Succeeded);
+                "abook.link grab for topic {TopicId} on the {Site} forum finished at stage {Stage} (succeeded: {Succeeded})",
+                topicId, site, result.Stage, result.Succeeded);
 
             return Ok(new AbookGrabResponse
             {
@@ -147,9 +160,10 @@ namespace Listenarr.Api.Features.AbookLink
         [ProducesResponseType(typeof(AbookSendResponse), StatusCodes.Status200OK)]
         public async Task<ActionResult<AbookSendResponse>> Grab(
             int topicId,
+            [FromQuery] AbookSite site = AbookSite.Old,
             CancellationToken cancellationToken = default)
         {
-            var result = await _dispatcher.GrabAsync(topicId, cancellationToken);
+            var result = await _dispatcher.GrabAsync(new AbookTopicRef(site, topicId), cancellationToken);
             var grab = result.Grab;
 
             _logger.LogInformation(
@@ -310,9 +324,10 @@ namespace Listenarr.Api.Features.AbookLink
         [ProducesResponseType(typeof(AbookCandidateResponse), StatusCodes.Status200OK)]
         public async Task<ActionResult<AbookCandidateResponse>> Topic(
             int topicId,
+            [FromQuery] AbookSite site = AbookSite.Old,
             CancellationToken cancellationToken = default)
         {
-            var result = await _browser.GetTopicAsync(topicId, cancellationToken);
+            var result = await _forums.For(site).GetTopicAsync(topicId, cancellationToken);
             if (!result.Succeeded)
             {
                 return StatusCode(StatusCodes.Status502BadGateway, result.Reason);

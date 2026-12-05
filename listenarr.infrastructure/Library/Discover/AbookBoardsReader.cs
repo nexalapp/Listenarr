@@ -107,8 +107,11 @@ namespace Listenarr.Infrastructure.Library.Discover
 
                 var url = AbookSites.TopicUrl(forum.Site, topic.TopicId);
 
+                // Named with its forum: the two number their topics separately, and a
+                // bare number from the new one would be taken for whichever book the
+                // old forum gave that number to.
                 items.Add(new DiscoverPageItem(
-                    topic.TopicId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    new AbookTopicRef(forum.Site, topic.TopicId).Reference,
                     new DiscoverBook
                     {
                         Title = parts.Title!.Trim(),

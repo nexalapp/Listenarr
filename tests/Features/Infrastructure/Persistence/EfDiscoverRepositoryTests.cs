@@ -65,6 +65,69 @@ public sealed class EfDiscoverRepositoryTests : BaseTests
     }
 
     [Fact]
+    public async Task UpsertItems_WhenTheForumMovedAndRenumbered_KeepsThePostsRowAndGivesItItsNewName()
+    {
+        // abook.link moved to a new forum that gave every post a new number and kept
+        // its subject line and its time. Read from there, a post already held from
+        // the old forum would otherwise be added a second time and shown twice - and
+        // the lookup already done for it would be done again.
+        var options = Options();
+        await using var db = new ListenArrDbContext(options);
+        var repository = new EfDiscoverRepository(db);
+        const string subject = "Jack Campbell - Lost Fleet 04 - Valiant (2022)";
+
+        // The old forum printed the time on the reader's clock, eight hours behind.
+        var held = Item("107230", 1, 1, postedAt: Now.AddHours(-8), firstSeen: Now.AddDays(-3));
+        held.SourceNote = subject;
+        held.SourceUrl = "https://old.abook.link/book/index.php?topic=107230";
+        held.Book = new DiscoverBook { Title = "Valiant", Asin = "B00LOOKEDUP" };
+        await repository.UpsertItemsAsync(DiscoverSources.AbookLink, "7", [held]);
+
+        var moved = Item("new:94704", 2, 1, enriched: false, postedAt: Now);
+        moved.SourceNote = subject;
+        moved.SourceUrl = "https://abook.link/d/94704";
+        var somethingElse = Item("new:94705", 3, 1, enriched: false, postedAt: Now);
+        somethingElse.SourceNote = "Somebody Else - Another Book (2026)";
+
+        var added = await repository.UpsertItemsAsync(DiscoverSources.AbookLink, "7", [moved, somethingElse]);
+
+        var items = await repository.GetItemsAsync(DiscoverSources.AbookLink, ["7"]);
+        Assert.Equal(1, added);
+        Assert.Equal(2, items.Count);
+
+        var row = items.Single(item => item.SourceNote == subject);
+        Assert.Equal("new:94704", row.ExternalId);
+        Assert.Equal("https://abook.link/d/94704", row.SourceUrl);
+        Assert.Equal(Now.AddDays(-3), row.FirstSeenAt);
+        Assert.Equal("B00LOOKEDUP", row.Book.Asin);
+    }
+
+    [Theory]
+    // The same line posted again months later is another post, not this one renamed.
+    [InlineData("Jack Campbell - Lost Fleet 04 - Valiant (2022)", 40, false)]
+    [InlineData("Jack Campbell - Lost Fleet 05 - Relentless (2022)", 0, false)]
+    [InlineData("jack campbell - lost fleet 04 - valiant (2022) ", 0, true)]
+    public void SamePostUnderAnotherName_NeedsTheSameLineAtTheSameTime(string subject, int daysApart, bool same)
+    {
+        var held = Item("107230", 1, 1, postedAt: Now.AddDays(-daysApart));
+        held.SourceNote = "Jack Campbell - Lost Fleet 04 - Valiant (2022)";
+        var incoming = Item("new:94704", 1, 1, postedAt: Now);
+        incoming.SourceNote = subject;
+
+        Assert.Equal(same, EfDiscoverRepository.SamePostUnderAnotherName([held], incoming) is not null);
+    }
+
+    [Fact]
+    public void SamePostUnderAnotherName_NeverMatchesASourceThatSendsNoLineOfItsOwn()
+    {
+        // A chart's rows carry no such line, and are told apart by their ids alone.
+        var held = Item("B1", 1, 1, postedAt: Now);
+        var incoming = Item("B2", 2, 1, postedAt: Now);
+
+        Assert.Null(EfDiscoverRepository.SamePostUnderAnotherName([held], incoming));
+    }
+
+    [Fact]
     public async Task UpsertItems_ForAChart_KeepsABookThatHasLeftThePage()
     {
         // A chart reorders between reads, so a book missing from a page has usually

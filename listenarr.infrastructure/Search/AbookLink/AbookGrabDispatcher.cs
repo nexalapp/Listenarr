@@ -14,7 +14,8 @@
  *
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
- */
+ */using Listenarr.Application.Search.AbookLink;
+
 namespace Listenarr.Infrastructure.Search.AbookLink
 {
     /// <summary>
@@ -35,9 +36,12 @@ namespace Listenarr.Infrastructure.Search.AbookLink
             _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         }
 
-        public async Task<AbookSendResult> GrabAsync(int topicId, CancellationToken ct = default)
+        public Task<AbookSendResult> GrabAsync(int topicId, CancellationToken ct = default) =>
+            GrabAsync(AbookTopicRef.Old(topicId), ct);
+
+        public async Task<AbookSendResult> GrabAsync(AbookTopicRef topic, CancellationToken ct)
         {
-            var grab = await _resolver.ResolveAsync(topicId, meteredAllowed: true, ct);
+            var grab = await _resolver.ResolveAsync(topic, meteredAllowed: true, ct);
 
             if (!grab.Succeeded || grab.NzbUrl is not { Length: > 0 } || grab.Post is null)
             {

@@ -124,6 +124,23 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
                     continue;
                 }
 
+                // Not seen under this name, but perhaps under another: a forum that
+                // moved gave every post a new number and kept its subject line and its
+                // time. That row is the same post, so it takes the new name and address
+                // and keeps what was already found out about it, where a second row
+                // would show the book twice.
+                if (SamePostUnderAnotherName(existing, incoming) is { } moved)
+                {
+                    byExternalId.Remove(moved.ExternalId);
+                    moved.ExternalId = incoming.ExternalId;
+                    moved.Rank = incoming.Rank;
+                    moved.Page = incoming.Page;
+                    moved.UpdatedAt = incoming.UpdatedAt;
+                    moved.SourceUrl = incoming.SourceUrl ?? moved.SourceUrl;
+                    byExternalId[moved.ExternalId] = moved;
+                    continue;
+                }
+
                 // The section a row belongs to is this call's, not whatever the
                 // caller happened to put on the object.
                 incoming.Source = source;
@@ -139,6 +156,33 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
             }
 
             return added;
+        }
+
+        /// <summary>
+        /// The row already held for the post an incoming one describes, where the two
+        /// differ only in what the source calls it.
+        ///
+        /// <para>
+        /// Both must carry the source's own line and a time, the lines must be the
+        /// same, and the times within a day: the old forum printed times on the
+        /// reader's clock and the new one gives UTC, so the same second reads some
+        /// whole hours apart. A source that sends no such line - a chart - never
+        /// matches, and its rows are told apart by their ids alone as before.
+        /// </para>
+        /// </summary>
+        internal static DiscoverItem? SamePostUnderAnotherName(
+            IReadOnlyList<DiscoverItem> existing, DiscoverItem incoming)
+        {
+            if (string.IsNullOrWhiteSpace(incoming.SourceNote) || incoming.PostedAt is not { } posted)
+            {
+                return null;
+            }
+
+            return existing.FirstOrDefault(row =>
+                !string.Equals(row.ExternalId, incoming.ExternalId, StringComparison.Ordinal)
+                && row.PostedAt is { } held
+                && (held - posted).Duration() <= TimeSpan.FromDays(1)
+                && string.Equals(row.SourceNote?.Trim(), incoming.SourceNote.Trim(), StringComparison.OrdinalIgnoreCase));
         }
 
         public async Task<int> TrimSectionAsync(

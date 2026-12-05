@@ -1,3 +1,4 @@
+using Listenarr.Application.Search.AbookLink;
 using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Infrastructure.Downloads;
@@ -58,7 +59,7 @@ public sealed class AbookLinkSourceResolverTests : BaseTests
         var candidate = Candidate(implementation: string.Empty);
 
         Assert.True(Resolver().CanResolve(candidate));
-        Assert.Equal(119599, AbookLinkSourceResolver.TryReadTopicId(candidate));
+        Assert.Equal(AbookTopicRef.Old(119599), AbookLinkSourceResolver.TryReadTopic(candidate));
     }
 
     [Fact]
@@ -66,7 +67,18 @@ public sealed class AbookLinkSourceResolverTests : BaseTests
     {
         // Results are identified as abook:<topicId>, so parsing the id as a bare number
         // fails - which it did, silently, behind the claiming bug.
-        Assert.Equal(119599, AbookLinkSourceResolver.TryReadTopicId(Candidate("AbookLink")));
+        Assert.Equal(AbookTopicRef.Old(119599), AbookLinkSourceResolver.TryReadTopic(Candidate("AbookLink")));
+    }
+
+    [Fact]
+    public void AResultFromTheNewForumKeepsItsForum()
+    {
+        // The two forums number their topics separately. Read as a bare 94704 this
+        // would be fetched from the old forum, where that number is another book.
+        var candidate = Candidate("AbookLink", id: "abook:new:94704", releaseId: "abook:new:94704");
+
+        Assert.True(Resolver().CanResolve(candidate));
+        Assert.Equal(AbookTopicRef.New(94704), AbookLinkSourceResolver.TryReadTopic(candidate));
     }
 
     [Fact]

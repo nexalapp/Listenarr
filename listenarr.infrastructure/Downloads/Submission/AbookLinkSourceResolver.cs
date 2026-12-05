@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Application.Search.AbookLink;
 using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Infrastructure.Downloads.Submission
@@ -79,7 +80,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                        candidate.SourceDescriptor.IndexerImplementation,
                        "AbookLink",
                        StringComparison.OrdinalIgnoreCase)
-                   || TryReadTopicId(candidate) is not null);
+                   || TryReadTopic(candidate) is not null);
 
         private static bool HasNzb(TrustedDownloadCandidate candidate) =>
             candidate.SourceDescriptor.Locators.Any(locator =>
@@ -91,15 +92,17 @@ namespace Listenarr.Infrastructure.Downloads.Submission
             string? provisionalDownloadId,
             CancellationToken cancellationToken)
         {
-            if (TryReadTopicId(candidate) is not { } topicId)
+            if (TryReadTopic(candidate) is not { } topic)
             {
                 throw new DownloadClientSubmissionException(
                     "This abook.link result carries no topic reference, so there is nothing to grab.");
             }
 
-            _logger.LogInformation("Resolving abook.link topic {TopicId} for '{Title}'", topicId, candidate.Title);
+            _logger.LogInformation(
+                "Resolving abook.link topic {TopicId} on the {Site} forum for '{Title}'",
+                topic.Id, topic.Site, candidate.Title);
 
-            var grab = await _grabs.ResolveAsync(topicId, meteredAllowed: true, cancellationToken);
+            var grab = await _grabs.ResolveAsync(topic, meteredAllowed: true, cancellationToken);
 
             if (!grab.Succeeded || grab.NzbUrl is not { Length: > 0 })
             {
@@ -135,7 +138,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
         /// <c>abook:&lt;topicId&gt;</c>, which is what makes them recognisable here without
         /// relying on any other field.
         /// </summary>
-        internal static int? TryReadTopicId(TrustedDownloadCandidate candidate)
+        internal static AbookTopicRef? TryReadTopic(TrustedDownloadCandidate candidate)
         {
             foreach (var value in candidate.SourceDescriptor.Locators
                          .Where(locator => locator.Kind == DownloadSourceLocatorKind.ReleaseId)
@@ -151,9 +154,11 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                     ? value[IdPrefix.Length..]
                     : null;
 
-                if (text is not null && int.TryParse(text, out var topicId))
+                // What follows the prefix is the reference itself: a bare number for
+                // the old forum, "new:" and a number for the new one.
+                if (text is not null && AbookTopicRef.Parse(text) is { } topic)
                 {
-                    return topicId;
+                    return topic;
                 }
             }
 

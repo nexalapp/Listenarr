@@ -41,6 +41,7 @@ namespace Listenarr.Tests.Features.Api.Features.AbookLink
 
         private AbookLinkController Controller() => new(
             _browser.Object,
+            Mock.Of<IAbookForums>(forums => forums.For(AbookSite.Old) == _browser.Object),
             Mock.Of<IAbookGrabResolver>(),
             Mock.Of<IAbookGrabDispatcher>(),
             NullLogger<AbookLinkController>.Instance);

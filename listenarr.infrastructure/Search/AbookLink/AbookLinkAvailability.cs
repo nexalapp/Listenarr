@@ -21,21 +21,21 @@ using Microsoft.Extensions.Logging;
 namespace Listenarr.Infrastructure.Search.AbookLink
 {
     /// <summary>
-    /// Whether abook.link is worth asking, for everything that asks it.
+    /// Whether one of abook.link's forums is worth asking, for everything that asks it.
     ///
     /// <para>
-    /// Reads go through <see cref="AbookLinkClient"/> and signing in through
-    /// <see cref="AbookLinkSession"/>, each with its own connection, and a limit on one
-    /// of them is not a limit: after a restart there is no session, so every search
-    /// begins by asking for the login page and never reaches the client at all. Both
-    /// report here, to the one circuit.
+    /// Reads and signing in each have their own connection, and a limit on one of them
+    /// is not a limit: after a restart there is no session, so every search begins by
+    /// signing in and never reaches the reader at all. Both report here, to the one
+    /// circuit. Each forum has its own, because they are different servers.
     /// </para>
     /// </summary>
-    public sealed class AbookLinkAvailability(
-        AbookLinkOutage outage,
+    public abstract class AbookForumAvailability(
+        ServiceOutageCircuit outage,
+        string name,
         IToastService toasts,
         TimeProvider time,
-        ILogger<AbookLinkAvailability> logger)
+        ILogger logger)
     {
         /// <summary>Whether a request may be made now, and if not, why and until when.</summary>
         public OutageVerdict Check() => outage.Check(time.GetUtcNow().UtcDateTime);
@@ -53,13 +53,13 @@ namespace Listenarr.Infrastructure.Search.AbookLink
 
             var next = outage.Check(now).RestingUntil;
             logger.LogWarning(
-                "abook.link is not answering ({What}); not asking again until {Until:u}", what, next);
+                "{Forum} is not answering ({What}); not asking again until {Until:u}", name, what, next);
 
             // Said when the asking stops and not at each look afterwards.
             if (transition == OutageTransition.Opened)
             {
                 await NotifyAsync(
-                    "abook.link is not answering",
+                    $"{name} is not answering",
                     $"Its last answers were all errors ({what}), so it is being left alone and tried again at "
                     + $"{next:HH:mm} UTC, then less and less often. Nothing is searched for, read or thanked "
                     + "there meanwhile. If the forum has moved or changed, this will not mend by waiting.");
@@ -74,8 +74,8 @@ namespace Listenarr.Infrastructure.Search.AbookLink
                 return;
             }
 
-            logger.LogInformation("abook.link is answering again");
-            await NotifyAsync("abook.link is answering again", "It was not answering and now is.");
+            logger.LogInformation("{Forum} is answering again", name);
+            await NotifyAsync($"{name} is answering again", "It was not answering and now is.");
         }
 
         private async Task NotifyAsync(string title, string message)
@@ -86,8 +86,24 @@ namespace Listenarr.Infrastructure.Search.AbookLink
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                logger.LogWarning(ex, "Could not publish the abook.link notification");
+                logger.LogWarning(ex, "Could not publish the {Forum} notification", name);
             }
         }
     }
+
+    /// <summary>The old forum's, at old.abook.link.</summary>
+    public sealed class AbookLinkAvailability(
+        AbookLinkOutage outage,
+        IToastService toasts,
+        TimeProvider time,
+        ILogger<AbookLinkAvailability> logger)
+        : AbookForumAvailability(outage, "abook.link", toasts, time, logger);
+
+    /// <summary>The new forum's, at abook.link itself.</summary>
+    public sealed class NewAbookForumAvailability(
+        NewAbookForumOutage outage,
+        IToastService toasts,
+        TimeProvider time,
+        ILogger<NewAbookForumAvailability> logger)
+        : AbookForumAvailability(outage, "abook.link's new forum", toasts, time, logger);
 }

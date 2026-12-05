@@ -45,6 +45,12 @@ namespace Listenarr.Application.Search.Contracts
         /// <summary>No abook.link account is configured, so nothing could be opened.</summary>
         public const string NotConfigured = "Not configured";
 
+        /// <summary>The topic is not a release: a request, a reading order, a notice.</summary>
+        public const string Classify = "Classify";
+
+        /// <summary>The post was opened, thanked where it had to be, and still shows no search string.</summary>
+        public const string ReadPayload = "Read payload";
+
         /// <summary>Signing in failed, so the post was never opened.</summary>
         public const string SignIn = "Sign in";
 
@@ -106,6 +112,16 @@ namespace Listenarr.Application.Search.Contracts
             int topicId,
             bool meteredAllowed = true,
             CancellationToken ct = default);
+
+        /// <summary>
+        /// The same, for a topic on whichever forum numbers it. The plain number above
+        /// is the old forum's, which is what every stored reference written before the
+        /// new forum existed holds.
+        /// </summary>
+        Task<AbookGrabResult> ResolveAsync(
+            AbookTopicRef topic,
+            bool meteredAllowed,
+            CancellationToken ct);
     }
 
     /// <summary>What happened when a resolved release was handed to a download client.</summary>
@@ -123,5 +139,8 @@ namespace Listenarr.Application.Search.Contracts
     public interface IAbookGrabDispatcher
     {
         Task<AbookSendResult> GrabAsync(int topicId, CancellationToken ct = default);
+
+        /// <summary>The same, for a topic on whichever forum numbers it.</summary>
+        Task<AbookSendResult> GrabAsync(AbookTopicRef topic, CancellationToken ct);
     }
 }

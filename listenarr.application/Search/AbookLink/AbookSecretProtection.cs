@@ -57,19 +57,27 @@ namespace Listenarr.Application.Search.AbookLink
                 return additionalSettings;
             }
 
-            if (root is null
-                || root[AbookLinkSettings.PasswordProperty]?.GetValue<string>() is not { Length: > 0 } password)
+            if (root is null)
             {
                 return additionalSettings;
             }
 
-            if (IsAlreadyProtected(password, unprotect))
+            var changed = false;
+            foreach (var property in (string[])[AbookLinkSettings.PasswordProperty, AbookLinkSettings.NewForumPasswordProperty])
             {
-                return additionalSettings;
+                if (root[property] is not JsonValue value
+                    || !value.TryGetValue<string>(out var password)
+                    || password is not { Length: > 0 }
+                    || IsAlreadyProtected(password, unprotect))
+                {
+                    continue;
+                }
+
+                root[property] = protect(password);
+                changed = true;
             }
 
-            root[AbookLinkSettings.PasswordProperty] = protect(password);
-            return root.ToJsonString();
+            return changed ? root.ToJsonString() : additionalSettings;
         }
 
         private static bool IsAlreadyProtected(string value, Func<string, string> unprotect)

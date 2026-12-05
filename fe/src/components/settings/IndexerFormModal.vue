@@ -113,6 +113,29 @@
                 the session expires. It is encrypted before it is stored and is never sent back to
                 this page.
               </small>
+              <FormRow label="New forum username" labelFor="abook-new-username">
+                <input
+                  id="abook-new-username"
+                  v-model="abookNewUsername"
+                  type="text"
+                  autocomplete="off"
+                  placeholder="Only if it differs from the one above"
+                />
+              </FormRow>
+              <FormRow label="New forum password" labelFor="abook-new-password">
+                <input
+                  id="abook-new-password"
+                  v-model="abookNewPassword"
+                  type="password"
+                  autocomplete="new-password"
+                  placeholder="Only if it differs from the one above"
+                />
+              </FormRow>
+              <small class="info-text">
+                <PhInfo />
+                abook.link moved to a new forum and kept the old one as an archive. Accounts were
+                carried across, so these can stay empty unless the new forum has its own sign-in.
+              </small>
               <FormRow label="NZBKing API keys" labelFor="abook-nzbking-key-0">
                 <div class="nzbking-keys">
                   <div v-for="(key, index) in abookNzbKingApiKeys" :key="index" class="nzbking-key">
@@ -407,6 +430,9 @@ const iaCollection = ref('librivoxaudio')
 // untouched field must not overwrite what is stored.
 const abookUsername = ref('')
 const abookPassword = ref('')
+// The new forum's own sign-in, used only where it differs from the old forum's.
+const abookNewUsername = ref('')
+const abookNewPassword = ref('')
 
 // Wrapped in objects rather than held as bare strings so each row keeps its identity
 // while the list is edited; v-model on an index would rebind the input under it when a
@@ -476,6 +502,8 @@ const buildIndexerPayload = (): IndexerPayload => {
     payload.additionalSettings = JSON.stringify({
       abook_username: abookUsername.value,
       abook_password: abookPassword.value,
+      abook_new_username: abookNewUsername.value,
+      abook_new_password: abookNewPassword.value,
       nzbking_api_keys: abookNzbKingApiKeys.value
         .map((key) => key.value.trim())
         .filter((key) => key.length > 0),
@@ -570,6 +598,8 @@ watch(
           // value when it sees it, so an untouched field leaves the secret alone - whereas
           // blanking it saves an empty password over a working one.
           abookPassword.value = settings.abook_password || ''
+          abookNewUsername.value = settings.abook_new_username || ''
+          abookNewPassword.value = settings.abook_new_password || ''
           // Both shapes: an install that has not been saved since the pool landed holds
           // only the single property. Whatever arrives is kept verbatim, redaction
           // placeholders included - those are what the server resolves back to the
@@ -586,6 +616,7 @@ watch(
         } catch (e) {
           console.error('Failed to parse abook.link settings:', e)
           abookUsername.value = ''
+          abookNewUsername.value = ''
         }
       }
 
@@ -605,6 +636,8 @@ watch(
       iaCollection.value = 'librivoxaudio'
       abookUsername.value = ''
       abookPassword.value = ''
+      abookNewUsername.value = ''
+      abookNewPassword.value = ''
       abookNzbKingApiKeys.value = [{ value: '' }]
     }
   },

@@ -39,6 +39,7 @@ namespace Listenarr.Api.Features.AbookLink
             [FromBody] AbookSendTopicRequest request,
             [FromServices] IDownloadService downloads,
             [FromServices] IIndexerRepository indexers,
+            [FromQuery] AbookSite site = AbookSite.Old,
             CancellationToken cancellationToken = default)
         {
             if (request is null || request.AudiobookId <= 0)
@@ -53,7 +54,7 @@ namespace Listenarr.Api.Features.AbookLink
                 return Conflict(new { message = "abook.link is not connected. Add it as an indexer first." });
             }
 
-            var topic = await _browser.GetTopicAsync(topicId, cancellationToken);
+            var topic = await _forums.For(site).GetTopicAsync(topicId, cancellationToken);
             if (!topic.Succeeded)
             {
                 return StatusCode(StatusCodes.Status502BadGateway, new { message = topic.Reason ?? "abook.link could not be read." });
@@ -71,7 +72,7 @@ namespace Listenarr.Api.Features.AbookLink
             }
 
             var post = candidate.Post;
-            var releaseId = $"abook:{topicId}";
+            var releaseId = AbookSites.ResultId(site, topicId);
             var trusted = new TrustedDownloadCandidate(
                 releaseId,
                 ReleaseTitle(post, candidate.TopicTitle),
