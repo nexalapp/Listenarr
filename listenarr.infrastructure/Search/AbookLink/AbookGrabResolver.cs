@@ -275,12 +275,14 @@ namespace Listenarr.Infrastructure.Search.AbookLink
         private DateTime? PostedAt(string? html, int topicId)
         {
             var postedAt = AbookPostDate.LastPutUp(html, _time.GetUtcNow().UtcDateTime);
-            if (postedAt is null && Interlocked.Exchange(ref _undatedLayoutLogged, 1) == 0)
+            if (postedAt is null
+                && AbookPostDate.WhereTheDateWasLookedFor(html) is { } layout
+                && Interlocked.Exchange(ref _undatedLayoutLogged, 1) == 0)
             {
                 _logger.LogWarning(
                     "abook.link topic {TopicId} carries no date this reader recognises, so its age is unknown "
                     + "and every index is asked about it. Said once; where the date was looked for: {Layout}",
-                    topicId, AbookPostDate.WhereTheDateWasLookedFor(html));
+                    topicId, layout);
             }
             else if (postedAt is { } put)
             {

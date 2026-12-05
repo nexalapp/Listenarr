@@ -107,5 +107,11 @@ namespace Listenarr.Tests.Features.Infrastructure.Search.AbookLink
             Assert.Contains("28.10.2025", looked);
             Assert.DoesNotContain("Title: A Book", looked);
         }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("<html><body>The topic or board you are looking for appears to be missing.</body></html>")]
+        public void APageWithNoPostOnItShowsNothing_BecauseItSaysNothingAboutTheLayout(string page) =>
+            Assert.Null(AbookPostDate.WhereTheDateWasLookedFor(page));
     }
 }

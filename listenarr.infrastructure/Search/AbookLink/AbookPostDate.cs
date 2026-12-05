@@ -94,19 +94,20 @@ namespace Listenarr.Infrastructure.Search.AbookLink
         /// <summary>
         /// The stretch of the page where the first post's date was looked for, cut to a
         /// length that can be logged, with the markup left in - for the day the layout
-        /// changes and somebody has to see what it changed to.
+        /// changes and somebody has to see what it changed to. Null for a page with no
+        /// post on it at all: a missing topic says nothing about how dates are printed.
         /// </summary>
-        public static string WhereTheDateWasLookedFor(string? html)
+        public static string? WhereTheDateWasLookedFor(string? html)
         {
             if (string.IsNullOrWhiteSpace(html))
             {
-                return "(an empty page)";
+                return null;
             }
 
             var anchor = MessageAnchor().Match(html);
             if (!anchor.Success)
             {
-                return "(a page with no post on it)";
+                return null;
             }
 
             const int span = 700;
