@@ -10,6 +10,7 @@
 using Listenarr.Application.Audiobooks.AutoGrab;
 using Listenarr.Application.Search.AbookLink;
 using Listenarr.Application.Search.Guards;
+using Listenarr.Application.Search.Nzb;
 using Listenarr.Infrastructure.Persistence.Repositories;
 using Listenarr.Infrastructure.Search.AbookLink;
 using Listenarr.Infrastructure.Search.Providers.AbookLink;
@@ -53,6 +54,9 @@ internal static class SearchRegistrationExtensions
         services.AddSingleton<AbookThankYield>();
 
         // Free indexes first; the metered one is only reached when they have nothing.
+        // How long each free index keeps a post. Read from configuration so a figure
+        // can be corrected without a build; the defaults are the indexes' own.
+        services.AddOptions<NzbIndexRetentionOptions>().BindConfiguration(NzbIndexRetentionOptions.Section);
         services.AddScoped<INzbResolver, NzbIndexResolver>();
         services.AddScoped<INzbResolver, BinsearchResolver>();
         services.AddScoped<INzbResolver, NzbKingResolver>();

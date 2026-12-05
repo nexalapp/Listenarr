@@ -141,6 +141,10 @@ namespace Listenarr.Tests.Features.Infrastructure.Search.AbookLink
             Assert.Equal(id, AbookSites.ResultId(site, 71604));
             Assert.Equal(url, AbookSites.TopicUrl(site, 71604));
             Assert.False(int.TryParse(AbookSites.ResultId(AbookSite.New, 71604)["abook:".Length..], out _));
+
+            // What the fetching path reads is the reference, and it reads a number.
+            Assert.Equal("71604", AbookSites.Reference(AbookSite.Old, 71604));
+            Assert.False(int.TryParse(AbookSites.Reference(AbookSite.New, 71604), out _));
         }
 
         [Theory]

@@ -74,6 +74,18 @@ namespace Listenarr.Application.Search.AbookLink
         };
 
         /// <summary>
+        /// What a result carries for whoever fetches it later. The old forum's is the
+        /// bare topic number, which is what every stored result holds and what the
+        /// fetching path reads; the new forum's is deliberately not a number, so that
+        /// path cannot take it for one of its own and fetch a different book.
+        /// </summary>
+        public static string Reference(AbookSite site, int topicId) => site switch
+        {
+            AbookSite.New => $"new:{topicId}",
+            _ => topicId.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        };
+
+        /// <summary>
         /// An address as it is now. One saved before the old forum moved is rewritten to
         /// where the same page is; anything else comes back unchanged.
         /// </summary>

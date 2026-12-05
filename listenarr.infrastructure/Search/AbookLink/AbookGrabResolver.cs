@@ -96,6 +96,42 @@ namespace Listenarr.Infrastructure.Search.AbookLink
             var post = Parse(before.Body, topicId);
             var thanked = false;
 
+            if (post.Outcome == AbookParseOutcome.NotARelease)
+            {
+                // Said by the topic's title, which a thank does not change. This stood
+                // beneath the thank, so a request was thanked in public and then
+                // refused.
+                return Failed(topicId, "Classify",
+                    "This topic is a request or a reading order, not a release.", post, thanked);
+            }
+
+            var postedAt = PostedAt(before.Body, topicId);
+
+            if (!post.CanGrab && _resolvers.KnownWithoutAsking(postedAt, meteredAllowed) is { } settled)
+            {
+                // The indexes drop a post once it is old enough, and this one is older
+                // than every index that would be asked keeps anything. So what they
+                // would say is known, and a thank pressed to find the search string
+                // would be pressed for nothing.
+                var waiting = settled.Attempts.Any(attempt => attempt.Failure == NzbResolutionFailure.NotAsked);
+                var age = postedAt is { } put ? (_time.GetUtcNow().UtcDateTime - put).TotalDays : 0;
+
+                return new AbookGrabResult(
+                    topicId,
+                    false,
+                    AbookGrabStages.TooOld,
+                    $"This was put up {age:N0} days ago, which is longer than the free indexes keep anything, "
+                    + "so the post was not thanked and no index was asked. "
+                    + (waiting
+                        ? "Only the metered index could still hold it, and that one is not being asked."
+                        : "No index could still hold it. Supply an NZB file to continue."),
+                    thanked,
+                    post,
+                    settled,
+                    null,
+                    post.Password);
+            }
+
             if (!post.CanGrab)
             {
                 // Everything above this line is free. Pressing thank is not: it is public,
@@ -133,13 +169,6 @@ namespace Listenarr.Infrastructure.Search.AbookLink
                 post = Parse(revealed.Body, topicId);
             }
 
-            if (post.Outcome == AbookParseOutcome.NotARelease)
-            {
-                await RecordThankYieldAsync(thanked, fetched: false, topicId);
-                return Failed(topicId, "Classify",
-                    "This topic is a request or a reading order, not a release.", post, thanked);
-            }
-
             if (!post.CanGrab)
             {
                 await RecordThankYieldAsync(thanked, fetched: false, topicId);
@@ -150,7 +179,7 @@ namespace Listenarr.Infrastructure.Search.AbookLink
                     post, thanked);
             }
 
-            var resolution = await _resolvers.ResolveAsync(post.SearchString, meteredAllowed, ct);
+            var resolution = await _resolvers.ResolveAsync(post.SearchString, meteredAllowed, ct, postedAt);
             await RecordThankYieldAsync(thanked, resolution.Succeeded, topicId);
             if (!resolution.Succeeded)
             {
@@ -228,6 +257,37 @@ namespace Listenarr.Infrastructure.Search.AbookLink
             {
                 _logger.LogDebug(ex, "Could not publish the thank-yield notification");
             }
+        }
+
+        /// <summary>Set once the layout of an undated page has been written to the log.</summary>
+        private static int _undatedLayoutLogged;
+
+        /// <summary>
+        /// When the post was put up, or null where the page does not say so in a form
+        /// that is recognised - which is taken as "age unknown", and every index asked.
+        ///
+        /// <para>
+        /// A page that will not give up its date is said so once, with the stretch of
+        /// it that was read: if the forum changes how it prints the date, nothing here
+        /// fails, the age check simply stops doing anything, and that needs to be seen.
+        /// </para>
+        /// </summary>
+        private DateTime? PostedAt(string? html, int topicId)
+        {
+            var postedAt = AbookPostDate.LastPutUp(html, _time.GetUtcNow().UtcDateTime);
+            if (postedAt is null && Interlocked.Exchange(ref _undatedLayoutLogged, 1) == 0)
+            {
+                _logger.LogWarning(
+                    "abook.link topic {TopicId} carries no date this reader recognises, so its age is unknown "
+                    + "and every index is asked about it. Said once; where the date was looked for: {Layout}",
+                    topicId, AbookPostDate.WhereTheDateWasLookedFor(html));
+            }
+            else if (postedAt is { } put)
+            {
+                _logger.LogDebug("abook.link topic {TopicId} was put up {PostedAt:yyyy-MM-dd}", topicId, put);
+            }
+
+            return postedAt;
         }
 
         private static AbookPost Parse(string? html, int topicId) =>

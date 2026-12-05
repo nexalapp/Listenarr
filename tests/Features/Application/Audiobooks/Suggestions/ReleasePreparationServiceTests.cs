@@ -404,6 +404,33 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
             Assert.Equal(reason, _releases["B1"].PreparationDetail);
         }
 
+        [Fact]
+        public async Task Prepare_WhenThePostIsOlderThanTheFreeIndexesKeep_WaitsOnTheMeteredIndex()
+        {
+            // Not thanked and nobody asked, because the free indexes have dropped it and
+            // the metered one is not being asked. That is a release waiting on one
+            // index: not written off, and not "posted two hours ago, ask again in an
+            // hour" either, whatever the board says about when it was last touched.
+            Found("B1", AbookResult(1));
+            _grabs
+                .Setup(g => g.ResolveAsync(1, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new AbookGrabResult(
+                    1, false, AbookGrabStages.TooOld, "This was put up 1,739 days ago.", false, new AbookPost(),
+                    new NzbResolution(false, null, null,
+                    [
+                        NzbResolverResult.Failed("NZBIndex", NzbResolutionFailure.NotIndexed, "Not asked: keeps 1,000."),
+                        NzbResolverResult.Failed("Binsearch", NzbResolutionFailure.NotIndexed, "Not asked: keeps 700."),
+                        NzbResolverResult.Failed("NZBKing", NzbResolutionFailure.NotAsked, "Not asked: metered.")
+                            with { Metered = true }
+                    ]),
+                    null, null));
+
+            var state = await BuildService().PrepareAsync("B1", postedAt: Now.AddHours(-2));
+
+            Assert.Equal(ReleasePreparationState.NeedsMeteredIndex, state);
+            Assert.Equal("This was put up 1,739 days ago.", _releases["B1"].PreparationDetail);
+        }
+
         [Theory]
         [InlineData("Classify")]
         [InlineData("Read payload")]

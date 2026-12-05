@@ -19,6 +19,7 @@ using System.Text;
 using Listenarr.Application.Search.Nzb;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Listenarr.Infrastructure.Search.Nzb
 {
@@ -36,17 +37,24 @@ namespace Listenarr.Infrastructure.Search.Nzb
         private const string NzbEndpoint = "https://binsearch.info/nzb";
 
         private readonly HttpClient _httpClient;
+        private readonly NzbIndexRetentionOptions _retention;
         private readonly ILogger<BinsearchResolver> _logger;
 
-        public BinsearchResolver(HttpClient httpClient, ILogger<BinsearchResolver> logger)
+        public BinsearchResolver(
+            HttpClient httpClient,
+            IOptionsSnapshot<NzbIndexRetentionOptions> retention,
+            ILogger<BinsearchResolver> logger)
         {
             _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
+            _retention = retention?.Value ?? throw new ArgumentNullException(nameof(retention));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         }
 
         public string Name => "Binsearch";
 
         public int Order => 20;
+
+        public TimeSpan? Retention => NzbIndexRetentionOptions.Span(_retention.BinsearchDays);
 
         public async Task<NzbResolverResult> ResolveAsync(string searchString, CancellationToken ct = default)
         {

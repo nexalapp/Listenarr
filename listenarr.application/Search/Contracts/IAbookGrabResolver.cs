@@ -35,6 +35,13 @@ namespace Listenarr.Application.Search.Contracts
         /// </summary>
         public const string ResolveNzb = "Resolve NZB";
 
+        /// <summary>
+        /// The post is older than every index that would be asked keeps anything, so
+        /// it was not thanked and nobody was asked. What is left is whichever index
+        /// was not allowed to be asked.
+        /// </summary>
+        public const string TooOld = "Too old for the indexes";
+
         /// <summary>No abook.link account is configured, so nothing could be opened.</summary>
         public const string NotConfigured = "Not configured";
 

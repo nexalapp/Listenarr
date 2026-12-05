@@ -13,11 +13,12 @@ namespace Listenarr.Tests.Features.Infrastructure.Search.Nzb;
 public sealed class NzbResolverChainTests : BaseTests
 {
     private sealed class StubResolver(
-        string name, int order, NzbResolverResult result, bool metered = false) : INzbResolver
+        string name, int order, NzbResolverResult result, bool metered = false, int? keepsDays = null) : INzbResolver
     {
         public string Name => name;
         public int Order => order;
         public bool IsMetered => metered;
+        public TimeSpan? Retention => keepsDays is { } days ? TimeSpan.FromDays(days) : null;
         public int Calls { get; private set; }
 
         public Task<NzbResolverResult> ResolveAsync(string searchString, CancellationToken ct = default)
@@ -35,6 +36,87 @@ public sealed class NzbResolverChainTests : BaseTests
             Mock.Of<IToastService>(),
             TimeProvider.System,
             Mock.Of<ILogger<NzbResolverChain>>());
+
+    private static NzbResolverResult Nothing(string name) =>
+        NzbResolverResult.Failed(name, NzbResolutionFailure.NotIndexed, "Nothing indexed.");
+
+    private static DateTime DaysAgo(int days) => DateTime.UtcNow.AddDays(-days);
+
+    [Fact]
+    public async Task AnIndexIsNotAskedAboutAPostOlderThanItKeeps()
+    {
+        // Binsearch keeps 700 days and NZBIndex 1,000. A post 800 days old is on one
+        // of them at most, and the other's answer is known without the request.
+        var shorter = new StubResolver("Binsearch", 20, Nothing("Binsearch"), keepsDays: 700);
+        var longer = new StubResolver("NZBIndex", 10, Nothing("NZBIndex"), keepsDays: 1000);
+
+        var resolution = await Chain(shorter, longer).ResolveAsync("token", postedAt: DaysAgo(800));
+
+        Assert.Equal(0, shorter.Calls);
+        Assert.Equal(1, longer.Calls);
+
+        // Recorded as that index holding nothing, and why - not left out of the list.
+        var unasked = Assert.Single(resolution.Attempts, attempt => attempt.Resolver == "Binsearch");
+        Assert.Equal(NzbResolutionFailure.NotIndexed, unasked.Failure);
+        Assert.Contains("800 days ago", unasked.Detail);
+        Assert.Contains("keeps 700", unasked.Detail);
+    }
+
+    [Fact]
+    public async Task WithNoDate_EveryIndexIsAsked()
+    {
+        var shorter = new StubResolver("Binsearch", 20, Nothing("Binsearch"), keepsDays: 700);
+        var longer = new StubResolver("NZBIndex", 10, Nothing("NZBIndex"), keepsDays: 1000);
+
+        await Chain(shorter, longer).ResolveAsync("token");
+
+        Assert.Equal(1, shorter.Calls);
+        Assert.Equal(1, longer.Calls);
+    }
+
+    [Fact]
+    public async Task AnIndexWithNoKnownLimit_IsAskedHoweverOldThePostIs()
+    {
+        var unlimited = new StubResolver("Index", 10, Nothing("Index"));
+
+        await Chain(unlimited).ResolveAsync("token", postedAt: DaysAgo(5000));
+
+        Assert.Equal(1, unlimited.Calls);
+    }
+
+    [Fact]
+    public void NothingIsKnownWithoutAsking_WhileOneIndexCouldStillHoldIt()
+    {
+        var chain = Chain(
+            new StubResolver("Binsearch", 20, Nothing("Binsearch"), keepsDays: 700),
+            new StubResolver("NZBIndex", 10, Nothing("NZBIndex"), keepsDays: 1000),
+            new StubResolver("NZBKing", 30, Nothing("NZBKing"), metered: true));
+
+        Assert.Null(chain.KnownWithoutAsking(DaysAgo(800), meteredAllowed: false));
+        Assert.Null(chain.KnownWithoutAsking(null, meteredAllowed: false));
+    }
+
+    [Fact]
+    public void WhenEveryFreeIndexHasDroppedIt_TheAnswerIsKnown_AndItWaitsOnTheMeteredOne()
+    {
+        var free = new StubResolver("NZBIndex", 10, Nothing("NZBIndex"), keepsDays: 1000);
+        var metered = new StubResolver("NZBKing", 30, Nothing("NZBKing"), metered: true);
+        var chain = Chain(free, metered);
+
+        var known = chain.KnownWithoutAsking(DaysAgo(1200), meteredAllowed: false);
+
+        Assert.NotNull(known);
+        Assert.False(known.Succeeded);
+        Assert.True(known.WaitingOnMetered);
+        Assert.Equal(0, free.Calls + metered.Calls);
+
+        // With the metered index allowed there is somebody to ask, so nothing is known.
+        Assert.Null(chain.KnownWithoutAsking(DaysAgo(1200), meteredAllowed: true));
+    }
+
+    [Fact]
+    public void AChainWithNobodyInIt_KnowsNothing() =>
+        Assert.Null(Chain().KnownWithoutAsking(DaysAgo(5000), meteredAllowed: false));
 
     /// <summary>A chain over one metered index, with the settings and the bell it would use.</summary>
     private sealed class MeteredHarness

@@ -40,6 +40,12 @@ namespace Listenarr.Application.Search.Contracts
         /// </summary>
         bool IsMetered => false;
 
+        /// <summary>
+        /// How long the index keeps what it lists, or null where no limit is known.
+        /// Something posted longer ago than this is not on it, so it is not asked.
+        /// </summary>
+        TimeSpan? Retention => null;
+
         Task<NzbResolverResult> ResolveAsync(string searchString, CancellationToken ct = default);
     }
 
@@ -54,9 +60,28 @@ namespace Listenarr.Application.Search.Contracts
         /// work done on a schedule rather than at somebody's request.
         /// </param>
         /// <param name="ct"></param>
+        /// <param name="postedAt">
+        /// When the release was put up, where the caller knows. An index that keeps
+        /// less than its age is left unasked and recorded as holding nothing, with the
+        /// reason. Null asks every index, as though the post were new.
+        /// </param>
         Task<NzbResolution> ResolveAsync(
             string? searchString,
             bool meteredAllowed = true,
-            CancellationToken ct = default);
+            CancellationToken ct = default,
+            DateTime? postedAt = null);
+
+        /// <summary>
+        /// The answer that is already known without asking anybody, or null when at
+        /// least one index would be asked.
+        ///
+        /// <para>
+        /// For a caller with something to spend before it can ask at all - a thank,
+        /// pressed in public to see the search string. When every free index keeps
+        /// less than the post's age and the metered one is not to be asked, the
+        /// outcome is settled, and the thank would buy nothing.
+        /// </para>
+        /// </summary>
+        NzbResolution? KnownWithoutAsking(DateTime? postedAt, bool meteredAllowed = true);
     }
 }

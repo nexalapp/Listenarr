@@ -59,7 +59,8 @@ namespace Listenarr.Infrastructure.Search.Nzb
         public async Task<NzbResolution> ResolveAsync(
             string? searchString,
             bool meteredAllowed = true,
-            CancellationToken ct = default)
+            CancellationToken ct = default,
+            DateTime? postedAt = null)
         {
             if (string.IsNullOrWhiteSpace(searchString))
             {
@@ -76,22 +77,9 @@ namespace Listenarr.Infrastructure.Search.Nzb
             {
                 ct.ThrowIfCancellationRequested();
 
-                if (resolver.IsMetered && !meteredAllowed)
+                if (RuledOut(resolver, meteredAllowed, postedAt, _time.GetUtcNow().UtcDateTime) is { } unasked)
                 {
-                    // Recorded rather than skipped silently: "the free indexes had
-                    // nothing and we chose not to ask the metered one" is a different
-                    // answer from "nothing holds this", and the page says which.
-                    attempts.Add(NotAsked(resolver.Name,
-                        "Not asked: this index is metered and automatic work is not allowed to spend it."));
-                    continue;
-                }
-
-                if (resolver.IsMetered && _yield.Check(_time.GetUtcNow().UtcDateTime) is { MaySpend: false } paused)
-                {
-                    // Its tokens have stopped finding anything. Not asked, for the same
-                    // reason and with the same consequence as the setting being off: the
-                    // release waits on this index rather than being judged without it.
-                    attempts.Add(NotAsked(resolver.Name, $"Not asked: {paused.Reason}"));
+                    attempts.Add(unasked);
                     continue;
                 }
 
@@ -115,6 +103,63 @@ namespace Listenarr.Infrastructure.Search.Nzb
             }
 
             return new NzbResolution(false, null, null, attempts);
+        }
+
+        public NzbResolution? KnownWithoutAsking(DateTime? postedAt, bool meteredAllowed = true)
+        {
+            var now = _time.GetUtcNow().UtcDateTime;
+            var attempts = new List<NzbResolverResult>();
+
+            foreach (var resolver in _resolvers)
+            {
+                if (RuledOut(resolver, meteredAllowed, postedAt, now) is not { } unasked)
+                {
+                    return null;
+                }
+
+                attempts.Add(unasked);
+            }
+
+            // With no index at all there is nothing known either: that is a chain with
+            // nobody to ask, and it is for asking to report.
+            return attempts.Count == 0 ? null : new NzbResolution(false, null, null, attempts);
+        }
+
+        /// <summary>
+        /// What is recorded for an index that is not going to be asked, or null when it
+        /// is. Recorded rather than skipped silently, every time: "the free indexes had
+        /// nothing and we chose not to ask the metered one" is a different answer from
+        /// "nothing holds this", and the page says which.
+        /// </summary>
+        private NzbResolverResult? RuledOut(
+            INzbResolver resolver, bool meteredAllowed, DateTime? postedAt, DateTime now)
+        {
+            if (postedAt is { } posted && resolver.Retention is { } kept && now - posted > kept)
+            {
+                // Not a guess about this index: it has dropped everything this old. So
+                // it is the index's own answer - nothing here - reached without the
+                // request, and the release is not left waiting on it.
+                var gone = NzbResolverResult.Failed(resolver.Name, NzbResolutionFailure.NotIndexed,
+                    $"Not asked: this was put up {(now - posted).TotalDays:N0} days ago, and "
+                    + $"{resolver.Name} keeps {kept.TotalDays:N0}.");
+                return resolver.IsMetered ? gone with { Metered = true } : gone;
+            }
+
+            if (resolver.IsMetered && !meteredAllowed)
+            {
+                return NotAsked(resolver.Name,
+                    "Not asked: this index is metered and automatic work is not allowed to spend it.");
+            }
+
+            if (resolver.IsMetered && _yield.Check(now) is { MaySpend: false } paused)
+            {
+                // Its tokens have stopped finding anything. Not asked, for the same
+                // reason and with the same consequence as the setting being off: the
+                // release waits on this index rather than being judged without it.
+                return NotAsked(resolver.Name, $"Not asked: {paused.Reason}");
+            }
+
+            return null;
         }
 
         /// <summary>A metered index left out of this attempt, and marked as the metered one.</summary>

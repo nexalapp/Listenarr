@@ -106,7 +106,7 @@ namespace Listenarr.Infrastructure.Search.Providers.AbookLink
                     // public "thanks", so it is fetched when a grab is asked for and not
                     // before - the topic reference is what a grab needs.
                     NzbUrl = string.Empty,
-                    DownloadReference = candidate.TopicId.ToString(),
+                    DownloadReference = AbookSites.Reference(forum.Site, candidate.TopicId),
                     ResultUrl = AbookSites.TopicUrl(forum.Site, candidate.TopicId),
                     SourceLink = AbookSites.TopicUrl(forum.Site, candidate.TopicId),
 

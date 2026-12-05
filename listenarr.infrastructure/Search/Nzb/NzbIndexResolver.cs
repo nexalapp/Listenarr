@@ -18,6 +18,7 @@
 using Listenarr.Application.Search.Nzb;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Listenarr.Infrastructure.Search.Nzb
 {
@@ -32,17 +33,24 @@ namespace Listenarr.Infrastructure.Search.Nzb
         private const int PageSize = 25;
 
         private readonly HttpClient _httpClient;
+        private readonly NzbIndexRetentionOptions _retention;
         private readonly ILogger<NzbIndexResolver> _logger;
 
-        public NzbIndexResolver(HttpClient httpClient, ILogger<NzbIndexResolver> logger)
+        public NzbIndexResolver(
+            HttpClient httpClient,
+            IOptionsSnapshot<NzbIndexRetentionOptions> retention,
+            ILogger<NzbIndexResolver> logger)
         {
             _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
+            _retention = retention?.Value ?? throw new ArgumentNullException(nameof(retention));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         }
 
         public string Name => "NZBIndex";
 
         public int Order => 10;
+
+        public TimeSpan? Retention => NzbIndexRetentionOptions.Span(_retention.NzbIndexDays);
 
         public async Task<NzbResolverResult> ResolveAsync(string searchString, CancellationToken ct = default)
         {
