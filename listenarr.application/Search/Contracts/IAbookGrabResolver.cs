@@ -28,6 +28,12 @@ namespace Listenarr.Application.Search.Contracts
         /// has not been asked for yet - never that nobody holds it.
         /// </summary>
         public const string SayThanks = "Say thanks";
+
+        /// <summary>
+        /// The post was read and its search string taken to the indexes, and none of them
+        /// produced an NZB. Whatever went wrong, it went wrong at an index.
+        /// </summary>
+        public const string ResolveNzb = "Resolve NZB";
     }
 
     /// <summary>

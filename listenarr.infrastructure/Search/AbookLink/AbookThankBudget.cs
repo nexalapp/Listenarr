@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Application.Search.Guards;
 using Listenarr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -33,6 +34,7 @@ namespace Listenarr.Infrastructure.Search.AbookLink
     public sealed class AbookThankBudget(
         ListenArrDbContext db,
         IConfigurationService configuration,
+        AbookThankYield yield,
         TimeProvider time) : IAbookThankBudget
     {
         /// <summary>Refusals in a row before the lane closes.</summary>
@@ -74,6 +76,18 @@ namespace Listenarr.Infrastructure.Search.AbookLink
                     + "not asking again for a while.",
                     recent.Count,
                     newest[0].ThankedAt + LaneReopensAfter);
+            }
+
+            // A third rule, and the only one about whether the pressing is working. The
+            // rate and the lane both pass a run of thanks that reveal payloads no index
+            // can then supply; this is what notices that and rests it. Asked here, with
+            // the other two, so every caller that is about to press hears the same answer
+            // and the queue can be told in advance not to bring it posts that need one.
+            var worthPressing = yield.Check(now);
+            if (!worthPressing.MaySpend)
+            {
+                return new AbookThankDecision(
+                    false, worthPressing.Reason, recent.Count, worthPressing.RestingUntil);
             }
 
             if (recent.Count >= perHour)

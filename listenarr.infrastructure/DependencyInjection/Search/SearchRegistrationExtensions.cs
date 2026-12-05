@@ -8,6 +8,7 @@
  * (at your option) any later version.
  */
 using Listenarr.Application.Audiobooks.AutoGrab;
+using Listenarr.Application.Search.Guards;
 using Listenarr.Infrastructure.Persistence.Repositories;
 using Listenarr.Infrastructure.Search.AbookLink;
 using Listenarr.Infrastructure.Search.Providers.AbookLink;
@@ -41,6 +42,12 @@ internal static class SearchRegistrationExtensions
         services.AddScoped<INzbKingLedgerRepository, EfNzbKingLedgerRepository>();
         services.AddScoped<INzbKingTokenBudget, NzbKingTokenBudget>();
         services.AddScoped<NzbKingApiClient>();
+
+        // What stops the spending when it stops working. Singletons because what they
+        // hold is the recent past, which a scope per request would forget each time.
+        services.AddSingleton<NzbKingOutage>();
+        services.AddSingleton<MeteredIndexYield>();
+        services.AddSingleton<AbookThankYield>();
 
         // Free indexes first; the metered one is only reached when they have nothing.
         services.AddScoped<INzbResolver, NzbIndexResolver>();

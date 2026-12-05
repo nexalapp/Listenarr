@@ -19,6 +19,7 @@
 using Listenarr.Application.Audiobooks.AutoGrab;
 using Listenarr.Application.Audiobooks.Discover;
 using Listenarr.Application.Audiobooks.Suggestions;
+using Listenarr.Application.Search.Guards;
 using Listenarr.Infrastructure.Library.Suggestions.Workers;
 using Listenarr.Tests.Common;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -63,7 +64,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
             await harness.Processor.RunCycleAsync(CancellationToken.None);
 
             harness.Preparation.Verify(
-                p => p.PrepareAsync(Asin, It.IsAny<CancellationToken>()), Times.Once);
+                p => p.PrepareAsync(Asin, It.IsAny<CancellationToken>(), It.IsAny<DateTime?>()), Times.Once);
         }
 
         [Fact]
@@ -90,7 +91,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
             await harness.Processor.RunCycleAsync(CancellationToken.None);
 
             harness.Preparation.Verify(
-                p => p.PrepareAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+                p => p.PrepareAsync(It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<DateTime?>()), Times.Never);
             harness.Grabs.Verify(
                 g => g.SendForAsync(LibraryBookId, It.IsAny<CancellationToken>(), It.IsAny<string?>()),
                 Times.Once);
@@ -135,27 +136,112 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
             await harness.Processor.RunCycleAsync(CancellationToken.None);
 
             harness.Preparation.Verify(
-                p => p.PrepareAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+                p => p.PrepareAsync(It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<DateTime?>()), Times.Never);
             harness.Grabs.Verify(
                 g => g.SendForAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
-        public async Task PreparationSwitchedOffStillGrabsOnFound()
+        public async Task PreparationSwitchedOffSendsNothingThatHasNotBeenResolved()
         {
-            // An operator's choice, and the one case where half an answer is the right
-            // answer: nothing is going to resolve the NZB, so Found is the best that will
-            // ever be known and the grab goes ahead on it.
+            // This used to grab on Found, as the best that would ever be known with
+            // nothing resolving. Measured 2026-12-04, the one time it was switched off on
+            // the live instance: 787 books added to the library in three hours on nothing
+            // but a post existing, 755 of which no index could then supply, and 151
+            // thanks pressed along the way. Somebody who switches resolving off is asking
+            // for less to happen, not for the check that guards the library to go with it.
             var harness = Harness(ReleasePreparationState.Ready, prepareEnabled: false);
 
             await harness.Processor.RunCycleAsync(CancellationToken.None);
 
             harness.Preparation.Verify(
-                p => p.PrepareAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+                p => p.PrepareAsync(It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<DateTime?>()), Times.Never);
+            harness.Grabs.Verify(
+                g => g.SendForAsync(It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()),
+                Times.Never);
+        }
+
+        [Fact]
+        public async Task PreparationSwitchedOffStillSendsWhatIsAlreadyResolved()
+        {
+            // The answer is in hand; sending it resolves nothing and costs no request.
+            var harness = Harness(
+                ReleasePreparationState.NotPrepared,
+                prepareEnabled: false,
+                alreadyStored: new SuggestionRelease
+                {
+                    Asin = Asin,
+                    Status = SuggestionReleaseStatus.Found,
+                    Preparation = ReleasePreparationState.Ready,
+                    CheckedAt = DateTime.UtcNow,
+                });
+
+            await harness.Processor.RunCycleAsync(CancellationToken.None);
+
             harness.Grabs.Verify(
                 g => g.SendForAsync(LibraryBookId, It.IsAny<CancellationToken>(), It.IsAny<string?>()),
                 Times.Once);
         }
+
+        [Fact]
+        public async Task AReleaseThatNeedsAThankIsNotTakenWhileNoneCanBePressed()
+        {
+            // A blocked quota holds the book it blocks. Taken anyway, the runner reads
+            // the forum post, is refused at the thank, and puts the book back for the
+            // next list - which is how a spent allowance became two requests a second.
+            var harness = Harness(
+                ReleasePreparationState.Ready,
+                thanksOpen: [false],
+                alreadyStored: UnreadForumPost());
+
+            await harness.Processor.RunCycleAsync(CancellationToken.None);
+
+            harness.Preparation.Verify(
+                p => p.PrepareAsync(It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<DateTime?>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task AReleaseThatNeedsAThankIsHeldWhenTheAllowanceRanOutAfterTheListWasBuilt()
+        {
+            // The list is minutes old by the time a book is taken from it. Open when it
+            // was built, spent when the runner arrives: the runner asks before it reads.
+            var harness = Harness(
+                ReleasePreparationState.Ready,
+                thanksOpen: [true, false],
+                alreadyStored: UnreadForumPost());
+
+            await harness.Processor.RunCycleAsync(CancellationToken.None);
+
+            harness.Preparation.Verify(
+                p => p.PrepareAsync(It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<DateTime?>()), Times.Never);
+            harness.Grabs.Verify(
+                g => g.SendForAsync(It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()),
+                Times.Never);
+        }
+
+        [Fact]
+        public async Task AReleaseThatNeedsAThankIsResolvedWhileOneCanBePressed()
+        {
+            var harness = Harness(
+                ReleasePreparationState.Ready,
+                thanksOpen: [true],
+                alreadyStored: UnreadForumPost());
+
+            await harness.Processor.RunCycleAsync(CancellationToken.None);
+
+            harness.Preparation.Verify(
+                p => p.PrepareAsync(Asin, It.IsAny<CancellationToken>(), It.IsAny<DateTime?>()), Times.Once);
+        }
+
+        /// <summary>A forum post found, never read: resolving it would press thank.</summary>
+        private static SuggestionRelease UnreadForumPost() => new()
+        {
+            Asin = Asin,
+            Status = SuggestionReleaseStatus.Found,
+            Preparation = ReleasePreparationState.NotPrepared,
+            IndexerName = AutoGrabCandidate.AbookLinkIndexerName,
+            CheckedAt = DateTime.UtcNow,
+        };
 
         private sealed record TestHarness(
             SuggestionReleaseCheckProcessor Processor,
@@ -170,7 +256,8 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
             ReleasePreparationState prepared,
             bool found = true,
             bool prepareEnabled = true,
-            SuggestionRelease? alreadyStored = null)
+            SuggestionRelease? alreadyStored = null,
+            bool[]? thanksOpen = null)
         {
             var settings = new ApplicationSettings
             {
@@ -227,14 +314,28 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
                 });
 
             var preparation = new Mock<IReleasePreparationService>();
-            preparation.Setup(p => p.PrepareAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            preparation.Setup(p => p.PrepareAsync(
+                    It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<DateTime?>()))
                 .ReturnsAsync(prepared);
 
             var grabs = new Mock<IAutoGrabBackfillService>();
             grabs.Setup(g => g.SendForAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
 
+            // What the thank budget answers each time it is asked, the last answer
+            // repeating: once when the list is built, and again when a book is taken.
+            var answers = new Queue<bool>(thanksOpen ?? [true]);
+            var thanks = new Mock<IAbookThankBudget>();
+            thanks.Setup(t => t.CheckAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() =>
+                {
+                    var open = answers.Count > 1 ? answers.Dequeue() : answers.Peek();
+                    return new AbookThankDecision(open, open ? null : "No room.", 0, null);
+                });
+
             var services = new ServiceCollection();
+            services.AddSingleton(thanks.Object);
+            services.AddSingleton(new NzbKingOutage());
             services.AddSingleton(configuration.Object);
             services.AddSingleton(suggestions.Object);
             services.AddSingleton(store.Object);

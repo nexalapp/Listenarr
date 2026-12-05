@@ -16,8 +16,6 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using Listenarr.Application.Audiobooks.AutoGrab;
-using Listenarr.Domain.Audiobooks.Discover;
-using Listenarr.Application.Audiobooks.Discover;
 using Listenarr.Application.Audiobooks.Suggestions;
 using System.Collections.Concurrent;
 using Microsoft.Extensions.DependencyInjection;
@@ -146,8 +144,9 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
             }
 
             var notFoundRecheck = NotFoundRecheckFrom(settings.UnobtainableRecheckDays);
-            // Whether a book waiting on the metered index is work this queue can do.
-            var mayUseMetered = settings.PrepareReleasesMayUseMeteredIndexes;
+            // Whether a book waiting on the metered index, or on a thank, is work this
+            // queue can do right now.
+            var (mayUseMetered, thanksOpen) = await GatesAsync(scope.ServiceProvider, settings, now, cancellationToken);
 
             // Rebuilt when the list is spent or stale - but not oftener than the floor
             // below. Building it reads the whole library, every cached catalogue and both
@@ -168,20 +167,7 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 var library = await scope.ServiceProvider
                     .GetRequiredService<ILibraryListService>()
                     .GetAllAsync();
-                var discover = scope.ServiceProvider.GetRequiredService<IDiscoverService>();
-                var discovered = new List<(SuggestedBook Book, string SourceKey)>();
-                foreach (var source in new[] { DiscoverSources.AudibleCharts, DiscoverSources.AbookLink })
-                {
-                    // The section is kept, not flattened away: it is what ties a
-                    // discovered book to the followed list the grab order names.
-                    var kind = source == DiscoverSources.AudibleCharts
-                        ? AutoGrabSources.Discover
-                        : AutoGrabSources.AbookLink;
-                    var feed = await discover.GetFeedAsync(source, cancellationToken);
-                    discovered.AddRange(feed.Sections.SelectMany(section =>
-                        section.Books.Select(entry =>
-                            (entry.Book, SourceKey: $"{kind}:{section.SectionId}"))));
-                }
+                var (discovered, postedAt) = await DiscoveredAsync(scope.ServiceProvider, cancellationToken);
 
                 _work.Clear();
                 // The library's own missing books lead: there are far fewer of them than
@@ -204,9 +190,11 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 // "Checking indexers" for as long as it was offered. Measured 2026-11-03:
                 // 2,444 of 2,633 discovered books had never been checked.
                 foreach (var target in InGrabOrder(
-                    DueInLibrary(library, checks, now, order, notFoundRecheck, mayUseMetered),
-                    Due(snapshot, checks, now, order, notFoundRecheck, mayUseMetered)
-                        .Concat(DueInDiscover(discovered, checks, now, order, notFoundRecheck, mayUseMetered)),
+                    DueInLibrary(library, checks, now, order, notFoundRecheck, mayUseMetered, thanksOpen: thanksOpen),
+                    Due(snapshot, checks, now, order, notFoundRecheck, mayUseMetered, thanksOpen: thanksOpen)
+                        .Concat(DueInDiscover(
+                            discovered, checks, now, order, notFoundRecheck, mayUseMetered,
+                            thanksOpen: thanksOpen, postedAt: postedAt)),
                     order,
                     checks))
                 {
@@ -442,10 +430,10 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 // was in hand, and the queue managed one download in twenty minutes.
                 var prepared = release.Preparation == ReleasePreparationState.Ready
                     ? ReleasePreparationState.Ready
-                    : mayPrepare
+                    : mayPrepare && !await HeldForAThankAsync(scope.ServiceProvider, release, cancellationToken)
                         ? await scope.ServiceProvider
                             .GetRequiredService<IReleasePreparationService>()
-                            .PrepareAsync(next.Asin, cancellationToken)
+                            .PrepareAsync(next.Asin, cancellationToken, next.PostedAt)
                         : ReleasePreparationState.NotPrepared;
 
                 if (mayPrepare)
@@ -466,9 +454,15 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 // Ready is the condition, not Found. Found says abook.link has a post;
                 // whether the articles still exist is what resolving answers, and sending
                 // on Found alone is how the backfill came to report fifteen skipped and
-                // nothing sent, cycle after cycle. With preparation switched off there is
-                // no Ready to wait for, so Found is the best that will ever be known.
-                if (prepared != ReleasePreparationState.Ready && mayPrepare)
+                // nothing sent, cycle after cycle.
+                //
+                // With preparation switched off this used to fall back to Found, as the
+                // best that would ever be known. Measured 2026-12-04, the one time it was
+                // switched off: 787 books added to the library in three hours on nothing
+                // but a post existing, 755 of which no index could then supply, and 151
+                // thanks pressed to find that out. Off now means nothing is sent that has
+                // not been resolved - which is what somebody switching it off wants.
+                if (prepared != ReleasePreparationState.Ready)
                 {
                     return;
                 }

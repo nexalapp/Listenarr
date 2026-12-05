@@ -292,6 +292,105 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
             Assert.Equal(ReleasePreparationState.NotPrepared, state);
         }
 
+        [Theory]
+        [InlineData(NzbResolutionFailure.BudgetExhausted)]
+        [InlineData(NzbResolutionFailure.Unavailable)]
+        public async Task Prepare_WhenOnlyTheMeteredIndexGaveNoAnswer_WaitsOnThatIndex(
+            NzbResolutionFailure failure)
+        {
+            // The free indexes answered and had nothing; the metered one was down or out
+            // of allowance. That is a release waiting on one index, and asking the other
+            // two again changes nothing. Left as NotPrepared it was offered straight
+            // back to the queue: measured 2026-12-01, 1,559 releases resolved 129 times
+            // each in a day, every pass reading the post and asking both free indexes.
+            Found("B1", AbookResult(1));
+            NotResolvedBy(1,
+                NzbResolverResult.Failed("NZBIndex", NzbResolutionFailure.NotIndexed, "Nothing."),
+                NzbResolverResult.Failed("Binsearch", NzbResolutionFailure.NotIndexed, "Nothing."),
+                NzbResolverResult.Failed("NZBKing", failure, "NZBKing returned HTTP 503.") with { Metered = true });
+
+            Assert.Equal(ReleasePreparationState.NeedsMeteredIndex, await BuildService().PrepareAsync("B1"));
+        }
+
+        [Fact]
+        public async Task Prepare_WhenAFreeIndexGaveNoAnswerEither_IsAskedAgainRatherThanParked()
+        {
+            // Parked behind the metered index it would wait for that index alone, and the
+            // free one that was down may have had the release all along.
+            Found("B1", AbookResult(1));
+            NotResolvedBy(1,
+                NzbResolverResult.Failed("NZBIndex", NzbResolutionFailure.Unavailable, "Timed out."),
+                NzbResolverResult.Failed("Binsearch", NzbResolutionFailure.NotIndexed, "Nothing."),
+                NzbResolverResult.Failed("NZBKing", NzbResolutionFailure.Unavailable, "HTTP 503.") with { Metered = true });
+
+            Assert.Equal(ReleasePreparationState.NotPrepared, await BuildService().PrepareAsync("B1"));
+        }
+
+        [Theory]
+        [InlineData(NzbResolutionFailure.NotIndexed, false)]
+        [InlineData(NzbResolutionFailure.NotAsked, true)]
+        public async Task Prepare_OfAPostTooNewToBeIndexed_IsAskedAgainRatherThanGivenUpOn(
+            NzbResolutionFailure metered, bool isMetered)
+        {
+            // A post is announced when the upload is made and indexed when it has been
+            // crawled. Asked minutes after it went up, "nothing has this" is the expected
+            // answer and not a verdict - yet it was written as one: Unresolvable when
+            // every index answered, and parked behind the metered index when that was
+            // not asked. Either way a book posted this morning was never asked about
+            // again.
+            Found("B1", AbookResult(1));
+            NotResolvedBy(1,
+                NzbResolverResult.Failed("NZBIndex", NzbResolutionFailure.NotIndexed, "Nothing."),
+                NzbResolverResult.Failed("NZBKing", metered, "Nothing.") with { Metered = isMetered });
+
+            var state = await BuildService().PrepareAsync("B1", postedAt: Now.AddHours(-2));
+
+            Assert.Equal(ReleasePreparationState.NotPrepared, state);
+            Assert.Contains("Not on an index yet", _releases["B1"].PreparationDetail);
+            Assert.Contains("2 hours", _releases["B1"].PreparationDetail);
+        }
+
+        [Fact]
+        public async Task Prepare_OfAnOldPostNothingHolds_IsStillUnresolvable()
+        {
+            // The allowance for a new post is for a new post. One that has been up for
+            // weeks and is on no index is not on its way to one.
+            Found("B1", AbookResult(1));
+            NotResolved(1, NzbResolutionFailure.NotIndexed, "No index holds this release.");
+
+            var state = await BuildService().PrepareAsync("B1", postedAt: Now.AddDays(-10));
+
+            Assert.Equal(ReleasePreparationState.Unresolvable, state);
+        }
+
+        [Fact]
+        public async Task Prepare_OfANewPostHeldBackForAThank_KeepsTheReasonItWasHeld()
+        {
+            // Being new does not make every failure "not indexed yet": this one never
+            // reached an index, and saying it had would hide why it is waiting.
+            Found("B1", AbookResult(1));
+            _grabs
+                .Setup(g => g.ResolveAsync(1, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new AbookGrabResult(
+                    1, false, AbookGrabStages.SayThanks, "The thank allowance is spent.",
+                    false, null, null, null, null));
+
+            var state = await BuildService().PrepareAsync("B1", postedAt: Now.AddHours(-2));
+
+            Assert.Equal(ReleasePreparationState.NotPrepared, state);
+            Assert.Equal("The thank allowance is spent.", _releases["B1"].PreparationDetail);
+        }
+
+        private void NotResolvedBy(int topicId, params NzbResolverResult[] attempts) =>
+            _grabs
+                .Setup(g => g.ResolveAsync(topicId, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new AbookGrabResult(
+                    topicId, false, AbookGrabStages.ResolveNzb, "Not resolved.", true,
+                    new AbookPost { SearchString = "payload" },
+                    new NzbResolution(false, null, null, attempts),
+                    null,
+                    null));
+
         private void Resolves(int topicId, string nzbUrl, string via, string search = "payload") =>
             _grabs
                 .Setup(g => g.ResolveAsync(topicId, It.IsAny<bool>(), It.IsAny<CancellationToken>()))

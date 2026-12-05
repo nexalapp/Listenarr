@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+using Listenarr.Application.Search.Guards;
 using Listenarr.Infrastructure.Search.AbookLink;
 using Listenarr.Tests.Common;
 using Microsoft.Data.Sqlite;
@@ -177,7 +178,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Search.AbookLink
             configuration.Setup(c => c.GetApplicationSettingsAsync())
                 .ReturnsAsync(new ApplicationSettings { AbookThanksPerHour = perHour });
 
-            return new AbookThankBudget(db, configuration.Object, TimeProvider.System);
+            return new AbookThankBudget(db, configuration.Object, new AbookThankYield(), TimeProvider.System);
         }
     }
 }

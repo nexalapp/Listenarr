@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Application.Search.Guards;
 using Listenarr.Application.Search.Nzb;
 using Microsoft.Extensions.Logging;
 
@@ -32,12 +33,26 @@ namespace Listenarr.Infrastructure.Search.Nzb
     public class NzbResolverChain : INzbResolverChain
     {
         private readonly IReadOnlyList<INzbResolver> _resolvers;
+        private readonly MeteredIndexYield _yield;
+        private readonly IConfigurationService _configuration;
+        private readonly IToastService _toasts;
+        private readonly TimeProvider _time;
         private readonly ILogger<NzbResolverChain> _logger;
 
-        public NzbResolverChain(IEnumerable<INzbResolver> resolvers, ILogger<NzbResolverChain> logger)
+        public NzbResolverChain(
+            IEnumerable<INzbResolver> resolvers,
+            MeteredIndexYield yield,
+            IConfigurationService configuration,
+            IToastService toasts,
+            TimeProvider time,
+            ILogger<NzbResolverChain> logger)
         {
             ArgumentNullException.ThrowIfNull(resolvers);
             _resolvers = resolvers.OrderBy(r => r.Order).ToList();
+            _yield = yield ?? throw new ArgumentNullException(nameof(yield));
+            _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+            _toasts = toasts ?? throw new ArgumentNullException(nameof(toasts));
+            _time = time ?? throw new ArgumentNullException(nameof(time));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         }
 
@@ -66,12 +81,27 @@ namespace Listenarr.Infrastructure.Search.Nzb
                     // Recorded rather than skipped silently: "the free indexes had
                     // nothing and we chose not to ask the metered one" is a different
                     // answer from "nothing holds this", and the page says which.
-                    attempts.Add(NzbResolverResult.Failed(resolver.Name, NzbResolutionFailure.NotAsked,
+                    attempts.Add(NotAsked(resolver.Name,
                         "Not asked: this index is metered and automatic work is not allowed to spend it."));
                     continue;
                 }
 
+                if (resolver.IsMetered && _yield.Check(_time.GetUtcNow().UtcDateTime) is { MaySpend: false } paused)
+                {
+                    // Its tokens have stopped finding anything. Not asked, for the same
+                    // reason and with the same consequence as the setting being off: the
+                    // release waits on this index rather than being judged without it.
+                    attempts.Add(NotAsked(resolver.Name, $"Not asked: {paused.Reason}"));
+                    continue;
+                }
+
                 var result = await resolver.ResolveAsync(searchString, ct);
+                if (resolver.IsMetered)
+                {
+                    result = result with { Metered = true };
+                    await RecordMeteredYieldAsync(resolver.Name, result);
+                }
+
                 attempts.Add(result);
 
                 if (result.Succeeded && result.NzbUrl is { Length: > 0 })
@@ -85,6 +115,92 @@ namespace Listenarr.Infrastructure.Search.Nzb
             }
 
             return new NzbResolution(false, null, null, attempts);
+        }
+
+        /// <summary>A metered index left out of this attempt, and marked as the metered one.</summary>
+        private static NzbResolverResult NotAsked(string resolver, string detail) =>
+            NzbResolverResult.Failed(resolver, NzbResolutionFailure.NotAsked, detail) with { Metered = true };
+
+        /// <summary>
+        /// Tells the yield watch what a token bought, and stops the spending when the
+        /// answer is "too little".
+        ///
+        /// <para>
+        /// Only an ask the index actually answered is weighed. One it refused or could
+        /// not serve spent nothing and says nothing about whether our asking works -
+        /// counting those is how an empty pool once read as bad aim and paused a run
+        /// that was converting at 58%.
+        /// </para>
+        ///
+        /// <para>
+        /// The pause is written to the setting itself, so it survives a restart and a
+        /// person has to switch it back on. That is deliberate: a low yield against an
+        /// index that holds most of what it is asked for means something of ours is
+        /// broken, and resuming by itself would spend the rest of the pool confirming it.
+        /// </para>
+        /// </summary>
+        private async Task RecordMeteredYieldAsync(string resolver, NzbResolverResult result)
+        {
+            bool? found = result.Succeeded
+                ? true
+                : result.Failure is NzbResolutionFailure.NotIndexed or NzbResolutionFailure.OnlyIncomplete
+                    ? false
+                    : null;
+
+            if (found is not { } bought)
+            {
+                return;
+            }
+
+            var trip = _yield.Record(bought, _time.GetUtcNow().UtcDateTime);
+            if (trip is null)
+            {
+                return;
+            }
+
+            _logger.LogWarning(
+                "{Resolver} tokens paused: only {Bought} of the last {Spent} found the release they were spent on",
+                resolver, trip.Bought, trip.Spent);
+
+            var switchedOff = false;
+            try
+            {
+                var settings = await _configuration.GetApplicationSettingsAsync();
+                if (settings.PrepareReleasesMayUseMeteredIndexes)
+                {
+                    settings.PrepareReleasesMayUseMeteredIndexes = false;
+                    await _configuration.SaveApplicationSettingsAsync(settings);
+                }
+
+                switchedOff = true;
+
+                // The setting now holds the pause, so the count starts clean for whoever
+                // switches it back on. Had the save failed, the rest above still holds.
+                _yield.Reset();
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex,
+                    "Could not switch the metered index off after its yield fell; it rests until {Until:u} instead",
+                    trip.RestingUntil);
+            }
+
+            try
+            {
+                var floor = (int)Math.Round(_yield.Policy.Floor * 100);
+                await _toasts.PublishNotificationAsync(
+                    $"{resolver} tokens paused",
+                    $"Only {trip.Bought} of the last {trip.Spent} tokens found the release they were spent on, "
+                    + $"against a floor of {floor}% - and a healthy run finds well over half. That usually means "
+                    + "something here is asking badly rather than that the books are missing. "
+                    + (switchedOff
+                        ? "Automatic use of the metered index has been switched off in settings; switch it back on once it has been looked at."
+                        : $"It is not being asked again until {trip.RestingUntil:HH:mm} UTC."));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogDebug(ex, "Could not publish the token-yield notification");
+            }
         }
 
         /// <summary>

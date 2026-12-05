@@ -20,6 +20,7 @@ using System.Collections.Concurrent;
 using Listenarr.Application.Audiobooks.AutoGrab;
 using Listenarr.Application.Audiobooks.Discover;
 using Listenarr.Application.Audiobooks.Suggestions;
+using Listenarr.Application.Search.Guards;
 using Listenarr.Infrastructure.Library.Suggestions.Workers;
 using Listenarr.Tests.Common;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -167,7 +168,14 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
                     return new SuggestionRelease { Asin = asin, Status = SuggestionReleaseStatus.NotFound };
                 });
 
+            // The queue asks which quotas are open before it builds its list.
+            var thanks = new Mock<IAbookThankBudget>();
+            thanks.Setup(t => t.CheckAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new AbookThankDecision(true, null, 0, null));
+
             var services = new ServiceCollection();
+            services.AddSingleton(thanks.Object);
+            services.AddSingleton(new NzbKingOutage());
             services.AddSingleton(configuration.Object);
             services.AddSingleton(suggestions.Object);
             services.AddSingleton(store.Object);

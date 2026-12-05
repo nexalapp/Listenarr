@@ -48,8 +48,15 @@ namespace Listenarr.Application.Audiobooks.Suggestions
         /// </summary>
         Task<string?> PrepareNextAsync(CancellationToken cancellationToken = default);
 
-        /// <summary>Prepares one named release, whatever its state. Used by a retry.</summary>
-        Task<ReleasePreparationState> PrepareAsync(string asin, CancellationToken cancellationToken = default);
+        /// <summary>
+        /// Prepares one named release, whatever its state. Used by a retry.
+        /// <paramref name="postedAt"/> is when the post went up, where the caller knows:
+        /// a post too new to have been indexed is asked about again rather than given up on.
+        /// </summary>
+        Task<ReleasePreparationState> PrepareAsync(
+            string asin,
+            CancellationToken cancellationToken = default,
+            DateTime? postedAt = null);
     }
 
     public sealed class ReleasePreparationService(
@@ -97,9 +104,24 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             return $"{pending.ReleaseTitle ?? pending.Asin}: {state}";
         }
 
+        /// <summary>
+        /// How long after it is posted a release may still be on its way to the indexes.
+        ///
+        /// <para>
+        /// An upload is announced on the forum when it is made, and the indexes list it
+        /// when they have crawled it, which is later - minutes for some, most of a day
+        /// for others. A post found within minutes of going up was being asked about
+        /// before any index could hold it, and the "nothing has this" it got back was
+        /// written down as final. Three days is far longer than an index takes and short
+        /// enough that a release nothing ever carries stops being asked about.
+        /// </para>
+        /// </summary>
+        public static readonly TimeSpan FreshFor = TimeSpan.FromDays(3);
+
         public async Task<ReleasePreparationState> PrepareAsync(
             string asin,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            DateTime? postedAt = null)
         {
             var release = await store.GetAsync(asin, cancellationToken);
             if (release is not { Status: SuggestionReleaseStatus.Found, ProtectedResult: { Length: > 0 } protectedResult })
@@ -164,7 +186,39 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                 // by a shortage that lasts minutes.
                 || string.Equals(grab.Stage, AbookGrabStages.SayThanks, StringComparison.Ordinal);
 
-            var state = notAsked
+            // A metered index that was down or out of allowance, with every free index
+            // having answered "nothing", is the same position as one that was never
+            // asked: the release is waiting on that one index. It used to be left
+            // NotPrepared, which the queue reads as "ask again now" - so it did, every
+            // time the list was rebuilt. Measured 2026-12-01: 1,559 releases were each
+            // resolved 129 times in a day, every pass reading the post and asking both
+            // free indexes again before being turned away at the same budget.
+            var waitingOnMetered = notAsked || grab.Resolution?.WaitingOnMetered == true;
+
+            // Nothing indexed for a post that only just went up is "not yet", whichever
+            // indexes were asked. It is put back to be asked again, not written off and
+            // not parked behind the metered index either: the free ones may well have
+            // it in an hour.
+            var now = timeProvider.GetUtcNow().UtcDateTime;
+            var notIndexedYet = postedAt is { } posted
+                && now - posted < FreshFor
+                && string.Equals(grab.Stage, AbookGrabStages.ResolveNzb, StringComparison.Ordinal)
+                && attempts.All(attempt => attempt.Failure is not NzbResolutionFailure.NothingToResolve);
+
+            if (notIndexedYet)
+            {
+                return await SaveAsync(
+                    release,
+                    ReleasePreparationState.NotPrepared,
+                    $"Not on an index yet. It was posted {Ago(now - postedAt!.Value)} ago, and an upload takes "
+                    + "time to be listed, so it is asked about again later.",
+                    null,
+                    null,
+                    Fingerprint(grab.Post),
+                    cancellationToken);
+            }
+
+            var state = waitingOnMetered
                 ? ReleasePreparationState.NeedsMeteredIndex
                 : transient
                     ? ReleasePreparationState.NotPrepared
@@ -179,6 +233,13 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                 Fingerprint(grab.Post),
                 cancellationToken);
         }
+
+        private static string Ago(TimeSpan age) =>
+            age < TimeSpan.FromHours(1)
+                ? $"{Math.Max(1, (int)age.TotalMinutes)} minutes"
+                : age < TimeSpan.FromHours(48)
+                    ? $"{(int)age.TotalHours} hours"
+                    : $"{(int)age.TotalDays} days";
 
         /// <summary>
         /// What the post's payload was when it resolved. A hash rather than the payload

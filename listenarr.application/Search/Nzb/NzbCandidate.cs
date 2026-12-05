@@ -82,13 +82,19 @@ namespace Listenarr.Application.Search.Nzb
     /// <param name="Candidates">Hits considered, so a person can see what was rejected.</param>
     /// <param name="Failure">Why it did not succeed.</param>
     /// <param name="Detail">Operator-facing explanation.</param>
+    /// <param name="Metered">
+    /// Whether the index spends an allowance. Set by the chain, which is the one place
+    /// that knows: a metered index that did not answer leaves the release waiting on it,
+    /// which is a different state from a free index being down.
+    /// </param>
     public sealed record NzbResolverResult(
         string Resolver,
         bool Succeeded,
         string? NzbUrl = null,
         IReadOnlyList<NzbCandidate>? Candidates = null,
         NzbResolutionFailure? Failure = null,
-        string? Detail = null)
+        string? Detail = null,
+        bool Metered = false)
     {
         public static NzbResolverResult Found(string resolver, string nzbUrl, IReadOnlyList<NzbCandidate> candidates) =>
             new(resolver, true, nzbUrl, candidates);
@@ -119,5 +125,30 @@ namespace Listenarr.Application.Search.Nzb
             a.Failure is NzbResolutionFailure.OnlyIncomplete
                 or NzbResolutionFailure.BudgetExhausted
                 or NzbResolutionFailure.Unavailable);
+
+        /// <summary>
+        /// The indexes that gave no answer at all - down, or out of allowance - as
+        /// opposed to the ones that answered and had nothing. Nothing is known about
+        /// what these hold, and saying "no index has this release" on their behalf
+        /// states the opposite of what happened.
+        /// </summary>
+        public IReadOnlyList<NzbResolverResult> Unanswered =>
+        [
+            .. Attempts.Where(a =>
+                a.Failure is NzbResolutionFailure.BudgetExhausted or NzbResolutionFailure.Unavailable)
+        ];
+
+        /// <summary>
+        /// True when every free index answered and had nothing, and the metered one
+        /// could not be asked or did not answer. The release is waiting on that one
+        /// index, and asking the others again will not change what they said.
+        /// </summary>
+        public bool WaitingOnMetered =>
+            !Succeeded
+            && Attempts.Any(a => a.Metered
+                && a.Failure is NzbResolutionFailure.NotAsked
+                    or NzbResolutionFailure.BudgetExhausted
+                    or NzbResolutionFailure.Unavailable)
+            && Attempts.Where(a => !a.Metered).All(a => a.Failure == NzbResolutionFailure.NotIndexed);
     }
 }

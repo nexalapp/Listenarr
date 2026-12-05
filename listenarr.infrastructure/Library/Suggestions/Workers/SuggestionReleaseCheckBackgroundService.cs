@@ -78,6 +78,10 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
     /// needs its metadata, not just enough of it to search with. Null for a library book,
     /// which is already on the shelf and only needs its release sent.
     /// </param>
+    /// <param name="PostedAt">
+    /// When the post went up, for a book from a board that says. A post too new to have
+    /// been indexed is asked about again sooner, and is not given up on.
+    /// </param>
     internal sealed record AvailabilityCheckTarget(
         string Asin,
         string Title,
@@ -87,7 +91,8 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
         int? AudiobookId = null,
         string? SourceKey = null,
         SuggestedBook? Book = null,
-        bool NeedsCheck = true);
+        bool NeedsCheck = true,
+        DateTime? PostedAt = null);
 
     /// <param name="Asin">The book being checked.</param>
     /// <param name="Title">Its title, so a page need not look it up.</param>

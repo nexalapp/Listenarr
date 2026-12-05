@@ -1,3 +1,4 @@
+using Listenarr.Application.Search.Guards;
 using Listenarr.Application.Search.Nzb;
 using Listenarr.Infrastructure.Search.Nzb;
 using Listenarr.Tests.Common;
@@ -11,10 +12,12 @@ namespace Listenarr.Tests.Features.Infrastructure.Search.Nzb;
 [Trait("Category", "NzbResolvers")]
 public sealed class NzbResolverChainTests : BaseTests
 {
-    private sealed class StubResolver(string name, int order, NzbResolverResult result) : INzbResolver
+    private sealed class StubResolver(
+        string name, int order, NzbResolverResult result, bool metered = false) : INzbResolver
     {
         public string Name => name;
         public int Order => order;
+        public bool IsMetered => metered;
         public int Calls { get; private set; }
 
         public Task<NzbResolverResult> ResolveAsync(string searchString, CancellationToken ct = default)
@@ -25,7 +28,140 @@ public sealed class NzbResolverChainTests : BaseTests
     }
 
     private static NzbResolverChain Chain(params INzbResolver[] resolvers) =>
-        new(resolvers, Mock.Of<ILogger<NzbResolverChain>>());
+        new(
+            resolvers,
+            new MeteredIndexYield(),
+            Mock.Of<IConfigurationService>(),
+            Mock.Of<IToastService>(),
+            TimeProvider.System,
+            Mock.Of<ILogger<NzbResolverChain>>());
+
+    /// <summary>A chain over one metered index, with the settings and the bell it would use.</summary>
+    private sealed class MeteredHarness
+    {
+        public MeteredHarness(NzbResolverResult answer, bool savingFails = false)
+        {
+            Resolver = new StubResolver("NZBKing", 30, answer, metered: true);
+            Configuration.Setup(c => c.GetApplicationSettingsAsync()).ReturnsAsync(Settings);
+            if (savingFails)
+            {
+                Configuration.Setup(c => c.SaveApplicationSettingsAsync(It.IsAny<ApplicationSettings>()))
+                    .ThrowsAsync(new InvalidOperationException("Settings changed underneath."));
+            }
+
+            Chain = new NzbResolverChain(
+                [Resolver],
+                new MeteredIndexYield(),
+                Configuration.Object,
+                Toasts.Object,
+                TimeProvider.System,
+                Mock.Of<ILogger<NzbResolverChain>>());
+        }
+
+        public StubResolver Resolver { get; }
+
+        public ApplicationSettings Settings { get; } = new() { PrepareReleasesMayUseMeteredIndexes = true };
+
+        public Mock<IConfigurationService> Configuration { get; } = new();
+
+        public Mock<IToastService> Toasts { get; } = new();
+
+        public NzbResolverChain Chain { get; }
+
+        public async Task AskAsync(int times)
+        {
+            for (var ask = 0; ask < times; ask++)
+            {
+                await Chain.ResolveAsync("token");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task AMeteredIndexsAnswerIsMarkedAsSuch()
+    {
+        // What tells a release waiting on the one metered index from one a free index
+        // simply could not answer about.
+        var harness = new MeteredHarness(
+            NzbResolverResult.Failed("NZBKing", NzbResolutionFailure.Unavailable, "HTTP 503."));
+
+        var resolution = await harness.Chain.ResolveAsync("token");
+
+        Assert.True(resolution.Attempts.Single().Metered);
+        Assert.True(resolution.WaitingOnMetered);
+    }
+
+    [Fact]
+    public async Task TokensThatStopFindingAnythingSwitchTheMeteredIndexOff_AndSaySoOnce()
+    {
+        // 23,257 tokens bought 527 books while a filter discarded every correct hit, and
+        // nothing stopped it because each spend was inside its allowance. Forty answers
+        // with next to nothing found is now where it ends.
+        var harness = new MeteredHarness(
+            NzbResolverResult.Failed("NZBKing", NzbResolutionFailure.NotIndexed, "Nothing."));
+
+        await harness.AskAsync(39);
+        Assert.True(harness.Settings.PrepareReleasesMayUseMeteredIndexes);
+
+        await harness.AskAsync(1);
+
+        Assert.False(harness.Settings.PrepareReleasesMayUseMeteredIndexes);
+        harness.Configuration.Verify(
+            c => c.SaveApplicationSettingsAsync(harness.Settings), Times.Once);
+        harness.Toasts.Verify(
+            t => t.PublishNotificationAsync(
+                "NZBKing tokens paused",
+                It.Is<string>(message => message.Contains("Only 0 of the last 40") && message.Contains("switched off")),
+                It.IsAny<string?>(),
+                It.IsAny<int?>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task AnIndexThatDidNotAnswerIsNotCountedAgainstItsYield()
+    {
+        // An empty pool or an outage spent nothing and says nothing about whether our
+        // asking works. Counting them once read an empty wallet as bad aim and paused a
+        // run that was converting at 58%.
+        var harness = new MeteredHarness(
+            NzbResolverResult.Failed("NZBKing", NzbResolutionFailure.BudgetExhausted, "No tokens."));
+
+        await harness.AskAsync(200);
+
+        Assert.True(harness.Settings.PrepareReleasesMayUseMeteredIndexes);
+        Assert.Equal(200, harness.Resolver.Calls);
+    }
+
+    [Fact]
+    public async Task AHealthyMeteredIndexIsLeftOn()
+    {
+        var harness = new MeteredHarness(
+            NzbResolverResult.Found("NZBKing", "https://example.test/a.nzb", []));
+
+        await harness.AskAsync(200);
+
+        Assert.True(harness.Settings.PrepareReleasesMayUseMeteredIndexes);
+        harness.Toasts.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task WhenTheSettingCannotBeSaved_TheIndexIsStillNotAskedAgain()
+    {
+        // The switch is what makes the pause last past a restart, but it is not what
+        // makes it a pause. If it cannot be written the spending stops all the same.
+        var harness = new MeteredHarness(
+            NzbResolverResult.Failed("NZBKing", NzbResolutionFailure.NotIndexed, "Nothing."),
+            savingFails: true);
+
+        await harness.AskAsync(40);
+        var resolution = await harness.Chain.ResolveAsync("token");
+
+        Assert.Equal(40, harness.Resolver.Calls);
+        var attempt = resolution.Attempts.Single();
+        Assert.Equal(NzbResolutionFailure.NotAsked, attempt.Failure);
+        Assert.True(attempt.Metered);
+        Assert.Contains("paused", attempt.Detail);
+    }
 
     [Fact]
     public async Task TheFreeIndexIsAskedBeforeTheMeteredOne()

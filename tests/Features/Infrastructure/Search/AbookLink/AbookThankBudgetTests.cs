@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Application.Search.Guards;
 using Listenarr.Infrastructure.Search.AbookLink;
 using Listenarr.Tests.Common;
 using Microsoft.EntityFrameworkCore;
@@ -46,7 +47,7 @@ public sealed class AbookThankBudgetTests : BaseTests
     }
 
     private static (AbookThankBudget Budget, ListenArrDbContext Db, FixedClock Clock) Build(
-        int perHour = 3)
+        int perHour = 3, AbookThankYield? yield = null)
     {
         var db = new ListenArrDbContext(
             new DbContextOptionsBuilder<ListenArrDbContext>()
@@ -57,7 +58,7 @@ public sealed class AbookThankBudgetTests : BaseTests
             .Setup(c => c.GetApplicationSettingsAsync())
             .ReturnsAsync(new ApplicationSettings { AbookThanksPerHour = perHour });
         var clock = new FixedClock(Now);
-        return (new AbookThankBudget(db, configuration.Object, clock), db, clock);
+        return (new AbookThankBudget(db, configuration.Object, yield ?? new AbookThankYield(), clock), db, clock);
     }
 
     private static async Task ThankedAsync(
@@ -176,6 +177,46 @@ public sealed class AbookThankBudgetTests : BaseTests
 
         Assert.Equal(1, hour);
         Assert.Equal(2, day);
+    }
+
+    [Fact]
+    public async Task ThanksThatHaveStoppedFetchingBooksAreRefused_WithRoomInTheHourToSpare()
+    {
+        // The rate and the lane both pass a run of thanks that reveal payloads no index
+        // can then supply. Measured 2026-12-04: 151 pressed in five hours, none of which
+        // led to a download, every one of them inside the hourly allowance.
+        var yield = new AbookThankYield();
+        for (var thank = 0; thank < yield.Policy.MinimumSpends; thank++)
+        {
+            yield.Record(false, Now);
+        }
+
+        var (budget, db, _) = Build(perHour: 120, yield);
+
+        var decision = await budget.CheckAsync();
+        var reservation = await budget.TryReserveAsync(4242);
+
+        Assert.False(decision.Allowed);
+        Assert.Contains("only 0 of the last 40", decision.Reason);
+        Assert.Equal(Now.AddHours(1), decision.NextAllowedAt);
+        Assert.False(reservation.Granted);
+        // Nothing is written for a place that was never taken.
+        Assert.Empty(db.AbookThanks);
+    }
+
+    [Fact]
+    public async Task ThanksAreAllowedAgainOnceThePauseHasRunOut()
+    {
+        var yield = new AbookThankYield();
+        for (var thank = 0; thank < yield.Policy.MinimumSpends; thank++)
+        {
+            yield.Record(false, Now);
+        }
+
+        var (budget, _, clock) = Build(perHour: 120, yield);
+        clock.Utc = Now.AddHours(1);
+
+        Assert.True((await budget.CheckAsync()).Allowed);
     }
 
     [Theory]
