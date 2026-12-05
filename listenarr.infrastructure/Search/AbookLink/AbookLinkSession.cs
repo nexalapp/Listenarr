@@ -54,9 +54,13 @@ namespace Listenarr.Infrastructure.Search.AbookLink
         private readonly HttpClient _httpClient;
         private readonly ILogger<AbookLinkSession> _logger;
 
-        public AbookLinkSession(HttpClient httpClient, ILogger<AbookLinkSession> logger)
+        private readonly AbookLinkAvailability _availability;
+
+        public AbookLinkSession(
+            HttpClient httpClient, AbookLinkAvailability availability, ILogger<AbookLinkSession> logger)
         {
             _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
+            _availability = availability ?? throw new ArgumentNullException(nameof(availability));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         }
 
@@ -241,6 +245,14 @@ namespace Listenarr.Infrastructure.Search.AbookLink
 
         private async Task<AbookSignIn> SignInAsync(AbookCredentials credentials, CancellationToken ct)
         {
+            // With no session - which is every time after a restart - each search starts
+            // here, so this is where a forum that has gone is asked for most.
+            var verdict = _availability.Check();
+            if (!verdict.MayAsk)
+            {
+                return new AbookSignIn(false, null, verdict.Reason);
+            }
+
             try
             {
                 // SMF randomises the session token's field name per installation, so the
@@ -251,9 +263,12 @@ namespace Listenarr.Infrastructure.Search.AbookLink
 
                 if (!formResponse.IsSuccessStatusCode)
                 {
+                    await _availability.DidNotAnswerAsync($"HTTP {(int)formResponse.StatusCode} for the login page");
                     return new AbookSignIn(false, null,
                         $"abook.link returned HTTP {(int)formResponse.StatusCode} for the login page.");
                 }
+
+                await _availability.AnsweredAsync();
 
                 var loginHtml = await formResponse.Content.ReadAsStringAsync(ct);
                 var fields = new Dictionary<string, string>(SmfLoginForm.ReadHiddenFields(loginHtml), StringComparer.Ordinal)
@@ -337,6 +352,7 @@ namespace Listenarr.Infrastructure.Search.AbookLink
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogWarning(ex, "abook.link sign-in failed");
+                await _availability.DidNotAnswerAsync("no response to signing in");
                 return new AbookSignIn(false, null, $"Could not sign in to abook.link: {ex.Message}");
             }
         }

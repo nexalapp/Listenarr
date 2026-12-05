@@ -92,15 +92,16 @@ namespace Listenarr.Tests.Features.Infrastructure.Search.AbookLink
             var secrets = new Mock<ISecretProtector>();
             secrets.Setup(protector => protector.Unprotect(It.IsAny<string>())).Returns<string>(value => value);
 
+            var availability = new AbookLinkAvailability(
+                new AbookLinkOutage(),
+                Mock.Of<IToastService>(),
+                TimeProvider.System,
+                NullLogger<AbookLinkAvailability>.Instance);
+
             return new AbookLinkBrowser(
                 new AbookLinkClient(
-                    new HttpClient(handler),
-                    new LaneRegistry(),
-                    new AbookLinkOutage(),
-                    Mock.Of<IToastService>(),
-                    TimeProvider.System,
-                    NullLogger<AbookLinkClient>.Instance),
-                new AbookLinkSession(new HttpClient(handler), NullLogger<AbookLinkSession>.Instance),
+                    new HttpClient(handler), new LaneRegistry(), availability, NullLogger<AbookLinkClient>.Instance),
+                new AbookLinkSession(new HttpClient(handler), availability, NullLogger<AbookLinkSession>.Instance),
                 indexers.Object,
                 secrets.Object,
                 new Mock<INzbKingTokenBudget>().Object,

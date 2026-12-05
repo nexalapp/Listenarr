@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using System.Net;
+using Listenarr.Application.Search.AbookLink;
 using Listenarr.Application.Search.Guards;
 using Listenarr.Infrastructure.HostedServices;
 using Listenarr.Infrastructure.Search.AbookLink;
@@ -63,14 +64,16 @@ namespace Listenarr.Tests.Features.Infrastructure.Search.AbookLink
                     });
                 });
 
+                var availability = new AbookLinkAvailability(
+                    new AbookLinkOutage(), Toasts.Object, Clock, NullLogger<AbookLinkAvailability>.Instance);
+
                 Client = new AbookLinkClient(
-                    new HttpClient(handler),
-                    new LaneRegistry(),
-                    new AbookLinkOutage(),
-                    Toasts.Object,
-                    Clock,
-                    NullLogger<AbookLinkClient>.Instance);
+                    new HttpClient(handler), new LaneRegistry(), availability, NullLogger<AbookLinkClient>.Instance);
+                Session = new AbookLinkSession(
+                    new HttpClient(handler), availability, NullLogger<AbookLinkSession>.Instance);
             }
+
+            public AbookLinkSession Session { get; }
 
             public HttpStatusCode Status { get; set; } = HttpStatusCode.NotFound;
 
@@ -127,6 +130,31 @@ namespace Listenarr.Tests.Features.Infrastructure.Search.AbookLink
                     Assert.Contains("abook.link has not been answering", response.Reason);
                     Assert.Contains("HTTP 404", response.Reason);
                 });
+        }
+
+        [Fact]
+        public async Task SigningInIsCountedToo_BecauseAfterARestartItIsAllThatIsAsked()
+        {
+            // With a username and password and no session yet, every search begins by
+            // asking for the login page, fails there and never reaches a read. The first
+            // build of this circuit watched only the reads, and so watched nothing: six
+            // searches in its first minute live were six requests for a page that is gone.
+            var harness = new Harness();
+            var credentials = new AbookCredentials("reader-outage", "secret", null);
+
+            for (var search = 0; search < 30; search++)
+            {
+                var signIn = await harness.Session.GetCookieAsync(credentials);
+                Assert.False(signIn.Succeeded);
+            }
+
+            Assert.Equal(8, harness.Requests);
+
+            // And what one of them learns, the other knows.
+            var read = await harness.Client.SearchAsync(Cookie, "dune");
+            Assert.Equal(8, harness.Requests);
+            Assert.Contains("abook.link has not been answering", read.Reason);
+            Assert.Contains("HTTP 404 for the login page", read.Reason);
         }
 
         [Fact]

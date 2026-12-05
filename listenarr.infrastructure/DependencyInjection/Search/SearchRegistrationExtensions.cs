@@ -47,6 +47,7 @@ internal static class SearchRegistrationExtensions
         // hold is the recent past, which a scope per request would forget each time.
         services.AddSingleton<NzbKingOutage>();
         services.AddSingleton<AbookLinkOutage>();
+        services.AddSingleton<AbookLinkAvailability>();
         services.AddSingleton<MeteredIndexYield>();
         services.AddSingleton<AbookThankYield>();
 
