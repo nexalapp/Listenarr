@@ -163,22 +163,52 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
         }
 
         [Fact]
-        public async Task AReleaseAlreadyInHandGoesBeforeOneNobodyHasResolvedYet()
+        public async Task AReleaseNobodyHasResolvedYetIsLeftForPreparation()
         {
-            // Found says abook.link holds a post, not that the Usenet articles it points
-            // at still exist. Measured over the first two cycles: 29 attempted, one sent.
-            // Walking the library in order spent every cycle on long-owned series whose
-            // posts have aged out, so the ones an NZB is in hand for go first.
+            // Found says abook.link holds a post, not that anything can be fetched for
+            // it. Sending one in that state resolves it on the download path instead:
+            // the post is read, thanked if it is gated, and the metered index asked
+            // whatever the setting says - and nothing learned is written down, so the
+            // same books come round every cycle. Measured 2026-12-05: 757 waiting, none
+            // sent, fifteen skipped, three requests to an index that was switched off.
             var sent = new List<int>();
             var backfill = Build(
-                waiting: [Item(1, "Aged out"), Item(2, "Aged out too"), Item(3, "Ready to send")],
+                waiting: [Item(1, "Not resolved"), Item(2, "Not resolved either"), Item(3, "Ready to send")],
                 inFlight: [],
                 onGrab: book => Also(sent, book.Id),
-                preparation: PreparedAmong(3, (3, ReleasePreparationState.Ready)));
+                preparation: PreparedAmong(
+                    3,
+                    (1, ReleasePreparationState.NotPrepared),
+                    (2, ReleasePreparationState.NotPrepared)));
 
-            await backfill.RunAsync(1);
+            var report = await backfill.RunAsync(10);
 
             Assert.Equal([3], sent);
+            Assert.Equal(1, report.Considered);
+        }
+
+        [Theory]
+        [InlineData(false, new int[0])]
+        [InlineData(true, new[] { 1 })]
+        public async Task AReleaseTheMeteredIndexResolvedIsOnlySentWhileThatIndexMayBeAsked(
+            bool meteredAllowed, int[] expected)
+        {
+            // Its NZB is fetched from that index. With the index switched off the fetch
+            // is refused, and it would be refused again every ten minutes from the front
+            // of the queue.
+            var sent = new List<int>();
+            var checks = PreparedAmong(1);
+            checks["B000000001"].ResolvedVia = "NZBKing";
+            var backfill = Build(
+                waiting: [Item(1, "Held by the metered index")],
+                inFlight: [],
+                onGrab: book => Also(sent, book.Id),
+                preparation: checks,
+                meteredAllowed: meteredAllowed);
+
+            await backfill.RunAsync(10);
+
+            Assert.Equal(expected, sent);
         }
 
         [Fact]
@@ -317,7 +347,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
             Assert.Equal(0, report.Considered);
         }
 
-        /// <summary>A plain Found check for each book, with nothing prepared yet.</summary>
+        /// <summary>A Found check for each book, with its NZB already in hand.</summary>
         private static Dictionary<string, SuggestionRelease> Found(
             IReadOnlyList<LibraryAudiobookListItem> waiting) =>
             waiting.ToDictionary(
@@ -326,15 +356,14 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
                 {
                     Asin = item.Asin!,
                     Status = SuggestionReleaseStatus.Found,
-                    Preparation = ReleasePreparationState.NotPrepared,
+                    Preparation = ReleasePreparationState.Ready,
                 },
                 StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
         /// Found checks for books 1..<paramref name="count"/>, with the named ones at the
-        /// preparation state given. The unnamed ones are Found and unprepared, so they are
-        /// still candidates - otherwise an ordering test would filter out the very books
-        /// it is ordering against.
+        /// preparation state given. The unnamed ones are Ready, so they are the books a
+        /// test expects to see sent.
         /// </summary>
         private static Dictionary<string, SuggestionRelease> PreparedAmong(
             int count, params (int Id, ReleasePreparationState State)[] states)
@@ -345,7 +374,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
                 {
                     Asin = $"B{id:D9}",
                     Status = SuggestionReleaseStatus.Found,
-                    Preparation = ReleasePreparationState.NotPrepared,
+                    Preparation = ReleasePreparationState.Ready,
                 },
                 StringComparer.OrdinalIgnoreCase);
 
@@ -421,7 +450,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
             IReadOnlyList<int> inFlight,
             Func<Audiobook, bool> onGrab,
             IReadOnlyDictionary<string, SuggestionRelease>? preparation = null,
-            IReadOnlyDictionary<int, int>? failuresToday = null)
+            IReadOnlyDictionary<int, int>? failuresToday = null,
+            bool meteredAllowed = true)
         {
             var library = new Mock<ILibraryListService>();
             library.Setup(l => l.GetAllAsync()).ReturnsAsync(waiting);
@@ -458,7 +488,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
             // offered at all: the state records that nothing asked, not that nothing holds it.
             var configuration = new Mock<IConfigurationService>();
             configuration.Setup(c => c.GetApplicationSettingsAsync())
-                .ReturnsAsync(new ApplicationSettings { PrepareReleasesMayUseMeteredIndexes = true });
+                .ReturnsAsync(new ApplicationSettings { PrepareReleasesMayUseMeteredIndexes = meteredAllowed });
 
             return new AutoGrabBackfillService(
                 library.Object,

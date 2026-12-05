@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Application.Search.Guards;
 using Listenarr.Application.Audiobooks.Suggestions;
 using Microsoft.Extensions.Logging;
 
@@ -83,7 +84,8 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
         ISuggestionReleaseService releases,
         IConfigurationService configuration,
         TimeProvider time,
-        ILogger<AutoGrabBackfillService> logger) : IAutoGrabBackfillService
+        ILogger<AutoGrabBackfillService> logger,
+        NzbKingOutage? meteredOutage = null) : IAutoGrabBackfillService
     {
         /// <summary>
         /// A download in any of these is already answering the book, so the book is not
@@ -117,6 +119,13 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
         /// library book with its check, so it loads the set once rather than querying per
         /// book; SendForAsync wants a single row and asks for that one instead.
         /// </summary>
+        /// <summary>
+        /// Whether the NZB a prepared release holds is the metered index's own, and so
+        /// can only be fetched from it.
+        /// </summary>
+        private static bool ResolvedByTheMeteredIndex(SuggestionRelease check) =>
+            string.Equals(check.ResolvedVia, NzbKingOutage.ResolverName, StringComparison.OrdinalIgnoreCase);
+
         private static SuggestionRelease? CheckFor(
             IReadOnlyDictionary<string, SuggestionRelease> checks, string asin) =>
             checks.TryGetValue(asin.Trim(), out var check) ? check : null;
@@ -211,10 +220,20 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
             // rest "no index holds this release". Walking the library in order spent every
             // cycle on long-owned series whose posts have aged out.
             //
-            // So the ones an NZB is already in hand for go first, and the ones known to
-            // need an NZB supplied by hand are not attempted at all. Everything else -
-            // not yet prepared - follows in library order, which is what preparation is
-            // working through at about eighty an hour.
+            // So only the ones an NZB is already in hand for go. This used to let the
+            // unprepared through behind them, "in library order", and that sent each
+            // one down the download path to be resolved there - which reads the post,
+            // presses thank if it is gated, and asks the metered index whatever the
+            // setting says, because that path is the one a person's own grab takes.
+            // Nothing it learned was written down, so the same fifteen came round every
+            // ten minutes. It is how 151 thanks were pressed with preparation switched
+            // off, and on 2026-12-05, the first cycle after the forum came back, it is
+            // what asked NZBKing three times with the metered index switched off: 757
+            // waiting, none sent, fifteen skipped.
+            //
+            // Ready is the condition, the same one SendForAsync states below.
+            // Preparation is what moves a Found release on - under the thank budget,
+            // with the metered setting honoured, and with its answer recorded.
             //
             // And only books a release was actually found for. This filtered on the
             // preparation state alone at first, which let through every book whose last
@@ -223,23 +242,23 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
             // queue was Buying Time, Harvest of Stars, Fantastic Beasts and the rest of
             // the unobtainable, each one skipped in silence, while 524 books that did have
             // a release were never reached. A grab needs a release to grab.
+            //
+            // One kind of Ready release still cannot be sent: one the metered index
+            // resolved, whose NZB is fetched from that index. With the index switched
+            // off or not answering the fetch is refused, every cycle, ahead of the
+            // books that can go.
+            var settings = await configuration.GetApplicationSettingsAsync();
+            var mayFetchFromMetered = settings.PrepareReleasesMayUseMeteredIndexes
+                && meteredOutage?.IsResting(time.GetUtcNow().UtcDateTime) != true;
+
             var waiting = (await library.GetAllAsync())
                 .Where(item => item.Wanted
                     && !string.IsNullOrWhiteSpace(item.Asin)
                     && !inFlight.Contains(item.Id))
                 .Select(item => (Item: item, Check: CheckFor(prepared, item.Asin!)))
                 .Where(pair => pair.Check is { Status: SuggestionReleaseStatus.Found }
-                    && pair.Check.Preparation != ReleasePreparationState.Unresolvable
-                    // And not a book whose resolution already came back empty. Measured
-                    // 2026-11-10: of 1,293 books resolved with the metered index allowed,
-                    // 687 landed here reading "No index holds this release" - the name
-                    // says a metered index would help and the detail says nothing holds
-                    // it at all. Letting them through filled the queue with books no
-                    // automatic grab can send, ahead of the ones it can, which is the
-                    // same failure as the paragraph above one level up. A person can
-                    // still grab one by hand; that path asks the metered index itself.
-                    && pair.Check.Preparation != ReleasePreparationState.NeedsMeteredIndex)
-                .OrderBy(pair => pair.Check!.Preparation == ReleasePreparationState.Ready ? 0 : 1)
+                    && pair.Check.Preparation == ReleasePreparationState.Ready
+                    && (mayFetchFromMetered || !ResolvedByTheMeteredIndex(pair.Check)))
                 .Select(pair => pair.Item)
                 .ToList();
 
