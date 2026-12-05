@@ -103,18 +103,57 @@ public sealed class EfDiscoverRepositoryTests : BaseTests
     }
 
     [Theory]
-    // The same line posted again months later is another post, not this one renamed.
-    [InlineData("Jack Campbell - Lost Fleet 04 - Valiant (2022)", 40, false)]
-    [InlineData("Jack Campbell - Lost Fleet 05 - Relentless (2022)", 0, false)]
-    [InlineData("jack campbell - lost fleet 04 - valiant (2022) ", 0, true)]
-    public void SamePostUnderAnotherName_NeedsTheSameLineAtTheSameTime(string subject, int daysApart, bool same)
+    // Carried across the move: the same line, the same moment.
+    [InlineData("new:94704", "Jack Campbell - Lost Fleet 04 - Valiant (2022)", 0, true)]
+    [InlineData("new:94704", "jack campbell - lost fleet 04 - valiant (2022) ", 0, true)]
+    // A topic people answered: the old forum listed its last reply, months after the
+    // new forum's time for when it was started. Still the same topic.
+    [InlineData("new:94704", "Jack Campbell - Lost Fleet 04 - Valiant (2022)", -120, true)]
+    // Put up again after the move: newer than anything held for it, so another post.
+    [InlineData("new:112500", "Jack Campbell - Lost Fleet 04 - Valiant (2022)", 40, false)]
+    // Another book.
+    [InlineData("new:94704", "Jack Campbell - Lost Fleet 05 - Relentless (2022)", 0, false)]
+    // Named the same way as the row held: the book posted twice on one forum, which
+    // has always been two rows.
+    [InlineData("107999", "Jack Campbell - Lost Fleet 04 - Valiant (2022)", 0, false)]
+    [InlineData("107999", "Jack Campbell - Lost Fleet 04 - Valiant (2022)", -120, false)]
+    public void SamePostUnderAnotherName_IsTheSameLineUnderADifferentNaming_AndNotANewerPost(
+        string incomingId, string subject, int incomingDaysAfterTheRow, bool same)
     {
-        var held = Item("107230", 1, 1, postedAt: Now.AddDays(-daysApart));
+        var held = Item("107230", 1, 1, postedAt: Now);
         held.SourceNote = "Jack Campbell - Lost Fleet 04 - Valiant (2022)";
-        var incoming = Item("new:94704", 1, 1, postedAt: Now);
+        var incoming = Item(incomingId, 1, 1, postedAt: Now.AddDays(incomingDaysAfterTheRow));
         incoming.SourceNote = subject;
 
         Assert.Equal(same, EfDiscoverRepository.SamePostUnderAnotherName([held], incoming) is not null);
+    }
+
+    [Fact]
+    public async Task UpsertItems_WhenAPostIsHeldUnderBothItsNames_MakesThemOneRow()
+    {
+        // What a first reading after the move left behind for any topic it could not
+        // yet tell was the same: the row from before, and one under the new name.
+        var options = Options();
+        await using var db = new ListenArrDbContext(options);
+        var repository = new EfDiscoverRepository(db);
+        const string subject = "Absorb - audiobook player for Audiobookshelf";
+
+        var before = Item("118510", 1, 1, postedAt: Now.AddDays(-60), firstSeen: Now.AddDays(-40));
+        before.SourceNote = subject;
+        before.Book = new DiscoverBook { Title = "Absorb", Asin = "B00LOOKEDUP" };
+        var after = Item("new:105859", 2, 1, enriched: false, postedAt: Now.AddDays(-120), firstSeen: Now);
+        after.SourceNote = subject;
+        await repository.UpsertItemsAsync(DiscoverSources.AbookLink, "17", [before, after]);
+
+        var again = Item("new:105859", 1, 1, enriched: false, postedAt: Now.AddDays(-120));
+        again.SourceNote = subject;
+        await repository.UpsertItemsAsync(DiscoverSources.AbookLink, "17", [again]);
+
+        var row = Assert.Single(await repository.GetItemsAsync(DiscoverSources.AbookLink, ["17"]));
+        Assert.Equal("new:105859", row.ExternalId);
+        Assert.Equal(Now.AddDays(-40), row.FirstSeenAt);
+        Assert.Equal("B00LOOKEDUP", row.Book.Asin);
+        Assert.True(row.Enriched);
     }
 
     [Fact]

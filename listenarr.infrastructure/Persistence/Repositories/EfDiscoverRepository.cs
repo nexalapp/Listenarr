@@ -121,14 +121,31 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
                         row.Enriched = incoming.Enriched;
                     }
 
+                    // Held under this name and under its former one as well: the row
+                    // from before the move is the same post, so the two become one,
+                    // keeping when it was first seen and whatever was looked up for it.
+                    if (SamePostUnderAnotherName(existing, incoming) is { } twin && !ReferenceEquals(twin, row))
+                    {
+                        row.FirstSeenAt = twin.FirstSeenAt < row.FirstSeenAt ? twin.FirstSeenAt : row.FirstSeenAt;
+                        if (twin.Enriched && !row.Enriched)
+                        {
+                            row.Book = twin.Book;
+                            row.Enriched = true;
+                        }
+
+                        existing.Remove(twin);
+                        byExternalId.Remove(twin.ExternalId);
+                        db.DiscoverItems.Remove(twin);
+                    }
+
                     continue;
                 }
 
                 // Not seen under this name, but perhaps under another: a forum that
-                // moved gave every post a new number and kept its subject line and its
-                // time. That row is the same post, so it takes the new name and address
-                // and keeps what was already found out about it, where a second row
-                // would show the book twice.
+                // moved gave every post a new number and kept its subject line. That
+                // row is the same post, so it takes the new name and address and keeps
+                // what was already found out about it, where a second row would show
+                // the book twice.
                 if (SamePostUnderAnotherName(existing, incoming) is { } moved)
                 {
                     byExternalId.Remove(moved.ExternalId);
@@ -163,11 +180,21 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
         /// differ only in what the source calls it.
         ///
         /// <para>
-        /// Both must carry the source's own line and a time, the lines must be the
-        /// same, and the times within a day: the old forum printed times on the
-        /// reader's clock and the new one gives UTC, so the same second reads some
-        /// whole hours apart. A source that sends no such line - a chart - never
-        /// matches, and its rows are told apart by their ids alone as before.
+        /// A source that renames what it holds marks the new names apart - the new
+        /// forum's are "new:" and a number, the old forum's the number alone - and it
+        /// is only across that line that two rows can be one post. Within one naming,
+        /// the same subject twice is the book posted twice, and each keeps its row.
+        /// </para>
+        ///
+        /// <para>
+        /// Both must carry the source's own line, and the lines must be the same. The
+        /// times cannot be asked to agree: the old forum's listing gave a topic's last
+        /// reply and the new one gives when it was started, months apart for anything
+        /// that was answered. What they can rule out is a post put up again after the
+        /// move, which is newer than anything held for it - so the incoming post may
+        /// not be more than a day newer than the row, the day covering the old forum
+        /// printing times on the reader's clock. A source that sends no such line - a
+        /// chart - never matches, and its rows are told apart by their ids alone.
         /// </para>
         /// </summary>
         internal static DiscoverItem? SamePostUnderAnotherName(
@@ -178,12 +205,21 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
                 return null;
             }
 
-            return existing.FirstOrDefault(row =>
-                !string.Equals(row.ExternalId, incoming.ExternalId, StringComparison.Ordinal)
-                && row.PostedAt is { } held
-                && (held - posted).Duration() <= TimeSpan.FromDays(1)
-                && string.Equals(row.SourceNote?.Trim(), incoming.SourceNote.Trim(), StringComparison.OrdinalIgnoreCase));
+            var naming = NamingOf(incoming.ExternalId);
+            var subject = incoming.SourceNote.Trim();
+
+            return existing
+                .Where(row => row.PostedAt is { } held
+                    && posted <= held + TimeSpan.FromDays(1)
+                    && !string.Equals(NamingOf(row.ExternalId), naming, StringComparison.Ordinal)
+                    && string.Equals(row.SourceNote?.Trim(), subject, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(row => (row.PostedAt!.Value - posted).Duration())
+                .FirstOrDefault();
         }
+
+        /// <summary>What marks a name as one of a kind: whatever stands before its colon, or nothing.</summary>
+        private static string NamingOf(string externalId) =>
+            externalId.IndexOf(':') is var colon and > 0 ? externalId[..colon] : string.Empty;
 
         public async Task<int> TrimSectionAsync(
             string source,
