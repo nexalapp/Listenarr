@@ -17,6 +17,7 @@
  */
 using System.Text.RegularExpressions;
 using Listenarr.Application.Search.AbookLink;
+using Listenarr.Application.Search.Guards;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging;
 
@@ -63,11 +64,23 @@ namespace Listenarr.Infrastructure.Search.AbookLink
         private readonly ILogger<AbookLinkClient> _logger;
 
         private readonly ILaneRegistry _lanes;
+        private readonly AbookLinkOutage _outage;
+        private readonly IToastService _toasts;
+        private readonly TimeProvider _time;
 
-        public AbookLinkClient(HttpClient httpClient, ILaneRegistry lanes, ILogger<AbookLinkClient> logger)
+        public AbookLinkClient(
+            HttpClient httpClient,
+            ILaneRegistry lanes,
+            AbookLinkOutage outage,
+            IToastService toasts,
+            TimeProvider time,
+            ILogger<AbookLinkClient> logger)
         {
             _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
             _lanes = lanes ?? throw new ArgumentNullException(nameof(lanes));
+            _outage = outage ?? throw new ArgumentNullException(nameof(outage));
+            _toasts = toasts ?? throw new ArgumentNullException(nameof(toasts));
+            _time = time ?? throw new ArgumentNullException(nameof(time));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         }
 
@@ -168,6 +181,14 @@ namespace Listenarr.Infrastructure.Search.AbookLink
                     "No abook.link session cookie is configured.");
             }
 
+            // Asked last, so the one caller let through after a rest is one that will
+            // really make the request and report what came back.
+            var verdict = _outage.Check(_time.GetUtcNow().UtcDateTime);
+            if (!verdict.MayAsk)
+            {
+                return new AbookResponse(false, null, false, verdict.Reason);
+            }
+
             try
             {
                 var (response, _) = await OutboundRequestSecurity.SendWithValidatedRedirectsAsync(
@@ -184,10 +205,14 @@ namespace Listenarr.Infrastructure.Search.AbookLink
                 {
                     if (!response.IsSuccessStatusCode)
                     {
+                        await DidNotAnswerAsync($"HTTP {(int)response.StatusCode}");
                         return new AbookResponse(false, null, true,
                             $"abook.link returned HTTP {(int)response.StatusCode}.");
                     }
 
+                    // A signed-out page is the forum answering. It needs a new cookie,
+                    // which waiting will not supply, so it is not an outage.
+                    await AnsweredAsync();
                     var body = await response.Content.ReadAsStringAsync(ct);
                     var signedIn = SmfLoginForm.IsSignedIn(body);
 
@@ -198,7 +223,55 @@ namespace Listenarr.Infrastructure.Search.AbookLink
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogWarning(ex, "abook.link request failed for {Uri}", uri);
+                await DidNotAnswerAsync("no response");
                 return new AbookResponse(false, null, false, $"abook.link could not be reached: {ex.Message}");
+            }
+        }
+
+        private async Task DidNotAnswerAsync(string what)
+        {
+            var now = _time.GetUtcNow().UtcDateTime;
+            var transition = _outage.RecordFailure(now, what);
+            if (transition == OutageTransition.None)
+            {
+                return;
+            }
+
+            var next = _outage.Check(now).RestingUntil;
+            _logger.LogWarning(
+                "abook.link is not answering ({What}); not asking again until {Until:u}", what, next);
+
+            // Said when the asking stops and not at each look afterwards.
+            if (transition == OutageTransition.Opened)
+            {
+                await NotifyAsync(
+                    "abook.link is not answering",
+                    $"Its last answers were all errors ({what}), so it is being left alone and tried again at "
+                    + $"{next:HH:mm} UTC, then less and less often. Nothing is searched for, read or thanked "
+                    + "there meanwhile. If the forum has moved or changed, this will not mend by waiting.");
+            }
+        }
+
+        private async Task AnsweredAsync()
+        {
+            if (!_outage.RecordAnswer())
+            {
+                return;
+            }
+
+            _logger.LogInformation("abook.link is answering again");
+            await NotifyAsync("abook.link is answering again", "It was not answering and now is.");
+        }
+
+        private async Task NotifyAsync(string title, string message)
+        {
+            try
+            {
+                await _toasts.PublishNotificationAsync(title, message);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Could not publish the abook.link notification");
             }
         }
 

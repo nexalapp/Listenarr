@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Application.Search.Guards;
 using Listenarr.Infrastructure.HostedServices;
 using System.Net;
 using Listenarr.Application.Search.AbookLink;
@@ -92,7 +93,13 @@ namespace Listenarr.Tests.Features.Infrastructure.Search.AbookLink
             secrets.Setup(protector => protector.Unprotect(It.IsAny<string>())).Returns<string>(value => value);
 
             return new AbookLinkBrowser(
-                new AbookLinkClient(new HttpClient(handler), new LaneRegistry(), NullLogger<AbookLinkClient>.Instance),
+                new AbookLinkClient(
+                    new HttpClient(handler),
+                    new LaneRegistry(),
+                    new AbookLinkOutage(),
+                    Mock.Of<IToastService>(),
+                    TimeProvider.System,
+                    NullLogger<AbookLinkClient>.Instance),
                 new AbookLinkSession(new HttpClient(handler), NullLogger<AbookLinkSession>.Instance),
                 indexers.Object,
                 secrets.Object,

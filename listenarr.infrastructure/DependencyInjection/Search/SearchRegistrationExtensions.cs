@@ -46,6 +46,7 @@ internal static class SearchRegistrationExtensions
         // What stops the spending when it stops working. Singletons because what they
         // hold is the recent past, which a scope per request would forget each time.
         services.AddSingleton<NzbKingOutage>();
+        services.AddSingleton<AbookLinkOutage>();
         services.AddSingleton<MeteredIndexYield>();
         services.AddSingleton<AbookThankYield>();
 

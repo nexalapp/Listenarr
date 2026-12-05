@@ -233,4 +233,22 @@ namespace Listenarr.Application.Search.Guards
         firstRest: TimeSpan.FromMinutes(15),
         longestRest: TimeSpan.FromHours(24),
         probeWindow: TimeSpan.FromMinutes(2));
+
+    /// <summary>
+    /// abook.link's circuit.
+    ///
+    /// <para>
+    /// Eight in a row, not three: one topic that has been removed answers 404 on a forum
+    /// that is perfectly well, and a run of old posts can hold several. Eight with no
+    /// answer between them is the site, not the posts. The case behind it: on 2026-12-05
+    /// the forum was replaced by a different one at the same address, every address this
+    /// asks for began answering 404, and it went on being asked nine times a minute.
+    /// </para>
+    /// </summary>
+    public sealed class AbookLinkOutage() : ServiceOutageCircuit(
+        "abook.link",
+        failuresBeforeResting: 8,
+        firstRest: TimeSpan.FromMinutes(15),
+        longestRest: TimeSpan.FromHours(24),
+        probeWindow: TimeSpan.FromMinutes(2));
 }
