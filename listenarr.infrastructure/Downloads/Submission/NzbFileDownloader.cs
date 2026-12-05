@@ -8,13 +8,17 @@
  * (at your option) any later version.
  */
 
+using Listenarr.Application.Search.Guards;
 using Microsoft.AspNetCore.WebUtilities;
 
 namespace Listenarr.Infrastructure.Downloads.Submission;
 
 public sealed class NzbFileDownloader(
     IHttpClientFactory httpClientFactory,
-    IIndexerRepository indexerRepository) : INzbFileDownloader
+    IIndexerRepository indexerRepository,
+    NzbKingOutage nzbKing,
+    IConfigurationService configuration,
+    TimeProvider time) : INzbFileDownloader
 {
     public async Task<byte[]> DownloadAsync(
         string url,
@@ -41,14 +45,47 @@ public sealed class NzbFileDownloader(
             throw new DownloadClientSubmissionException($"The NZB URL was rejected: {reason}");
         }
 
+        // A release NZBKing resolved keeps its NZB there, and fetching it is a request
+        // to NZBKing whatever it is called here. Every send comes through this method,
+        // so this is the one place "do not use that index" can be made true: with the
+        // site offline since 2026-11-30, 3,459 resolved releases went on being fetched
+        // from it, one failed send after another, with the setting switched off.
+        var onNzbKing = NzbKingOutage.Hosts(resolvedUrl);
+        if (onNzbKing)
+        {
+            await RefuseIfNzbKingMayNotBeAskedAsync();
+        }
+
         using var request = new HttpRequestMessage(HttpMethod.Get, resolvedUrl);
         request.Headers.UserAgent.ParseAdd("Listenarr/1.0");
-        using var response = await httpClientFactory.CreateClient("DownloadClient")
-            .SendAsync(request, cancellationToken);
+
+        HttpResponseMessage response;
+        try
+        {
+            response = await httpClientFactory.CreateClient("DownloadClient")
+                .SendAsync(request, cancellationToken);
+        }
+        catch (Exception ex) when (onNzbKing && ex is not OperationCanceledException)
+        {
+            nzbKing.RecordFailure(time.GetUtcNow().UtcDateTime, "no response");
+            throw;
+        }
+
+        using var held = response;
         if (!response.IsSuccessStatusCode)
         {
+            if (onNzbKing)
+            {
+                nzbKing.RecordFailure(time.GetUtcNow().UtcDateTime, $"HTTP {(int)response.StatusCode}");
+            }
+
             throw new DownloadClientSubmissionException(
                 $"NZB metadata download failed with HTTP {(int)response.StatusCode}.");
+        }
+
+        if (onNzbKing)
+        {
+            nzbKing.RecordAnswer();
         }
 
         var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
@@ -58,5 +95,23 @@ public sealed class NzbFileDownloader(
         }
 
         return bytes;
+    }
+
+    private async Task RefuseIfNzbKingMayNotBeAskedAsync()
+    {
+        var settings = await configuration.GetApplicationSettingsAsync();
+        if (settings?.PrepareReleasesMayUseMeteredIndexes != true)
+        {
+            throw new DownloadClientSubmissionException(
+                "This release's NZB is on NZBKing, and the metered index is switched off, so it was not "
+                + "fetched. Allow the metered index in settings to send it.");
+        }
+
+        var verdict = nzbKing.Check(time.GetUtcNow().UtcDateTime);
+        if (!verdict.MayAsk)
+        {
+            throw new DownloadClientSubmissionException(
+                $"This release's NZB is on NZBKing. {verdict.Reason}");
+        }
     }
 }

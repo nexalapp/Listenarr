@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Application.Search.Guards;
 using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
@@ -50,7 +51,7 @@ namespace Listenarr.Infrastructure.Search.Nzb
             _indexers = indexers ?? throw new ArgumentNullException(nameof(indexers));
         }
 
-        public string Name => "NZBKing";
+        public string Name => NzbKingOutage.ResolverName;
 
         public int Order => 30;
 

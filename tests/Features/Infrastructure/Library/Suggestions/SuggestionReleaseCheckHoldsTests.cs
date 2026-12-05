@@ -88,6 +88,26 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
         }
 
         [Theory]
+        [InlineData("NZBKing", false, false)]
+        [InlineData("NZBKing", true, true)]
+        [InlineData("NZBIndex", false, true)]
+        [InlineData("NZBgeek (Prowlarr)", false, true)]
+        [InlineData(null, false, true)]
+        public void AReleaseTheMeteredIndexResolvedIsOnlySentWhileThatIndexIsUsable(
+            string? resolvedVia, bool meteredUsable, bool offered)
+        {
+            // Its NZB is fetched from NZBKing, so sending it is a request to NZBKing.
+            // With the site offline 3,459 of these went on being tried, and each try of
+            // one from Discover added the book to the library first and left it there
+            // with no file. Releases resolved anywhere else are untouched by any of it.
+            var check = Unresolved(triedAt: Now.AddDays(-9));
+            check.Preparation = ReleasePreparationState.Ready;
+            check.ResolvedVia = resolvedVia;
+
+            Assert.Equal(offered, NeedsGrab(check, mayUseMeteredIndex: meteredUsable));
+        }
+
+        [Theory]
         [InlineData(false, 30, false)]
         [InlineData(true, 1, false)]
         [InlineData(true, 7, true)]

@@ -206,8 +206,11 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 // Nothing holds the post's search string. No setting changes that.
                 ReleasePreparationState.Unresolvable => false,
 
-                // Resolved: sending it costs seconds and no request.
-                ReleasePreparationState.Ready => true,
+                // Resolved: sending it costs seconds and, with one exception, no request
+                // to anything that is rationed or resting. The exception is a release
+                // the metered index resolved - its NZB is fetched from that index, so it
+                // waits for the index like everything else that needs it.
+                ReleasePreparationState.Ready => mayUseMeteredIndex || !ResolvedByTheMeteredIndex(check),
 
                 // The metered index was never asked. Whether that is work the queue can
                 // do is exactly the question the setting answers: with it on, asking is
@@ -244,6 +247,13 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
         /// so, and reading the post to find out is the request this exists to avoid.
         /// </para>
         /// </summary>
+        /// <summary>
+        /// Whether the release's NZB lives on the metered index, which makes sending it a
+        /// request to that index.
+        /// </summary>
+        internal static bool ResolvedByTheMeteredIndex(SuggestionRelease check) =>
+            string.Equals(check.ResolvedVia, NzbKingOutage.ResolverName, StringComparison.OrdinalIgnoreCase);
+
         internal static bool NeedsAThank(SuggestionRelease check) =>
             check.PayloadFingerprint is null
             && string.Equals(

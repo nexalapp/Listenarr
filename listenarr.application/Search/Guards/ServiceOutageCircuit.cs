@@ -228,11 +228,25 @@ namespace Listenarr.Application.Search.Guards
     /// rest that ends in another failure doubles, to a day at most.
     /// </summary>
     public sealed class NzbKingOutage() : ServiceOutageCircuit(
-        "NZBKing",
+        ResolverName,
         failuresBeforeResting: 3,
         firstRest: TimeSpan.FromMinutes(15),
         longestRest: TimeSpan.FromHours(24),
-        probeWindow: TimeSpan.FromMinutes(2));
+        probeWindow: TimeSpan.FromMinutes(2))
+    {
+        /// <summary>The name its resolver answers under, and so what a release it resolved is marked with.</summary>
+        public const string ResolverName = "NZBKing";
+
+        /// <summary>
+        /// Whether an address is on NZBKing. A release it resolved keeps an NZB address
+        /// there, so fetching that file is a request to the same service as asking it a
+        /// question, and is stopped by the same things.
+        /// </summary>
+        public static bool Hosts(string? url) =>
+            Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            && (uri.Host.Equals("nzbking.com", StringComparison.OrdinalIgnoreCase)
+                || uri.Host.EndsWith(".nzbking.com", StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>
     /// abook.link's circuit.
