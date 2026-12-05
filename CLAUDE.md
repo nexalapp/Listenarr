@@ -359,7 +359,19 @@ read, thanked and fetched on the forum that numbered it. What survives the move 
 subject line and the creation time to the second; boards keep the old board's number at the
 end of their slug (`science-fiction-7`); thanks given on the old forum arrived as likes, so
 those posts are already open; **edit dates did not come across**, so a post re-upped years
-after it was first posted reads on the new forum as its first posting.
+after it was first posted reads on the new forum as its first posting. That turned out to
+cost nothing: of 59 books a free index held on 2026-12-05, none sat in a post the new forum
+dates past the 1000 days the longest of them keeps, and one past 700. What the indexes hold
+is in posts made recently, not in old posts edited.
+
+**The new forum's search wants every word, and that is the better search.** Measured on 40
+books the old forum had found, the same query to both: the new forum returned 1.9 hits a
+search, 69% of them the book; the old one 18.2, 7% of them the book. All 100 posts looked
+for across two samples exist on the new forum. Two things empty a search there. A word with
+an apostrophe in it finds nothing at all - "Lich's", "O'Brien" - so an apostrophe is sent
+as a space. And any word the post lacks sinks the query, so a record's whole title with an
+Audible subtitle on it finds nothing where `SuggestionReleaseMatch.QueryFor`'s main title
+does: compare the forums with the query the app sends, not with the record's title.
 
 **One grab flow, two gates.** What differs between the forums - opening a post and pressing
 thank - is `IAbookReleaseGate`, one per forum, keyed by `AbookSite`. When a thank is worth
