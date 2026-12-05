@@ -39,7 +39,7 @@ namespace Listenarr.Infrastructure.Search.AbookLink
         TimeProvider time,
         ILogger<FlarumAbookForum> logger) : IAbookForum
     {
-        [GeneratedRegex(@"[^\p{L}\p{N}\p{M}_']+")]
+        [GeneratedRegex(@"[^\p{L}\p{N}\p{M}_]+")]
         private static partial Regex NotAWord();
 
         /// <summary>How many discussions a board page is asked for, which is what the old forum shows.</summary>
@@ -110,6 +110,12 @@ namespace Listenarr.Infrastructure.Search.AbookLink
             // The forum's search is a full-text one, in which a hyphen, a quote or a
             // plus sign is an instruction and not a character: "Sci-Fi" asks for "Sci"
             // without "Fi". Only the words are sent.
+            //
+            // An apostrophe is not part of a word either, and leaving one in finds
+            // nothing at all. Measured 2026-12-05: "A Lich's Love Michael Chatfield" and
+            // "Things They Carried O'Brien" each returned no hits, where "Lich s Love"
+            // and "O Brien" returned the post first. Every title with a possessive in
+            // it would have read as a book nobody had posted.
             var words = NotAWord().Replace(query ?? string.Empty, " ").Trim();
             if (words.Length == 0)
             {
@@ -135,7 +141,10 @@ namespace Listenarr.Infrastructure.Search.AbookLink
             {
                 var post = FlarumReleaseGate.Parse(discussion);
                 report.Add(discussion.Id.ToString(CultureInfo.InvariantCulture), post);
-                candidates.Add(new AbookCandidate(discussion.Id, discussion.Title, post));
+                candidates.Add(new AbookCandidate(discussion.Id, discussion.Title, post)
+                {
+                    PostedAt = FlarumReleaseGate.PostedAt(discussion),
+                });
             }
 
             return new AbookBrowseResult(true, candidates.Count, candidates, report, null);
@@ -159,7 +168,11 @@ namespace Listenarr.Infrastructure.Search.AbookLink
             var report = new AbookParseReport();
             report.Add(topicId.ToString(CultureInfo.InvariantCulture), post);
 
-            return new AbookBrowseResult(true, 1, [new AbookCandidate(topicId, discussion.Title, post)], report, null);
+            var candidate = new AbookCandidate(topicId, discussion.Title, post)
+            {
+                PostedAt = FlarumReleaseGate.PostedAt(discussion),
+            };
+            return new AbookBrowseResult(true, 1, [candidate], report, null);
         }
 
         /// <summary>The boards by what they are known as here, read at most every few hours.</summary>

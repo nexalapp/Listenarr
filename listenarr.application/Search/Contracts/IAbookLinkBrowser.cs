@@ -20,7 +20,14 @@ using Listenarr.Application.Search.AbookLink;
 namespace Listenarr.Application.Search.Contracts
 {
     /// <summary>A topic that has been fetched and parsed.</summary>
-    public sealed record AbookCandidate(int TopicId, string TopicTitle, AbookPost Post);
+    public sealed record AbookCandidate(int TopicId, string TopicTitle, AbookPost Post)
+    {
+        /// <summary>
+        /// When the post went up or was last put up again, where the forum says so with
+        /// the hit. The new forum does; the old one prints it only on the topic's page.
+        /// </summary>
+        public DateTime? PostedAt { get; init; }
+    }
 
     /// <summary>
     /// The outcome of browsing abook.link, with the parse report attached so callers can

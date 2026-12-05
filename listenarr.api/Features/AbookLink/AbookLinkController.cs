@@ -406,6 +406,7 @@ namespace Listenarr.Api.Features.AbookLink
         {
             TopicId = candidate.TopicId,
             TopicTitle = candidate.TopicTitle,
+            PostedAt = candidate.PostedAt,
             Outcome = candidate.Post.Outcome.ToString(),
             Title = candidate.Post.Title,
             Author = candidate.Post.Author,

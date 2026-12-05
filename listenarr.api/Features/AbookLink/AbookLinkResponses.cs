@@ -31,6 +31,10 @@ namespace Listenarr.Api.Features.AbookLink
     {
         public int TopicId { get; set; }
         public string TopicTitle { get; set; } = string.Empty;
+
+        /// <summary>When the post went up or was last put up again, where the forum's answer says.</summary>
+        public DateTime? PostedAt { get; set; }
+
         public string Outcome { get; set; } = string.Empty;
         public string? Title { get; set; }
         public string? Author { get; set; }

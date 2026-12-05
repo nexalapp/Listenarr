@@ -112,6 +112,31 @@ namespace Listenarr.Tests.Features.Infrastructure.Search.AbookLink
             Assert.Equal(1, _site.Requests.Count(request => request.Contains("filter[q]", StringComparison.Ordinal)));
         }
 
+        [Theory]
+        // Measured against the forum: a word with an apostrophe in it finds nothing,
+        // and the same word broken at the apostrophe finds the post.
+        [InlineData("A Lich's Love Michael Chatfield", "A Lich s Love Michael Chatfield")]
+        [InlineData("The Things They Carried Tim O'Brien", "The Things They Carried Tim O Brien")]
+        [InlineData("Ender\u2019s Game", "Ender s Game")]
+        public async Task AnApostropheIsABreakBetweenWords(string asked, string sent)
+        {
+            await Forum().SearchAsync(asked, 5);
+
+            Assert.Contains(
+                $"GET /api/discussions?filter[q]={sent}&include=firstPost&page[limit]=50",
+                _site.Requests);
+        }
+
+        [Fact]
+        public async Task ASearchHitSaysWhenItsPostWentUp()
+        {
+            Posted(102456, "An Author - A Book (2025)");
+
+            var hit = Assert.Single((await Forum().SearchAsync("An Author", 5)).Candidates);
+
+            Assert.Equal(new DateTime(2026, 12, 5, 15, 14, 44, DateTimeKind.Utc), hit.PostedAt);
+        }
+
         [Fact]
         public async Task AnEmptyAnswerFromASessionTheForumHasForgottenIsNotBelieved()
         {
