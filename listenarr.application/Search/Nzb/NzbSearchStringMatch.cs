@@ -106,6 +106,12 @@ namespace Listenarr.Application.Search.Nzb
                 return wanted.All(present.Contains);
             }
 
+            // Written out whole, in order, it is this release and nothing more need be asked.
+            if (CarriesWhole(identifier, subject))
+            {
+                return true;
+            }
+
             // A hyphenated code is one name, and the poster decides how much of it to put
             // in the subject: RH-RH10-SNDSLP was posted as "SNDSLP.par2 [01/14]", while
             // ERB-TN19-TRZQST was posted whole. Requiring every segment threw the first
@@ -117,13 +123,74 @@ namespace Listenarr.Application.Search.Nzb
                 return false;
             }
 
-            // But where the subject carries any *other* segment of the code, it is written
+            // A subject laid out like the code, with something else where the rest of it
+            // goes, is another book of the same upload. A series is posted under one code
+            // and a number - "kQzRt7mnBxcv_02" - and its subjects are "kQzRt7mnBxcv_01.7z",
+            // "kQzRt7mnBxcv_02.7z" and so on: every one carries the distinguishing segment.
+            // Measured on Miss Fortune, 2026-12-06: thirteen subjects passed for each of
+            // twelve posts, the largest was taken every time, and one NZB went to NZBGet
+            // under twenty titles. In November the same thing put book two of Animus and
+            // book four of Hybrid Helix in the library as book one of each.
+            if (IsSibling(identifier, distinguishing, subject))
+            {
+                return false;
+            }
+
+            // And where the subject carries any *other* segment of the code, it is written
             // in the same scheme, and then a segment that disagrees is a different book:
             // ERB-TN18-TRZQST must not be accepted by book nineteen's subject, which it
             // would be on the shared TRZQST alone. So the whole code is required again.
             var others = wanted.Where(word => !word.Equals(distinguishing, StringComparison.OrdinalIgnoreCase));
             return !others.Any(present.Contains) || wanted.All(present.Contains);
         }
+
+        /// <summary>
+        /// True when the identifier's words stand in the subject one after another, in
+        /// order, with only punctuation between them. Stricter than finding each word
+        /// somewhere: a part counter - "[02/13]" - holds numbers of its own, and book
+        /// three's second file would otherwise pass for book two.
+        /// </summary>
+        internal static bool CarriesWhole(string identifier, string? subject)
+        {
+            var words = Separators().Split(identifier).Where(word => word.Length > 0).ToList();
+            return words.Count > 0
+                && !string.IsNullOrEmpty(subject)
+                && Regex.IsMatch(
+                    subject,
+                    Bounded(string.Join(Gap, words.Select(Regex.Escape))),
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+                    MatchTimeout);
+        }
+
+        /// <summary>
+        /// True when the subject has the identifier's layout around its distinguishing
+        /// segment - the same number of letters and digits in the same places - and is
+        /// not the identifier itself. One segment alone has no layout to compare, so a
+        /// code that is all there is cannot have a sibling by this test.
+        /// </summary>
+        private static bool IsSibling(string identifier, string distinguishing, string? subject)
+        {
+            var words = Separators().Split(identifier).Where(word => word.Length > 0).ToList();
+            if (words.Count < 2 || string.IsNullOrEmpty(subject))
+            {
+                return false;
+            }
+
+            var layout = string.Join(Gap, words.Select(word =>
+                word.Equals(distinguishing, StringComparison.OrdinalIgnoreCase)
+                    ? Regex.Escape(word)
+                    : string.Concat(word.Select(c => char.IsDigit(c) ? @"\p{N}" : @"\p{L}"))));
+            return Regex.IsMatch(
+                subject, Bounded(layout), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, MatchTimeout);
+        }
+
+        private const string Gap = @"[^\p{L}\p{N}]+";
+
+        // Nothing here can backtrack far - a run of punctuation, then a literal - so this is a
+        // ceiling that is never reached, not a budget.
+        private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(1);
+
+        private static string Bounded(string pattern) => @"(?<![\p{L}\p{N}])" + pattern + @"(?![\p{L}\p{N}])";
 
         /// <summary>
         /// What to ask an index for: the search string's longest word, which is the
@@ -190,8 +257,23 @@ namespace Listenarr.Application.Search.Nzb
         /// <summary>The hits that are the named release, in their original order.</summary>
         public static IReadOnlyList<NzbCandidate> Filter(
             string? searchString,
-            IReadOnlyList<NzbCandidate> candidates) =>
-            candidates.Where(candidate => Matches(searchString, candidate.Subject)).ToList();
+            IReadOnlyList<NzbCandidate> candidates)
+        {
+            // A hit that writes the code out whole is the release, and where there is
+            // one, a hit that carries only part of the code is something else under the
+            // same name - not a second chance at the same book.
+            var identifier = Identifier(searchString);
+            if (!AnyWhitespace().IsMatch(identifier))
+            {
+                var whole = candidates.Where(candidate => CarriesWhole(identifier, candidate.Subject)).ToList();
+                if (whole.Count > 0)
+                {
+                    return whole;
+                }
+            }
+
+            return candidates.Where(candidate => Matches(searchString, candidate.Subject)).ToList();
+        }
 
         private static HashSet<string> Words(string? value) =>
             string.IsNullOrWhiteSpace(value)

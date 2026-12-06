@@ -285,4 +285,65 @@ public sealed class NzbSearchStringMatchTests : BaseTests
         Assert.Equal("AA-AA99-AAAAAA", NzbSearchStringMatch.Shape("JD-MF02-LTHLBB"));
         Assert.Equal(10, NzbSearchStringMatch.Outline("code", new string('x', 400), limit: 10).Length);
     }
+
+    // A series posted under one code and a number, in the layout measured on the index:
+    // every subject is the code, an underscore, a book number and ".7z". Invented code.
+    private const string SeriesCode = "kQzRt7mnBxcvdLp4HG2w";
+
+    private static string SeriesSubject(int book) => $"\"{SeriesCode}_{book:00}.7z\" yEnc";
+
+    [Fact]
+    public void AnotherBookOfTheSameUpload_IsNotThisOne()
+    {
+        var bookTwo = $"abook.link - {SeriesCode}_02";
+
+        Assert.True(NzbSearchStringMatch.Matches(bookTwo, SeriesSubject(2)));
+
+        // Every one of these carries the code, which is the distinguishing segment and all
+        // the old rule asked for. Twelve posts each took the largest of thirteen.
+        Assert.False(NzbSearchStringMatch.Matches(bookTwo, SeriesSubject(3)));
+        Assert.False(NzbSearchStringMatch.Matches(bookTwo, SeriesSubject(12)));
+
+        // Book three's second file is not book two for having a "02" in its part counter.
+        Assert.False(NzbSearchStringMatch.Matches(bookTwo, $"\"{SeriesCode}_03.7z\" yEnc [02/13]"));
+        Assert.True(NzbSearchStringMatch.Matches(bookTwo, $"[03/13] \"{SeriesCode}_02.7z\" yEnc"));
+    }
+
+    [Fact]
+    public void EachPostOfASeries_KeepsOnlyItsOwnHit()
+    {
+        var hits = Enumerable.Range(1, 13)
+            .Select(book => new NzbCandidate($"id{book}", SeriesSubject(book), SizeBytes: 200_000_000 + book))
+            .ToList();
+
+        for (var book = 1; book <= 13; book++)
+        {
+            var kept = NzbSearchStringMatch.Filter($"{SeriesCode}_{book:00}", hits);
+            Assert.Equal($"id{book}", Assert.Single(kept).Id);
+        }
+    }
+
+    [Fact]
+    public void AHitThatWritesTheCodeOutWhole_IsPreferredToOneCarryingPartOfIt()
+    {
+        var hits = new List<NzbCandidate>
+        {
+            new("part", "TRZQST.nfo [1/1] yEnc"),
+            new("whole", "ERB-TN19-TRZQST.part02.rar [02/40] yEnc")
+        };
+
+        Assert.Equal("whole", Assert.Single(NzbSearchStringMatch.Filter("ERB-TN19-TRZQST", hits)).Id);
+
+        // With no hit written out whole, the one carrying the distinguishing segment is
+        // still accepted: that is how RH-RH10-SNDSLP was posted.
+        Assert.Equal("part", Assert.Single(NzbSearchStringMatch.Filter("ERB-TN19-TRZQST", [hits[0]])).Id);
+    }
+
+    [Fact]
+    public void ACodeThatIsAllThereIs_HasNoSiblings()
+    {
+        // One segment has no layout to compare, so nothing is turned away on shape.
+        Assert.True(NzbSearchStringMatch.Matches("abook.link - fm8lssqHWLW7Bownef", "fm8lssqHWLW7Bownef [01/10] yEnc"));
+        Assert.False(NzbSearchStringMatch.Matches("abook.link - fm8lssqHWLW7Bownef", "fm8lssqHWLW7Bownex [01/10] yEnc"));
+    }
 }
