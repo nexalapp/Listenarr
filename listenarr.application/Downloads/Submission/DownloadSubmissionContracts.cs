@@ -33,7 +33,26 @@ public sealed record DownloadSourceDescriptor(
     string? IndexerImplementation,
     DownloadProtocol Protocol,
     IReadOnlyList<DownloadSourceLocator> Locators,
-    string? FileName = null);
+    string? FileName = null)
+{
+    /// <summary>
+    /// The password the release's archives need, where it is known before the send.
+    /// A release prepared ahead of time arrives here with its NZB already located, so
+    /// nothing goes back to the forum post that gave the password; it has to travel
+    /// with the locator or it does not travel.
+    /// </summary>
+    public string? ArchivePassword { get; init; }
+
+    // A record prints every member it has, and this one is a secret.
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append(System.Globalization.CultureInfo.InvariantCulture,
+            $"IndexerId = {IndexerId}, IndexerImplementation = {IndexerImplementation}, Protocol = {Protocol}, "
+            + $"Locators = {Locators.Count}, FileName = {FileName}, "
+            + $"ArchivePassword = {(ArchivePassword is { Length: > 0 } ? "(set)" : "(none)")}");
+        return true;
+    }
+}
 
 public sealed record TrustedDownloadCandidate(
     string Id,

@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using System.Text.Json;
+using Listenarr.Application.Search.AbookLink;
 using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Application.Audiobooks.Suggestions
@@ -74,13 +75,35 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             // Prepared ahead of time: the NZB is already in hand, so this is a send and
             // nothing more. The download path still resolves the forum reference itself
             // when nothing was prepared, which is what used to happen every time.
+            string? archivePassword = null;
             if (stored.Preparation == ReleasePreparationState.Ready
                 && stored.ProtectedNzbUrl is { Length: > 0 } preparedUrl)
             {
-                result.NzbUrl = secrets.Unprotect(preparedUrl);
+                var prepared = PreparedNzb.Unpack(secrets.Unprotect(preparedUrl));
+                if (!prepared.PasswordKnown)
+                {
+                    if (await WithItsPasswordAsync(stored, result, prepared, cancellationToken) is not { } known)
+                    {
+                        return false;
+                    }
+
+                    prepared = known;
+                }
+
+                result.NzbUrl = prepared.Url;
+                archivePassword = prepared.Password;
             }
 
             var candidate = TrustedDownloadCandidateFactory.Create(SearchResultConverters.ToSearchResult(result));
+            if (archivePassword is { Length: > 0 })
+            {
+                // Sent from the stored address, so nothing downstream opens the post:
+                // the password it gave has to go along from here.
+                candidate = candidate with
+                {
+                    SourceDescriptor = candidate.SourceDescriptor with { ArchivePassword = archivePassword }
+                };
+            }
 
             // Asked here rather than only at the moment of sending, because the send is
             // the end of a chain that has already cost something: the post was thanked and
@@ -135,6 +158,65 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                 "Grabbed the release found for suggested book '{Title}' ({Asin}) from {Indexer}: {Release} -> download {DownloadId}",
                 audiobook.Title, audiobook.Asin, stored.IndexerName, stored.ReleaseTitle, downloadId);
             return true;
+        }
+
+        /// <summary>
+        /// The password for a release that was prepared before passwords were kept with
+        /// the address, or null when it cannot be had now and the release is not to be
+        /// sent.
+        ///
+        /// <para>
+        /// Sending such a release as it stands is a coin toss that costs the release:
+        /// about four in ten forum posts give a password, the download fails at the
+        /// unpack, and the release is blocked as bad. So the post is read once more -
+        /// a read and no more, since a post that was thanked to prepare it is still
+        /// open - and what it says is stored, so this happens once per release.
+        /// </para>
+        /// </summary>
+        private async Task<PreparedNzb?> WithItsPasswordAsync(
+            SuggestionRelease stored,
+            IndexerSearchResult result,
+            PreparedNzb prepared,
+            CancellationToken cancellationToken)
+        {
+            // Only a forum post gives one. An indexer's own NZB needs none, and there
+            // is nothing to read that would say otherwise.
+            var fromTheForum = result.Id?.StartsWith("abook:", StringComparison.OrdinalIgnoreCase) == true;
+            if (gates is null || !fromTheForum || AbookTopicRef.Parse(result.DownloadReference) is not { } topic)
+            {
+                return prepared with { PasswordKnown = true };
+            }
+
+            var reading = await gates.For(topic.Site).ReadAsync(topic.Id, cancellationToken);
+            if (!reading.Succeeded || reading.Post is null)
+            {
+                // The forum's trouble, not the release's. It waits and nothing is
+                // written against it.
+                logger.LogInformation(
+                    "Not sending '{Release}' yet: it was prepared before its password was kept, and the post "
+                    + "could not be read to find out whether it has one ({Reason})",
+                    stored.ReleaseTitle, reading.Reason);
+                return null;
+            }
+
+            if (!reading.Post.CanGrab)
+            {
+                // Shut to this account again, so the post says nothing about a
+                // password. Preparing it afresh is what opens it, within the thank
+                // allowance, and that stores the password with the address.
+                stored.Preparation = ReleasePreparationState.NotPrepared;
+                stored.PreparationDetail =
+                    "Prepared before its password was kept, and the post is shut again, so it is prepared afresh.";
+                await store.SaveAsync(stored, cancellationToken);
+                logger.LogInformation(
+                    "'{Release}' is prepared again: its post is shut, so its password cannot be read", stored.ReleaseTitle);
+                return null;
+            }
+
+            var known = new PreparedNzb(prepared.Url, reading.Post.Password);
+            stored.ProtectedNzbUrl = secrets.Protect(known.Pack());
+            await store.SaveAsync(stored, cancellationToken);
+            return known;
         }
     }
 }

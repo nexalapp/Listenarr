@@ -142,7 +142,8 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             if (!string.IsNullOrWhiteSpace(result.NzbUrl))
             {
                 return await SaveAsync(release, ReleasePreparationState.Ready,
-                    "The indexer's own NZB link.", result.NzbUrl, result.Source, null, cancellationToken);
+                    "The indexer's own NZB link.", new PreparedNzb(result.NzbUrl, null), result.Source, null,
+                    cancellationToken);
             }
 
             // A reference says which forum numbered it: the two forums count their
@@ -159,8 +160,10 @@ namespace Listenarr.Application.Audiobooks.Suggestions
 
             if (grab.Succeeded && grab.NzbUrl is { Length: > 0 })
             {
+                // The password goes with the address. The send does not come back to
+                // the post, and the post is the only place it is written.
                 return await SaveAsync(release, ReleasePreparationState.Ready,
-                    grab.Detail, grab.NzbUrl, grab.Resolution?.ResolvedBy,
+                    grab.Detail, new PreparedNzb(grab.NzbUrl, grab.Password), grab.Resolution?.ResolvedBy,
                     Fingerprint(grab.Post), cancellationToken);
             }
 
@@ -268,14 +271,14 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             SuggestionRelease release,
             ReleasePreparationState state,
             string? detail,
-            string? nzbUrl,
+            PreparedNzb? nzb,
             string? resolvedVia,
             string? fingerprint,
             CancellationToken cancellationToken)
         {
             release.Preparation = state;
             release.PreparationDetail = detail;
-            release.ProtectedNzbUrl = nzbUrl is { Length: > 0 } url ? secrets.Protect(url) : null;
+            release.ProtectedNzbUrl = nzb is { Url.Length: > 0 } prepared ? secrets.Protect(prepared.Pack()) : null;
             release.ResolvedVia = resolvedVia;
             release.PayloadFingerprint = fingerprint;
             release.PreparedAt = timeProvider.GetUtcNow().UtcDateTime;

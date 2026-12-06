@@ -81,7 +81,8 @@ namespace Listenarr.Application.Audiobooks.Suggestions
         ILogger<SuggestionReleaseService> logger,
         IReleaseBlocklistRepository? releaseBlocklist = null,
         ICheckProgress? progress = null,
-        IAbookForums? forums = null) : ISuggestionReleaseService
+        IAbookForums? forums = null,
+        IAbookReleaseGates? gates = null) : ISuggestionReleaseService
     {
         private const string AbookLinkImplementation = "AbookLink";
 

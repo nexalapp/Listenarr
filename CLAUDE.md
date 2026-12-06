@@ -379,6 +379,19 @@ pressing, the hourly budget and which indexes are asked stay in `AbookGrabResolv
 Which forum is asked for what is configuration: an `AbookRouting` section in the appsettings
 file with `Search` and `Boards` each `Old` or `New`, read on every ask.
 
+**A prepared release carries its archive password, because the send never opens the post.**
+Preparation resolves a post to an NZB address ahead of time and the grab sends from that
+address. Until 2026-12-02 the grab resolved the post again anyway, which is where the
+password came from; the fix that stopped the second resolution (66,652 of them in a day)
+also stopped the password, and nothing noticed. From that day 0 of 115 downloads were sent
+with one and 47 came back WARNING/PASSWORD, each then blocked as a bad release - about four
+posts in ten give a password. `PreparedNzb` keeps the two together in the column that held
+the address (no migration: an address by itself reads as "password never recorded", which
+is not "needs none"), `DownloadSourceDescriptor.ArchivePassword` carries it to the resolver,
+and a release prepared before this reads its post once when it is grabbed. A password
+failure is evidence about what was sent before it is evidence about the release: check
+`to NZBGet with an archive password` in the log before blaming an index or a parser.
+
 **The new forum answers a lapsed sign-in as a guest, without an error.** A guest's answer to
 a search or a listing is a 200 with an empty list, to a discussion 404, and to its own
 `/api/abook/*` routes 403 (not the 401 its guide describes). An expired token therefore

@@ -45,7 +45,10 @@ public sealed class GenericUsenetSourceResolver(
             candidate.Size,
             url,
             bytes,
-            candidate.SourceDescriptor.FileName ?? $"{SanitizeFileName(candidate.Title)}.nzb");
+            candidate.SourceDescriptor.FileName ?? $"{SanitizeFileName(candidate.Title)}.nzb",
+            // Known ahead of the send for a release prepared from a forum post, which
+            // is the only place its password is written.
+            candidate.SourceDescriptor.ArchivePassword);
     }
 
     // Beyond filesystem-invalid characters, '"' and '\\' must also be stripped: this
