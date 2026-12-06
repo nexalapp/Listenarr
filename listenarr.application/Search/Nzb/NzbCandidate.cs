@@ -96,6 +96,15 @@ namespace Listenarr.Application.Search.Nzb
         string? Detail = null,
         bool Metered = false)
     {
+        /// <summary>
+        /// Whether a request went to the index. False when the answer was reached
+        /// without one - the post is older than the index keeps anything, or the index
+        /// is metered and was passed over - which the failure alone does not say: an
+        /// index ruled out by its retention reports "not indexed", as one that was asked
+        /// and had nothing does, and a record of who was asked has to tell them apart.
+        /// </summary>
+        public bool Asked { get; init; } = true;
+
         public static NzbResolverResult Found(string resolver, string nzbUrl, IReadOnlyList<NzbCandidate> candidates) =>
             new(resolver, true, nzbUrl, candidates);
 

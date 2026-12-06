@@ -63,6 +63,34 @@ public sealed class NzbResolverChainTests : BaseTests
     }
 
     [Fact]
+    public async Task AnAnswerReachedWithoutARequest_SaysItWasNotAsked()
+    {
+        // Ruled out by retention and asked-and-empty both report "not indexed". A
+        // record of who was asked has to tell them apart, and the failure cannot.
+        var shorter = new StubResolver("Binsearch", 20, Nothing("Binsearch"), keepsDays: 700);
+        var longer = new StubResolver("NZBIndex", 10, Nothing("NZBIndex"), keepsDays: 1000);
+        var metered = new StubResolver("NZBKing", 30, Nothing("NZBKing"), metered: true);
+
+        var resolution = await Chain(shorter, longer, metered)
+            .ResolveAsync("token", meteredAllowed: false, postedAt: DaysAgo(800));
+
+        Assert.True(resolution.Attempts.Single(attempt => attempt.Resolver == "NZBIndex").Asked);
+        Assert.False(resolution.Attempts.Single(attempt => attempt.Resolver == "Binsearch").Asked);
+        Assert.False(resolution.Attempts.Single(attempt => attempt.Resolver == "NZBKing").Asked);
+    }
+
+    [Fact]
+    public void TheChainNamesItsIndexesInTheOrderItAsksThem()
+    {
+        var chain = Chain(
+            new StubResolver("NZBKing", 30, Nothing("NZBKing"), metered: true),
+            new StubResolver("NZBIndex", 10, Nothing("NZBIndex")),
+            new StubResolver("Binsearch", 20, Nothing("Binsearch")));
+
+        Assert.Equal(["NZBIndex", "Binsearch", "NZBKing"], chain.IndexNames);
+    }
+
+    [Fact]
     public async Task WithNoDate_EveryIndexIsAsked()
     {
         var shorter = new StubResolver("Binsearch", 20, Nothing("Binsearch"), keepsDays: 700);

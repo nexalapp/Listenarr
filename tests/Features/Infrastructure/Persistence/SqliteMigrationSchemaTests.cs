@@ -134,6 +134,20 @@ public class SqliteMigrationSchemaTests : BaseTests
         "20261026234325_AddAbookThankBudget";
     private const string ReleaseBlocklistMigrationId =
         "20261030221038_AddReleaseBlocklistAndFailureReason";
+    private const string JobPriorityOrderMigrationId =
+        "20261103195310_AddJobPriorityOrder";
+    private const string ConversionLanesMigrationId =
+        "20261105171949_AddConversionLanes";
+    private const string CheckConcurrencyMigrationId =
+        "20261110171722_AddCheckConcurrency";
+    private const string NzbKingKeyBackoffMigrationId =
+        "20261119161715_AddNzbKingKeyBackoff";
+    private const string NzbKingRefusingSinceMigrationId =
+        "20261123060026_AddNzbKingRefusingSince";
+    private const string GateImportOnCompletenessMigrationId =
+        "20261127150203_AddGateImportOnCompleteness";
+    private const string ReleaseIndexAsksMigrationId =
+        "20261206184427_AddReleaseIndexAsks";
 
     private static (SqliteConnection Connection, ListenArrDbContext Context)
         CreateMigratedSqliteContext()
@@ -300,7 +314,14 @@ public class SqliteMigrationSchemaTests : BaseTests
                 AutoRepairSettingsMigrationId,
                 AutoGrabAndReleasePreparationMigrationId,
                 AbookThankBudgetMigrationId,
-                ReleaseBlocklistMigrationId
+                ReleaseBlocklistMigrationId,
+                JobPriorityOrderMigrationId,
+                ConversionLanesMigrationId,
+                CheckConcurrencyMigrationId,
+                NzbKingKeyBackoffMigrationId,
+                NzbKingRefusingSinceMigrationId,
+                GateImportOnCompletenessMigrationId,
+                ReleaseIndexAsksMigrationId
             ],
             postCanary);
         Assert.Contains("20251124102000_AddMoveJobSourcePath", applied);

@@ -61,6 +61,7 @@ namespace Listenarr.Infrastructure.Persistence
         public DbSet<MonitoredSeries> MonitoredSeries { get; set; } = null!;
         public DbSet<SuggestionDismissal> SuggestionDismissals { get; set; } = null!;
         public DbSet<SuggestionRelease> SuggestionReleases { get; set; } = null!;
+        public DbSet<ReleaseIndexAsk> ReleaseIndexAsks { get; set; } = null!;
         public DbSet<LibraryTagCacheEntry> LibraryTagCacheEntries { get; set; } = null!;
         public DbSet<NzbKingKeyState> NzbKingKeyStates { get; set; } = null!;
         public DbSet<NzbKingApiAccess> NzbKingApiAccesses { get; set; } = null!;

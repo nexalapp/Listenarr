@@ -79,6 +79,8 @@ internal static class LibraryRegistrationExtensions
         services.AddScoped<ISeriesCatalogService, SeriesCatalogService>();
         services.AddScoped<ISuggestionService, SuggestionService>();
         services.AddScoped<ISuggestionReleaseRepository, EfSuggestionReleaseRepository>();
+        services.AddScoped<IReleaseIndexAskRepository, EfReleaseIndexAskRepository>();
+        services.AddScoped<IReleaseIndexCoverageService, ReleaseIndexCoverageService>();
         services.AddScoped<ISuggestionReleaseService, SuggestionReleaseService>();
         services.AddScoped<IAutoGrabService, AutoGrabService>();
         // One process, one measurement: the runners that serve books and the page that

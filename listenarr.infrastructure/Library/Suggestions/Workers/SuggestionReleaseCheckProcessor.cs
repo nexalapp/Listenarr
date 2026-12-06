@@ -156,6 +156,7 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 || now - _workBuiltAt.Value > WorkListLifetime
                 || (_work.Count == 0 && now - _workBuiltAt.Value > RebuildFloor))
             {
+                await ReopenUnaskedAsync(scope.ServiceProvider, now, cancellationToken);
                 var snapshot = await scope.ServiceProvider
                     .GetRequiredService<ISuggestionService>()
                     .GetAsync(cancellationToken);

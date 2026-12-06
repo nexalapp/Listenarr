@@ -105,6 +105,8 @@ namespace Listenarr.Infrastructure.Search.Nzb
             return new NzbResolution(false, null, null, attempts);
         }
 
+        public IReadOnlyList<string> IndexNames => [.. _resolvers.Select(resolver => resolver.Name)];
+
         public NzbResolution? KnownWithoutAsking(DateTime? postedAt, bool meteredAllowed = true)
         {
             var now = _time.GetUtcNow().UtcDateTime;
@@ -142,6 +144,7 @@ namespace Listenarr.Infrastructure.Search.Nzb
                 var gone = NzbResolverResult.Failed(resolver.Name, NzbResolutionFailure.NotIndexed,
                     $"Not asked: this was put up {(now - posted).TotalDays:N0} days ago, and "
                     + $"{resolver.Name} keeps {kept.TotalDays:N0}.");
+                gone = gone with { Asked = false };
                 return resolver.IsMetered ? gone with { Metered = true } : gone;
             }
 
@@ -164,7 +167,7 @@ namespace Listenarr.Infrastructure.Search.Nzb
 
         /// <summary>A metered index left out of this attempt, and marked as the metered one.</summary>
         private static NzbResolverResult NotAsked(string resolver, string detail) =>
-            NzbResolverResult.Failed(resolver, NzbResolutionFailure.NotAsked, detail) with { Metered = true };
+            NzbResolverResult.Failed(resolver, NzbResolutionFailure.NotAsked, detail) with { Metered = true, Asked = false };
 
         /// <summary>
         /// Tells the yield watch what a token bought, and stops the spending when the

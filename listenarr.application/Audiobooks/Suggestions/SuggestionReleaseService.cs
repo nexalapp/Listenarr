@@ -82,7 +82,8 @@ namespace Listenarr.Application.Audiobooks.Suggestions
         IReleaseBlocklistRepository? releaseBlocklist = null,
         ICheckProgress? progress = null,
         IAbookForums? forums = null,
-        IAbookReleaseGates? gates = null) : ISuggestionReleaseService
+        IAbookReleaseGates? gates = null,
+        IReleaseIndexAskRepository? indexAsks = null) : ISuggestionReleaseService
     {
         private const string AbookLinkImplementation = "AbookLink";
 
@@ -189,7 +190,7 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                 if (best != null)
                 {
                     progress?.Step(asin, CheckSteps.Saving, indexer.Name);
-                    return await SaveAsync(new SuggestionRelease
+                    return await SaveCheckedAsync(new SuggestionRelease
                     {
                         Asin = asin,
                         Status = SuggestionReleaseStatus.Found,
@@ -201,7 +202,7 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                             ? "Title and author match."
                             : string.IsNullOrWhiteSpace(best.Asin) ? "The post's title and author match." : "The post names this ASIN.",
                         CheckedAt = DateTime.UtcNow
-                    }, cancellationToken);
+                    }, asked, answered, query, cancellationToken);
                 }
             }
 
@@ -210,7 +211,7 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             // is that nothing was learned - see SuggestionReleaseStatus.Unknown.
             var learnedNothing = asked.Count > 0 && answered.Count == 0;
             progress?.Step(asin, CheckSteps.Saving);
-            return await SaveAsync(new SuggestionRelease
+            return await SaveCheckedAsync(new SuggestionRelease
             {
                 Asin = asin,
                 Status = learnedNothing ? SuggestionReleaseStatus.Unknown : SuggestionReleaseStatus.NotFound,
@@ -220,7 +221,7 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                         ? $"No indexer could be reached: {string.Join(", ", asked)} all failed."
                         : $"No confident match from {string.Join(", ", answered)} for \"{query}\".",
                 CheckedAt = DateTime.UtcNow
-            }, cancellationToken);
+            }, asked, answered, query, cancellationToken);
         }
 
         /// <summary>
@@ -426,12 +427,6 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             return candidates
                 .OrderBy(result => result.Size > 0 ? Math.Abs(result.Size - expected) : double.MaxValue)
                 .First();
-        }
-
-        private async Task<SuggestionRelease> SaveAsync(SuggestionRelease release, CancellationToken cancellationToken)
-        {
-            await store.SaveAsync(release, cancellationToken);
-            return release;
         }
 
         private static bool IsAbookLink(Indexer indexer) =>

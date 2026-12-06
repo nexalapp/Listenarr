@@ -401,6 +401,36 @@ sign-in the forum refused is not repeated for an hour, because five wrong passwo
 minute lock the login. It is talked to through the API the operators published for members'
 own scripts (`POST /api/token`, then `Authorization: Token`), not by reading its pages.
 
+**Which index was asked about which release is a table of its own, and the absence of a row is the fact that matters.**
+A release row keeps how the last attempt ended, in a sentence - "no free index holds
+this" - which cannot say which indexes that was. So when an index is added, or one that
+was down comes back, the only way to learn which books it had never been asked about
+was to ask about all of them again. `ReleaseIndexAsks` holds one row per release per
+question per index: `Search` is the availability check asking an indexer by title,
+`Resolve` is preparation asking an NZB index by a post's search string. Answers are
+names in a column (`Held`, `NotHeld`, `Incomplete`, `PastRetention`, `Unreachable`,
+`NotAsked`), not a converted enum, for the reason the audit verdict gives above.
+A release that is given up on is written a row for *every* index in the chain,
+`NotAsked` with the reason where the chain was never reached, so that no row means one
+thing only: the index arrived afterwards. `ReopenUnaskedAsync` looks for exactly that
+and puts the release back to be resolved - twenty every half hour, because each is a
+post read at the forum - and since the pass that follows writes the missing rows, a
+release comes back for a new index once and not on every pass. A record that nothing
+was learned never overwrites an answer about the same payload: "NZBKing does not hold
+this" was bought with a token and must survive the next pass on which NZBKing may not
+be asked. `GET /api/v1/autograb/indexes` is the count per index, and
+`/autograb/indexes/releases?index=…&answer=NeverAsked` is the list to hand a new one.
+
+**A block is the same release only when the search would call it the same.**
+`AddAsync` compared the title alone while `BlockedReleaseMatch` - what the search asks -
+compares the title and the size. A second posting under one title at another size was
+therefore taken by the search as a different release and recorded by the failure as
+one already blocked, which blocked nothing: Invisible Monsters is listed four times
+under one title, and its 69MB posting was sent to NZBGet 3,279 times in 23 days, once
+every six minutes. And lifting a block has to make the book due again
+(`ReleaseUnblockService`), because the failure that made the block also rewrote the
+book's stored answer to "held by nobody, ask in a week".
+
 **macOS is not a supported dev target here.** Scanning is broken on macOS: on
 x64 the wrong `fstat` ABI misclassifies every file as a character device, and on
 arm64 the platform gate exists for good reason — lifting it caused an unkillable

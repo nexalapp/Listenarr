@@ -57,16 +57,25 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             string asin,
             CancellationToken cancellationToken = default,
             DateTime? postedAt = null);
+
+        /// <summary>
+        /// Puts back up to <paramref name="limit"/> releases that were given up on
+        /// before an index now in the chain could be asked about them, and says how
+        /// many. See <see cref="ReleasePreparationService.ReopenUnaskedAsync"/>.
+        /// </summary>
+        Task<int> ReopenUnaskedAsync(int limit, CancellationToken cancellationToken = default);
     }
 
-    public sealed class ReleasePreparationService(
+    public sealed partial class ReleasePreparationService(
         ISuggestionReleaseRepository store,
         ILibraryListService library,
         IAbookGrabResolver grabs,
         IConfigurationService configuration,
         ISecretProtector secrets,
         TimeProvider timeProvider,
-        ILogger<ReleasePreparationService> logger) : IReleasePreparationService
+        ILogger<ReleasePreparationService> logger,
+        IReleaseIndexAskRepository? asks = null,
+        INzbResolverChain? chain = null) : IReleasePreparationService
     {
         public async Task<string?> PrepareNextAsync(CancellationToken cancellationToken = default)
         {
@@ -164,7 +173,7 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                 // the post, and the post is the only place it is written.
                 return await SaveAsync(release, ReleasePreparationState.Ready,
                     grab.Detail, new PreparedNzb(grab.NzbUrl, grab.Password), grab.Resolution?.ResolvedBy,
-                    Fingerprint(grab.Post), cancellationToken);
+                    Fingerprint(grab.Post), cancellationToken, grab.Resolution?.Attempts);
             }
 
             // "The free indexes had nothing and we chose not to ask the metered one" is
@@ -225,7 +234,8 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                     null,
                     null,
                     Fingerprint(grab.Post),
-                    cancellationToken);
+                    cancellationToken,
+                    attempts);
             }
 
             var state = waitingOnMetered
@@ -241,7 +251,8 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                 null,
                 null,
                 Fingerprint(grab.Post),
-                cancellationToken);
+                cancellationToken,
+                attempts);
         }
 
         private static string Ago(TimeSpan age) =>
@@ -274,7 +285,8 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             PreparedNzb? nzb,
             string? resolvedVia,
             string? fingerprint,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            IReadOnlyList<NzbResolverResult>? attempts = null)
         {
             release.Preparation = state;
             release.PreparationDetail = detail;
@@ -284,6 +296,7 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             release.PreparedAt = timeProvider.GetUtcNow().UtcDateTime;
 
             await store.SaveAsync(release, cancellationToken);
+            await RecordAsksAsync(release.Asin, fingerprint, attempts ?? [], state, detail, cancellationToken);
             logger.LogDebug(
                 "Prepared {Asin}: {State} ({Detail})", release.Asin, state, detail);
             return state;

@@ -54,6 +54,13 @@ namespace Listenarr.Application.Search.Contracts
     /// </summary>
     public interface INzbResolverChain
     {
+        /// <summary>
+        /// Every index in the chain, in the order it is asked. What a record of "which
+        /// indexes has this release been asked of" is measured against: an index named
+        /// here that a release has no row for has never been asked about it.
+        /// </summary>
+        IReadOnlyList<string> IndexNames { get; }
+
         /// <param name="searchString"></param>
         /// <param name="meteredAllowed">
         /// False leaves the metered indexes unasked and says so in the attempts, for

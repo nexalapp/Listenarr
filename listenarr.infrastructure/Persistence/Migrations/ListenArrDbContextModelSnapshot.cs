@@ -1743,6 +1743,56 @@ namespace Listenarr.Infrastructure.Persistence.Migrations
                     b.ToTable("QualityProfiles");
                 });
 
+            modelBuilder.Entity("Listenarr.Domain.Audiobooks.ReleaseIndexAsk", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Answer")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Asks")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Detail")
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("IndexName")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReleaseKey")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Subject")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Kind", "IndexName", "Answer");
+
+                    b.HasIndex("ReleaseKey", "Kind", "IndexName")
+                        .IsUnique();
+
+                    b.ToTable("ReleaseIndexAsks");
+                });
+
             modelBuilder.Entity("Listenarr.Domain.Audiobooks.Repair.RepairFileCheckpoint", b =>
                 {
                     b.Property<Guid>("Id")

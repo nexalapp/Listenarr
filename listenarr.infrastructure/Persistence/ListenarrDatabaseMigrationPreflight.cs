@@ -69,6 +69,11 @@ internal static class ListenarrDatabaseMigrationPreflight
 
         var applied = context.Database.GetAppliedMigrations()
             .ToHashSet(StringComparer.Ordinal);
+        if (applied.Contains(ReleaseIndexAsksMigrationId))
+        {
+            CarryOverKnownIndexAnswers(context);
+        }
+
         if (!applied.Contains(DurableFilesystemRecoveryMigrationId))
         {
             return new ListenarrDatabasePostMigrationRepairResult(
@@ -104,6 +109,94 @@ internal static class ListenarrDatabaseMigrationPreflight
             auditVerdictsRenamed,
             failureReasonsClassified,
             retiredKeysRestored);
+    }
+
+    internal const string ReleaseIndexAsksMigrationId = "20261206184427_AddReleaseIndexAsks";
+
+    /// <summary>
+    /// Starts the per-index record with the two things already certain about every
+    /// release held when it was introduced.
+    ///
+    /// A release that was found names the indexer that had it, and one that is ready
+    /// names the index its NZB came from. Both are answers - "held" - that the record
+    /// would otherwise not show until each release came round to be looked at again,
+    /// which for a found release is thirty days. Nothing else is carried over, because
+    /// nothing else is known: a release written off says "no free index holds this"
+    /// without saying which indexes that was, which is the gap the record exists to
+    /// close, and those are asked again instead.
+    ///
+    /// Run once: it does nothing unless the record is empty, so it cannot replace an
+    /// answer the record has since learned for itself.
+    /// </summary>
+    internal static int CarryOverKnownIndexAnswers(ListenArrDbContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        if (context.ReleaseIndexAsks.Any())
+        {
+            return 0;
+        }
+
+        const string carried = "Carried over from the release as it stood when per-index records began.";
+        var found = context.SuggestionReleases
+            .AsNoTracking()
+            .Where(release => release.Status == SuggestionReleaseStatus.Found && release.IndexerName != null)
+            .Select(release => new
+            {
+                release.Asin,
+                release.IndexerName,
+                release.CheckedAt,
+                release.Preparation,
+                release.ResolvedVia,
+                release.PayloadFingerprint,
+                release.PreparedAt
+            })
+            .ToList();
+
+        var rows = new Dictionary<(string Key, string Kind, string Index), ReleaseIndexAsk>();
+        foreach (var release in found)
+        {
+            var key = release.Asin.Trim();
+            var indexer = release.IndexerName!.Trim();
+            if (key.Length == 0 || indexer.Length == 0)
+            {
+                continue;
+            }
+
+            rows.TryAdd((key.ToUpperInvariant(), ReleaseIndexAskKinds.Search, indexer.ToUpperInvariant()), new ReleaseIndexAsk
+            {
+                ReleaseKey = key,
+                Kind = ReleaseIndexAskKinds.Search,
+                IndexName = indexer,
+                Answer = ReleaseIndexAnswers.Held,
+                Detail = carried,
+                RecordedAt = release.CheckedAt
+            });
+
+            // Only a forum release is resolved through the chain. An indexer's own hit
+            // is "resolved via" that indexer, which is the row above said twice.
+            var via = release.ResolvedVia?.Trim();
+            if (release.Preparation == ReleasePreparationState.Ready
+                && !string.IsNullOrEmpty(via)
+                && string.Equals(indexer, "Abook.link", StringComparison.OrdinalIgnoreCase))
+            {
+                rows.TryAdd((key.ToUpperInvariant(), ReleaseIndexAskKinds.Resolve, via.ToUpperInvariant()), new ReleaseIndexAsk
+                {
+                    ReleaseKey = key,
+                    Kind = ReleaseIndexAskKinds.Resolve,
+                    IndexName = via,
+                    Answer = ReleaseIndexAnswers.Held,
+                    Subject = release.PayloadFingerprint,
+                    Detail = carried,
+                    RecordedAt = release.PreparedAt ?? release.CheckedAt
+                });
+            }
+        }
+
+        context.ReleaseIndexAsks.AddRange(rows.Values);
+        context.SaveChanges();
+        context.ChangeTracker.Clear();
+        return rows.Count;
     }
 
     /// <summary>
