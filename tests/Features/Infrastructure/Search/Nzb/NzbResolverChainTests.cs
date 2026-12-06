@@ -374,6 +374,8 @@ public sealed class NzbResolverChainTests : BaseTests
 
         Assert.True(result.Succeeded);
         Assert.Equal("https://example.test/big", result.NzbUrl);
+        // And says which of them it took, for whoever has to check the choice.
+        Assert.Same(candidates[1], result.Chosen);
     }
 
     [Fact]

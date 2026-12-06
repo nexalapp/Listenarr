@@ -292,7 +292,7 @@ namespace Listenarr.Infrastructure.Search.Nzb
             // Largest first: a release split into parts lists the collection alongside its
             // fragments, and the collection is the one worth taking.
             var best = complete.OrderByDescending(c => c.SizeBytes ?? 0).First();
-            return NzbResolverResult.Found(resolver, buildNzbUrl(best.Id), matching);
+            return NzbResolverResult.Found(resolver, buildNzbUrl(best.Id), matching) with { Chosen = best };
         }
 
         /// <summary>

@@ -266,4 +266,23 @@ public sealed class NzbSearchStringMatchTests : BaseTests
             "Harry Potter 01 - Philosopher's Stone",
             NzbSearchStringMatch.Identifier("Harry Potter 01 - Philosopher's Stone"));
     }
+
+    [Fact]
+    public void AnOutlineShowsWhichPartsOfTheCodeASubjectCarries_WithoutRepeatingThem()
+    {
+        // What a person needs when several hits pass for one post, and nothing else: the
+        // search string is what fetches the release, so it is never shown.
+        Assert.Equal(
+            "‹2›-‹3›.aaaa99.aaa [99/99] aAaa",
+            NzbSearchStringMatch.Outline("PW - JD-MF02-LTHLBB", "MF02-LTHLBB.part01.rar [01/14] yEnc"));
+
+        // A sibling in the same scheme carries the shared parts and not this book's own.
+        Assert.Equal(
+            "‹1›-AA99-AAAAAA.aaa9",
+            NzbSearchStringMatch.Outline("JD-MF02-LTHLBB", "jd-MF03-SWMPSN.par2"));
+
+        Assert.Equal(string.Empty, NzbSearchStringMatch.Outline("code", null));
+        Assert.Equal("AA-AA99-AAAAAA", NzbSearchStringMatch.Shape("JD-MF02-LTHLBB"));
+        Assert.Equal(10, NzbSearchStringMatch.Outline("code", new string('x', 400), limit: 10).Length);
+    }
 }

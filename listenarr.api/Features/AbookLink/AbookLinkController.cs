@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using Listenarr.Application.Search.AbookLink;
+using Listenarr.Application.Search.Nzb;
 using Listenarr.Application.Search.NzbKing;
 using Microsoft.AspNetCore.Mvc;
 
@@ -138,14 +139,10 @@ namespace Listenarr.Api.Features.AbookLink
                 // an API response somebody may paste into a bug report.
                 HasPassword = result.Password is { Length: > 0 },
                 Book = result.Post is null ? null : Map(new AbookCandidate(topicId, string.Empty, result.Post)),
-                Attempts = result.Resolution?.Attempts.Select(attempt => new AbookResolverAttemptResponse
-                {
-                    Resolver = attempt.Resolver,
-                    Succeeded = attempt.Succeeded,
-                    Failure = attempt.Failure?.ToString(),
-                    Detail = attempt.Detail,
-                    CandidateCount = attempt.Candidates?.Count ?? 0
-                }).ToList() ?? []
+                SearchOutline = result.Post?.SearchString is { Length: > 0 } search
+                    ? NzbSearchStringMatch.Shape(NzbSearchStringMatch.Identifier(search))
+                    : null,
+                Attempts = MapAttempts(result.Resolution, result.Post?.SearchString)
             });
         }
 
@@ -183,14 +180,7 @@ namespace Listenarr.Api.Features.AbookLink
                 PasswordSent = result.PasswordSent,
                 SendDetail = result.SendDetail,
                 Book = grab.Post is null ? null : Map(new AbookCandidate(topicId, string.Empty, grab.Post)),
-                Attempts = grab.Resolution?.Attempts.Select(attempt => new AbookResolverAttemptResponse
-                {
-                    Resolver = attempt.Resolver,
-                    Succeeded = attempt.Succeeded,
-                    Failure = attempt.Failure?.ToString(),
-                    Detail = attempt.Detail,
-                    CandidateCount = attempt.Candidates?.Count ?? 0
-                }).ToList() ?? []
+                Attempts = MapAttempts(grab.Resolution, grab.Post?.SearchString)
             });
         }
 
@@ -401,6 +391,28 @@ namespace Listenarr.Api.Features.AbookLink
             Report = result.Report.Summarise(),
             Candidates = result.Candidates.Select(Map).ToList()
         };
+
+        private static List<AbookResolverAttemptResponse> MapAttempts(NzbResolution? resolution, string? searchString) =>
+            resolution?.Attempts.Select(attempt => new AbookResolverAttemptResponse
+            {
+                Resolver = attempt.Resolver,
+                Succeeded = attempt.Succeeded,
+                Failure = attempt.Failure?.ToString(),
+                Detail = attempt.Detail,
+                CandidateCount = attempt.Candidates?.Count ?? 0,
+                Candidates = attempt.Candidates?.Select(candidate => new AbookNzbCandidateResponse
+                {
+                    SizeBytes = candidate.SizeBytes,
+                    FileCount = candidate.FileCount,
+                    Complete = candidate.Complete,
+                    PostedUtc = candidate.PostedUtc,
+                    SubjectOutline = NzbSearchStringMatch.Outline(searchString, candidate.Subject),
+                    SubjectHash = Convert.ToHexString(
+                        System.Security.Cryptography.SHA256.HashData(
+                            System.Text.Encoding.UTF8.GetBytes(candidate.Subject)))[..8],
+                    Chosen = attempt.Chosen is not null && ReferenceEquals(attempt.Chosen, candidate)
+                }).ToList() ?? []
+            }).ToList() ?? [];
 
         private static AbookCandidateResponse Map(AbookCandidate candidate) => new()
         {

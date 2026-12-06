@@ -57,6 +57,9 @@ namespace Listenarr.Application.Search.Nzb
         [GeneratedRegex(@"\s")]
         private static partial Regex AnyWhitespace();
 
+        [GeneratedRegex(@"[\p{L}\p{N}]+")]
+        private static partial Regex WordRuns();
+
         /// <summary>
         /// The part of a search string that names the upload, with any leading site prefix
         /// removed: "abook.link - CODE" gives "CODE".
@@ -143,6 +146,46 @@ namespace Listenarr.Application.Search.Nzb
             Separators()
                 .Split(value)
                 .Aggregate(string.Empty, (best, word) => word.Length > best.Length ? word : best);
+
+        /// <summary>
+        /// A subject with what it says taken out, so the hits an index returned can be
+        /// shown without repeating a search string, which is what fetches the release.
+        /// A word of the identifier becomes its position in it, any other letter "a" or
+        /// "A", any digit "9", and punctuation is kept: "MF02-LTHLBB.part01.rar" against
+        /// "JD-MF02-LTHLBB" reads "‹2›-‹3›.aaaa99.aaa".
+        ///
+        /// <para>
+        /// That is enough to see what matters when several hits pass for one post:
+        /// which parts of the code each subject carries, and whether the subjects are
+        /// laid out alike.
+        /// </para>
+        /// </summary>
+        public static string Outline(string? searchString, string? subject, int limit = 120)
+        {
+            if (string.IsNullOrEmpty(subject))
+            {
+                return string.Empty;
+            }
+
+            var wanted = Separators().Split(Identifier(searchString)).Where(word => word.Length > 0).ToList();
+            var outline = new System.Text.StringBuilder();
+            var position = 0;
+            foreach (Match word in WordRuns().Matches(subject))
+            {
+                outline.Append(subject, position, word.Index - position);
+                var index = wanted.FindIndex(w => w.Equals(word.Value, StringComparison.OrdinalIgnoreCase));
+                outline.Append(index >= 0 ? $"‹{index + 1}›" : Shape(word.Value));
+                position = word.Index + word.Length;
+            }
+
+            outline.Append(subject, position, subject.Length - position);
+            return outline.Length > limit ? outline.ToString(0, limit) : outline.ToString();
+        }
+
+        /// <summary>A value's letters and digits replaced by "a", "A" and "9".</summary>
+        public static string Shape(string? value) =>
+            string.Concat((value ?? string.Empty).Select(c =>
+                char.IsDigit(c) ? '9' : char.IsLetter(c) ? (char.IsUpper(c) ? 'A' : 'a') : c));
 
         /// <summary>The hits that are the named release, in their original order.</summary>
         public static IReadOnlyList<NzbCandidate> Filter(

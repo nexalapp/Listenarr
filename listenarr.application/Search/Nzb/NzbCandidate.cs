@@ -105,6 +105,13 @@ namespace Listenarr.Application.Search.Nzb
         /// </summary>
         public bool Asked { get; init; } = true;
 
+        /// <summary>
+        /// The hit the NZB was taken from. Kept beside the list it was chosen out of
+        /// because, where several hits pass for one post, which of them was taken is
+        /// the whole question - and the URL alone names it only to the index.
+        /// </summary>
+        public NzbCandidate? Chosen { get; init; }
+
         public static NzbResolverResult Found(string resolver, string nzbUrl, IReadOnlyList<NzbCandidate> candidates) =>
             new(resolver, true, nzbUrl, candidates);
 

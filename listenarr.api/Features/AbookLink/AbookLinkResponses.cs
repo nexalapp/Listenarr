@@ -61,6 +61,25 @@ namespace Listenarr.Api.Features.AbookLink
         public string? Failure { get; set; }
         public string? Detail { get; set; }
         public int CandidateCount { get; set; }
+
+        /// <summary>The hits that passed for this post, so the choice among them can be seen.</summary>
+        public List<AbookNzbCandidateResponse> Candidates { get; set; } = new();
+    }
+
+    /// <summary>
+    /// One hit an index returned for a post's search string. The subject is given as an
+    /// outline and a short hash, never as itself: it carries the search string, and that
+    /// is what fetches the release.
+    /// </summary>
+    public sealed class AbookNzbCandidateResponse
+    {
+        public long? SizeBytes { get; set; }
+        public int? FileCount { get; set; }
+        public bool? Complete { get; set; }
+        public DateTime? PostedUtc { get; set; }
+        public string SubjectOutline { get; set; } = string.Empty;
+        public string SubjectHash { get; set; } = string.Empty;
+        public bool Chosen { get; set; }
     }
 
     public sealed class AbookGrabResponse
@@ -73,6 +92,9 @@ namespace Listenarr.Api.Features.AbookLink
         public bool WorthRetrying { get; set; }
         public string? NzbUrl { get; set; }
         public bool HasPassword { get; set; }
+
+        /// <summary>The search string's outline - "AA-AA99-AAAAAA" - and never the string.</summary>
+        public string? SearchOutline { get; set; }
         public AbookCandidateResponse? Book { get; set; }
         public List<AbookResolverAttemptResponse> Attempts { get; set; } = new();
     }
