@@ -8,6 +8,7 @@
  * (at your option) any later version.
  */
 using System.Net;
+using Listenarr.Application.Downloads.Blocklist;
 using Listenarr.Infrastructure.Configuration;
 using Listenarr.Infrastructure.Persistence.Repositories;
 using Microsoft.Extensions.Configuration;
@@ -97,6 +98,7 @@ internal static class DownloadRegistrationExtensions
         services.AddScoped<IDownloadRepository, EfDownloadRepository>();
         services.AddScoped<IDownloadProcessingJobRepository, EfDownloadProcessingJobRepository>();
         services.AddScoped<IReleaseBlocklistRepository, EfReleaseBlocklistRepository>();
+        services.AddScoped<IReleaseUnblockService, ReleaseUnblockService>();
         services.AddScoped<IDownloadHistoryRepository, DownloadHistoryRepository>();
         services.AddScoped<IImportFinalizationService, ImportFinalizationService>();
         services.AddSingleton<IDownloadReferenceProtector, DataProtectionDownloadReferenceProtector>();

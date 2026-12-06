@@ -37,6 +37,9 @@ namespace Listenarr.Application.Downloads.Contracts.Repositories
         /// <summary>The most recent blocks, newest first, for a person reading the list.</summary>
         Task<List<BlockedRelease>> GetRecentAsync(int limit, CancellationToken ct = default);
 
+        /// <summary>One block by its id, or null. Read before lifting it, to know whose book it was.</summary>
+        Task<BlockedRelease?> FindAsync(int id, CancellationToken ct = default);
+
         /// <summary>Unblocks one release, so it can be grabbed again.</summary>
         Task<bool> DeleteAsync(int id, CancellationToken ct = default);
 

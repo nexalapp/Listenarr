@@ -58,6 +58,44 @@ namespace Listenarr.Tests.Features.Infrastructure.Persistence
         }
 
         [Fact]
+        public async Task ASecondPostingUnderTheSameTitleIsBlockedInItsOwnRight()
+        {
+            // Invisible Monsters, listed four times under one title. The search tells
+            // them apart by size, so the block has to as well - or the 69MB one is
+            // taken, fails, is "already blocked", and is taken again six minutes later.
+            const string title = "Chuck Palahniuk - Invisible Monsters (NMR 32 kbps)";
+            await Blocklist.AddAsync(Entry(1, title, sizeBytes: 34_647_000));
+            await Blocklist.AddAsync(Entry(1, title, sizeBytes: 72_351_000));
+
+            var blocks = new ReleaseBlocklist(await Blocklist.GetForAudiobookAsync(1));
+
+            Assert.Equal(2, blocks.Count);
+            Assert.True(blocks.IsBlocked(title, null, 34_647_000));
+            Assert.True(blocks.IsBlocked(title, null, 72_351_000));
+            Assert.False(blocks.IsBlocked(title, null, 106_954_000));
+        }
+
+        [Fact]
+        public async Task TheSamePostingAtAnotherIndexersSizeIsStillOneBlock()
+        {
+            const string title = "W.E.B. Griffin - The Corps Bk 9 - Under Fire";
+            var first = await Blocklist.AddAsync(Entry(1, title, sizeBytes: 1_127_219_200));
+            var second = await Blocklist.AddAsync(Entry(1, title, sizeBytes: 1_250_982_000));
+
+            Assert.Equal(first.Id, second.Id);
+            Assert.Single(await Blocklist.GetForAudiobookAsync(1));
+        }
+
+        [Fact]
+        public async Task ABlockIsFoundByItsId()
+        {
+            var block = await Blocklist.AddAsync(Entry(4, "Dune M4B"));
+
+            Assert.Equal(4, (await Blocklist.FindAsync(block.Id))?.AudiobookId);
+            Assert.Null(await Blocklist.FindAsync(block.Id + 1));
+        }
+
+        [Fact]
         public async Task ABlockCanBeLifted()
         {
             var entry = await Blocklist.AddAsync(Entry(1, "Dune M4B"));
@@ -143,13 +181,13 @@ namespace Listenarr.Tests.Features.Infrastructure.Persistence
             return download;
         }
 
-        private static BlockedRelease Entry(int audiobookId, string title) => new()
+        private static BlockedRelease Entry(int audiobookId, string title, long sizeBytes = 1_000) => new()
         {
             AudiobookId = audiobookId,
             ReleaseTitle = title,
             Fingerprint = BlockedReleaseMatch.Fingerprint(title),
             Reason = DownloadFailureReason.Health,
-            SizeBytes = 1_000
+            SizeBytes = sizeBytes
         };
     }
 }

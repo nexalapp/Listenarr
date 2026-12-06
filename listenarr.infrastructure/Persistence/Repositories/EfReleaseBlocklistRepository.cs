@@ -37,10 +37,22 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
             // Two grabs of one release can be in flight at once - a failure that starts a
             // search, and the search's own grab arriving before the first row is written.
             // Both end at the same block, and that is one block.
-            var existing = await db.BlockedReleases.FirstOrDefaultAsync(
-                blocked => blocked.AudiobookId == entry.AudiobookId &&
-                    blocked.Fingerprint == entry.Fingerprint,
-                ct);
+            //
+            // "The same release" has to mean here what it means to the search, which is
+            // BlockedReleaseMatch: the title *and* a size within tolerance. This used to
+            // compare the title alone, so a second posting under one title and another
+            // size could never be blocked - the search saw a different release and took
+            // it, the failure saw the same one and recorded nothing. Measured 2026-12-06:
+            // Invisible Monsters is listed four times under one title at 33, 69, 70 and
+            // 102MB. The 33MB one was blocked on 11-11, and the 69MB one was then sent to
+            // the download client 3,279 times, once every six minutes for 23 days.
+            var sameTitle = await db.BlockedReleases
+                .Where(blocked => blocked.AudiobookId == entry.AudiobookId &&
+                    blocked.Fingerprint == entry.Fingerprint)
+                .ToListAsync(ct);
+            var existing = sameTitle.FirstOrDefault(blocked =>
+                entry.Fingerprint.Length == 0 ||
+                BlockedReleaseMatch.Matches(blocked, entry.ReleaseTitle, entry.ReleaseId, entry.SizeBytes ?? 0));
             if (existing != null)
             {
                 return existing;
@@ -58,6 +70,9 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
                 .OrderByDescending(blocked => blocked.BlockedAt)
                 .Take(Math.Clamp(limit, 1, 500))
                 .ToListAsync(ct);
+
+        public Task<BlockedRelease?> FindAsync(int id, CancellationToken ct = default) =>
+            db.BlockedReleases.AsNoTracking().FirstOrDefaultAsync(blocked => blocked.Id == id, ct);
 
         public async Task<bool> DeleteAsync(int id, CancellationToken ct = default)
         {

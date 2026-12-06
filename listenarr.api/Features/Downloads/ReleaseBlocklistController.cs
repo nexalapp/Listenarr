@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+using Listenarr.Application.Downloads.Blocklist;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Listenarr.Api.Features.Downloads;
@@ -32,6 +33,7 @@ namespace Listenarr.Api.Features.Downloads;
 [Tags("Downloads")]
 public class ReleaseBlocklistController(
     IReleaseBlocklistRepository blocklist,
+    IReleaseUnblockService unblock,
     ILogger<ReleaseBlocklistController> logger) : ControllerBase
 {
     /// <summary>The most recently blocked releases, newest first (at most 500).</summary>
@@ -52,7 +54,7 @@ public class ReleaseBlocklistController(
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Unblock(int id, CancellationToken cancellationToken = default)
     {
-        if (!await blocklist.DeleteAsync(id, cancellationToken))
+        if (!await unblock.UnblockAsync(id, cancellationToken))
         {
             return NotFound(new { error = "Blocked release not found", id });
         }
@@ -70,7 +72,7 @@ public class ReleaseBlocklistController(
         int audiobookId,
         CancellationToken cancellationToken = default)
     {
-        var removed = await blocklist.DeleteForAudiobookAsync(audiobookId, cancellationToken);
+        var removed = await unblock.UnblockAudiobookAsync(audiobookId, cancellationToken);
         logger.LogInformation(
             "Unblocked {Count} release(s) for audiobook {AudiobookId} at the operator's request",
             removed,
