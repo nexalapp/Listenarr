@@ -26,6 +26,7 @@ const api = vi.hoisted(() => ({
   getAutoGrabSettings: vi.fn(),
   saveAutoGrabSettings: vi.fn(),
   getDiscoverSections: vi.fn(),
+  getIndexCoverage: vi.fn().mockResolvedValue([]),
 }))
 
 vi.mock('@/services/api', () => ({ apiService: api }))

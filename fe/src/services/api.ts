@@ -72,6 +72,7 @@ import type {
   AbookThankBudget,
   AcquisitionQueue,
   AcquisitionQueuePage,
+  IndexCoverage,
   BackgroundTask,
   WorkLane,
   JobPriorityOrder,
@@ -538,6 +539,14 @@ class ApiService {
    */
   async getAcquisitionQueue(): Promise<AcquisitionQueue> {
     return this.request<AcquisitionQueue>('/autograb/queue')
+  }
+
+  /**
+   * Which index has been asked about how many releases, and what each said. Reads the
+   * stored record only: nothing is asked of any index to answer it.
+   */
+  async getIndexCoverage(): Promise<IndexCoverage[]> {
+    return this.request<IndexCoverage[]>('/autograb/indexes')
   }
 
   /** One page of a list's coming books, for the queue table's infinite scroll. */

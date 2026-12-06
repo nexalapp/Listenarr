@@ -152,7 +152,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
             Written("B-waiting", ReleasePreparationState.NotPrepared, checkedAt: Now);
             Written("B-gone", ReleasePreparationState.Unresolvable, checkedAt: Now, status: SuggestionReleaseStatus.NotFound);
 
-            Assert.Equal(2, await Build().ReopenUnaskedAsync(2));
+            Assert.Equal(2, await Build().ReopenUnrecordedAsync(2));
 
             Assert.Equal(ReleasePreparationState.NotPrepared, _releases["B-new"].Preparation);
             Assert.Equal(ReleasePreparationState.NotPrepared, _releases["B-mid"].Preparation);
@@ -169,7 +169,35 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
             _settings.PrepareReleasesEnabled = false;
 
             Assert.Equal(0, await Build().ReopenUnaskedAsync(10));
+            Assert.Equal(0, await Build().ReopenUnrecordedAsync(10));
             Assert.Equal(ReleasePreparationState.Unresolvable, _releases["B1"].Preparation);
+        }
+
+        [Fact]
+        public async Task AReleaseGivenUpOnBeforeTheRecordBegan_IsOnlyPutBackWhenAskedFor()
+        {
+            // Nothing says which indexes were asked, which is not the same as knowing
+            // one was missed - and on the first day this was every release written off.
+            Written("B1", ReleasePreparationState.Unresolvable, checkedAt: Now);
+            var service = Build();
+
+            Assert.Equal(0, await service.ReopenUnaskedAsync(10));
+            Assert.Equal(ReleasePreparationState.Unresolvable, _releases["B1"].Preparation);
+
+            Assert.Equal(1, await service.ReopenUnrecordedAsync(10));
+            Assert.Equal(ReleasePreparationState.NotPrepared, _releases["B1"].Preparation);
+            Assert.Equal(ReleasePreparationService.ReopenedUnrecordedDetail, _releases["B1"].PreparationDetail);
+        }
+
+        [Fact]
+        public async Task AskingForTheUnrecorded_LeavesAloneWhatTheRecordAlreadyCovers()
+        {
+            Found("B1", topicId: 7);
+            NotResolvedBy(7, NzbResolverResult.Failed("NZBIndex", NzbResolutionFailure.NotIndexed, "Nothing."));
+            var service = Build();
+            Assert.Equal(ReleasePreparationState.Unresolvable, await service.PrepareAsync("B1"));
+
+            Assert.Equal(0, await service.ReopenUnrecordedAsync(10));
         }
 
         [Fact]

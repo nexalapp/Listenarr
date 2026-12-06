@@ -64,6 +64,13 @@ namespace Listenarr.Application.Audiobooks.Suggestions
         /// many. See <see cref="ReleasePreparationService.ReopenUnaskedAsync"/>.
         /// </summary>
         Task<int> ReopenUnaskedAsync(int limit, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Puts back up to <paramref name="limit"/> releases given up on before any
+        /// record was kept of which indexes were asked. Only ever on request. See
+        /// <see cref="ReleasePreparationService.ReopenUnrecordedAsync"/>.
+        /// </summary>
+        Task<int> ReopenUnrecordedAsync(int limit, CancellationToken cancellationToken = default);
     }
 
     public sealed partial class ReleasePreparationService(

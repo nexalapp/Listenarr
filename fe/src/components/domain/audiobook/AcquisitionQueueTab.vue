@@ -198,6 +198,8 @@
       </table>
       <p v-else class="aq-empty">Nothing is waiting: every book has been asked about and taken.</p>
     </section>
+
+    <IndexCoveragePanel />
   </div>
 </template>
 
@@ -208,6 +210,7 @@ import { apiService } from '@/services/api'
 import { useToast } from '@/services/toastService'
 import { describeApiError } from '@/utils/apiError'
 import { useAutoGrabStore } from '@/stores/autoGrab'
+import IndexCoveragePanel from '@/components/domain/audiobook/IndexCoveragePanel.vue'
 import type { AcquisitionQueue, AcquisitionQueueBook } from '@/types'
 
 /**

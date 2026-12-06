@@ -1231,6 +1231,28 @@ export interface AcquisitionQueuePage {
   books: AcquisitionQueueBook[]
 }
 
+/**
+ * What one index has been asked, over every release it could be asked about. Each
+ * count is releases, by the latest answer the index gave.
+ */
+export interface IndexCoverage {
+  /** Which question: finding the book ("Search") or fetching a forum post's NZB ("Resolve"). */
+  kind: 'Search' | 'Resolve'
+  indexName: string
+  /** Whether it is asked today: an enabled indexer, or an index in the resolver chain. */
+  inUse: boolean
+  held: number
+  notHeld: number
+  incomplete: number
+  pastRetention: number
+  unreachable: number
+  notAsked: number
+  /** Releases it could be asked about and has no record for at all. */
+  neverAsked: number
+  /** When it last had anything recorded, or null when it never has. */
+  latest: string | null
+}
+
 export interface AcquisitionQueue {
   /** Whether auto-grab is switched on at all. */
   enabled: boolean

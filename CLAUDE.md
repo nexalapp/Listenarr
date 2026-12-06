@@ -415,7 +415,11 @@ A release that is given up on is written a row for *every* index in the chain,
 thing only: the index arrived afterwards. `ReopenUnaskedAsync` looks for exactly that
 and puts the release back to be resolved - twenty every half hour, because each is a
 post read at the forum - and since the pass that follows writes the missing rows, a
-release comes back for a new index once and not on every pass. A record that nothing
+release comes back for a new index once and not on every pass. A release with no rows
+at all is *not* put back by that: it was given up on before anything was written down,
+which is every release written off before 2026-12-06 - some 3,400 - and "unknown" is
+not "known to be incomplete". Those gain their rows at their own thirty-day check, or
+sooner through `POST /autograb/indexes/reopen-unrecorded`, by hand. A record that nothing
 was learned never overwrites an answer about the same payload: "NZBKing does not hold
 this" was bought with a token and must survive the next pass on which NZBKing may not
 be asked. `GET /api/v1/autograb/indexes` is the count per index, and

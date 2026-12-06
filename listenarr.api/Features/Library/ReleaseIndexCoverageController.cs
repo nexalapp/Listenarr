@@ -36,8 +36,11 @@ namespace Listenarr.Api.Features.Library
     [Tags("AutoGrab")]
     public sealed class ReleaseIndexCoverageController(
         IReleaseIndexCoverageService coverage,
-        IReleaseIndexAskRepository asks) : ControllerBase
+        IReleaseIndexAskRepository asks,
+        IReleasePreparationService preparation) : ControllerBase
     {
+        private const int MaxReopen = 100;
+
         /// <summary>Every index, and how many releases it has given each answer about.</summary>
         [HttpGet]
         public async Task<ActionResult<IReadOnlyList<ReleaseIndexCoverage>>> Get(CancellationToken cancellationToken) =>
@@ -61,6 +64,23 @@ namespace Listenarr.Api.Features.Library
             }
 
             return Ok(await coverage.ListAsync(kind, index.Trim(), answer, limit, cancellationToken));
+        }
+
+        /// <summary>
+        /// Puts back releases that were given up on before the record began, newest
+        /// first, to be asked about again. Each is a post read at the forum, so it is
+        /// done on request and a few at a time, never on a timer.
+        /// </summary>
+        [HttpPost("reopen-unrecorded")]
+        public async Task<ActionResult> ReopenUnrecorded(
+            [FromQuery] int limit = 20, CancellationToken cancellationToken = default)
+        {
+            if (limit is < 1 or > MaxReopen)
+            {
+                return BadRequest(new { message = $"Ask for between 1 and {MaxReopen} at a time." });
+            }
+
+            return Ok(new { reopened = await preparation.ReopenUnrecordedAsync(limit, cancellationToken) });
         }
 
         /// <summary>Everything recorded for one release, by its key.</summary>

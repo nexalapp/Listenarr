@@ -31,6 +31,9 @@ namespace Listenarr.Application.Audiobooks.Suggestions
         /// <summary>What a release put back for an index it has never been asked of says of itself.</summary>
         public const string ReopenedDetail = "Asked again: an index now in use has never been asked about this release.";
 
+        public const string ReopenedUnrecordedDetail =
+            "Asked again: nothing recorded which indexes had been asked about this release.";
+
         /// <summary>
         /// Writes down what this attempt learned of each index.
         ///
@@ -99,8 +102,29 @@ namespace Listenarr.Application.Audiobooks.Suggestions
         /// not mean three thousand of those in an afternoon. A release blocked for its
         /// own failure is left alone - no index changes that.
         /// </para>
+        ///
+        /// <para>
+        /// A release with no record at all is not one of these. It was given up on
+        /// before anything was written down, so which indexes were asked is unknown,
+        /// not known to be incomplete - and on the day the record began that was every
+        /// release ever written off. Those wait for their own next check, which writes
+        /// their rows, unless <see cref="ReopenUnrecordedAsync"/> is asked for by hand.
+        /// </para>
         /// </summary>
-        public async Task<int> ReopenUnaskedAsync(int limit, CancellationToken cancellationToken = default)
+        public Task<int> ReopenUnaskedAsync(int limit, CancellationToken cancellationToken = default) =>
+            ReopenAsync(limit, (recorded, indexes) => recorded > 0 && recorded < indexes, ReopenedDetail, cancellationToken);
+
+        /// <summary>
+        /// Puts back releases given up on before the record began, so that they are
+        /// asked about again and the record says what each index holds. Never run on a
+        /// timer: it is as many forum reads as it is given, for answers that will
+        /// mostly be the ones already had.
+        /// </summary>
+        public Task<int> ReopenUnrecordedAsync(int limit, CancellationToken cancellationToken = default) =>
+            ReopenAsync(limit, (recorded, _) => recorded == 0, ReopenedUnrecordedDetail, cancellationToken);
+
+        private async Task<int> ReopenAsync(
+            int limit, Func<int, int, bool> due, string reason, CancellationToken cancellationToken)
         {
             if (asks is null || chain is null || limit <= 0 || chain.IndexNames.Count == 0)
             {
@@ -123,7 +147,7 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                         release.IndexerName, AutoGrabCandidate.AbookLinkIndexerName, StringComparison.OrdinalIgnoreCase)
                     && release.PreparationDetail?.StartsWith(
                         ReleaseUnblockService.BlockedDetailPrefix, StringComparison.Ordinal) != true
-                    && recorded.GetValueOrDefault(release.Asin.Trim()) < indexes.Count)
+                    && due(recorded.GetValueOrDefault(release.Asin.Trim()), indexes.Count))
                 // The newest first: what was posted lately is likeliest to be on an index still.
                 .OrderByDescending(release => release.CheckedAt)
                 .Take(limit)
@@ -132,15 +156,15 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             foreach (var release in unasked)
             {
                 release.Preparation = ReleasePreparationState.NotPrepared;
-                release.PreparationDetail = ReopenedDetail;
+                release.PreparationDetail = reason;
                 await store.SaveAsync(release, cancellationToken);
             }
 
             if (unasked.Count > 0)
             {
                 logger.LogInformation(
-                    "Put {Count} release(s) back to be resolved: an index in use ({Indexes}) has never been asked about them",
-                    unasked.Count, string.Join(", ", indexes));
+                    "Put {Count} release(s) back to be resolved against {Indexes}. {Reason}",
+                    unasked.Count, string.Join(", ", indexes), reason);
             }
 
             return unasked.Count;
