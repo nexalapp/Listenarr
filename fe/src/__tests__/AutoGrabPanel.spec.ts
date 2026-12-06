@@ -93,10 +93,10 @@ describe('AutoGrabPanel', () => {
     api.saveApplicationSettings.mockImplementation(async (next: unknown) => next)
     api.wakeQueue.mockImplementation(async () => ({
       woken: true,
-      message: 'The queue is working through its list; it will pick up anything new on its next pass.',
+      message:
+        'The queue is working through its list; it will pick up anything new on its next pass.',
     }))
   })
-
 
   it('names a chart category from the preview, which is where its name is known', async () => {
     const wrapper = await openPanel()
@@ -114,8 +114,6 @@ describe('AutoGrabPanel', () => {
     expect(api.wakeQueue).not.toHaveBeenCalled()
   })
 
-
-
   it('lets the metered index be allowed for the automatic preparation', async () => {
     const wrapper = await openPanel()
 
@@ -131,6 +129,24 @@ describe('AutoGrabPanel', () => {
     }
     expect(saved.prepareReleasesMayUseMeteredIndexes).toBe(true)
     // Turning the spending on must not turn anything else on or off.
+    expect(saved.prepareReleasesEnabled).toBe(true)
+  })
+
+  it('switches NZBKing off altogether, and changes nothing else in doing so', async () => {
+    const wrapper = await openPanel()
+
+    const nzbKing = wrapper.findAll('.autograb-prepare input')[2]!
+    // On unless someone turned it off: a server that has never heard of the setting says nothing.
+    expect((nzbKing.element as HTMLInputElement).checked).toBe(true)
+
+    await nzbKing.setValue(false)
+    await flushPromises()
+
+    const saved = api.saveApplicationSettings.mock.calls.at(-1)![0] as {
+      nzbKingEnabled: boolean
+      prepareReleasesEnabled: boolean
+    }
+    expect(saved.nzbKingEnabled).toBe(false)
     expect(saved.prepareReleasesEnabled).toBe(true)
   })
 

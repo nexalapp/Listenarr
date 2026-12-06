@@ -148,6 +148,8 @@ public class SqliteMigrationSchemaTests : BaseTests
         "20261127150203_AddGateImportOnCompleteness";
     private const string ReleaseIndexAsksMigrationId =
         "20261206184427_AddReleaseIndexAsks";
+    private const string NzbKingSwitchAndLastAskedAtMigrationId =
+        "20261206202027_AddNzbKingSwitchAndLastAskedAt";
 
     private static (SqliteConnection Connection, ListenArrDbContext Context)
         CreateMigratedSqliteContext()
@@ -321,7 +323,8 @@ public class SqliteMigrationSchemaTests : BaseTests
                 NzbKingKeyBackoffMigrationId,
                 NzbKingRefusingSinceMigrationId,
                 GateImportOnCompletenessMigrationId,
-                ReleaseIndexAsksMigrationId
+                ReleaseIndexAsksMigrationId,
+                NzbKingSwitchAndLastAskedAtMigrationId
             ],
             postCanary);
         Assert.Contains("20251124102000_AddMoveJobSourcePath", applied);

@@ -57,7 +57,8 @@ namespace Listenarr.Application.Audiobooks.Suggestions
         string Answer,
         string? Detail,
         DateTime? RecordedAt,
-        int Asks);
+        int Asks,
+        DateTime? LastAskedAt = null);
 
     /// <summary>Reads the per-index record as the questions a person asks of it.</summary>
     public interface IReleaseIndexCoverageService
@@ -162,7 +163,8 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                         pair.Row?.Answer ?? NeverAsked,
                         pair.Row?.Detail,
                         pair.Row?.RecordedAt,
-                        pair.Row?.Asks ?? 0))
+                        pair.Row?.Asks ?? 0,
+                        pair.Row?.LastAskedAt))
             ];
         }
 

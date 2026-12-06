@@ -273,6 +273,8 @@ namespace Listenarr.Domain.Configuration
         // index and left for a grab the user asks for, which may still spend one.
         // Thanking and the free indexes are unaffected either way.
         public bool PrepareReleasesMayUseMeteredIndexes { get; set; } = false;
+        // Off: nothing is sent to NZBKing by any path - search, keep-alive or NZB fetch.
+        public bool NzbKingEnabled { get; set; } = true;
 
         /// <summary>
         /// How many times an hour Listenarr may press abook.link's thank button. The

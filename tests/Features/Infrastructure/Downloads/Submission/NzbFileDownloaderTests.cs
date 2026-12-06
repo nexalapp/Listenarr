@@ -92,6 +92,22 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Submission
         }
 
         [Fact]
+        public async Task SwitchedOffAltogether_NothingIsFetchedFromIt_WhateverElseIsAllowed()
+        {
+            var harness = new Harness(meteredAllowed: true);
+            harness.Settings.NzbKingEnabled = false;
+
+            var refused = await Assert.ThrowsAsync<DownloadClientSubmissionException>(
+                () => harness.Downloader.DownloadAsync(OnNzbKing, null));
+
+            Assert.Empty(harness.Requested);
+            Assert.Contains("NZBKing is switched off", refused.Message);
+
+            // And it is NZBKing that is off, not fetching.
+            Assert.NotEmpty(await harness.Downloader.DownloadAsync(OnNzbIndex, null));
+        }
+
+        [Fact]
         public async Task WithTheMeteredIndexOff_EveryOtherIndexIsFetchedFromAsBefore()
         {
             var harness = new Harness(meteredAllowed: false);

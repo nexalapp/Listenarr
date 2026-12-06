@@ -50,6 +50,7 @@ namespace Listenarr.Infrastructure.Search.NzbKing
         private readonly HttpClient _httpClient;
         private readonly INzbKingTokenBudget _budget;
         private readonly NzbKingOutage _outage;
+        private readonly IConfigurationService _configuration;
         private readonly IToastService _toasts;
         private readonly TimeProvider _time;
         private readonly ILogger<NzbKingApiClient> _logger;
@@ -58,6 +59,7 @@ namespace Listenarr.Infrastructure.Search.NzbKing
             HttpClient httpClient,
             INzbKingTokenBudget budget,
             NzbKingOutage outage,
+            IConfigurationService configuration,
             IToastService toasts,
             TimeProvider time,
             ILogger<NzbKingApiClient> logger)
@@ -65,6 +67,7 @@ namespace Listenarr.Infrastructure.Search.NzbKing
             _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
             _budget = budget ?? throw new ArgumentNullException(nameof(budget));
             _outage = outage ?? throw new ArgumentNullException(nameof(outage));
+            _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
             _toasts = toasts ?? throw new ArgumentNullException(nameof(toasts));
             _time = time ?? throw new ArgumentNullException(nameof(time));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -84,7 +87,7 @@ namespace Listenarr.Infrastructure.Search.NzbKing
             NzbKingAccessPurpose purpose,
             CancellationToken ct = default)
         {
-            if (NotAnswering() is { } resting)
+            if (await NotAnsweringAsync() is { } resting)
             {
                 return resting;
             }
@@ -108,8 +111,25 @@ namespace Listenarr.Infrastructure.Search.NzbKing
         /// pool offered next, so an outage worked its way through every key in turn.
         /// </para>
         /// </summary>
-        private NzbKingApiResult? NotAnswering()
+        public const string SwitchedOffReason = "NZBKing is switched off in settings, so nothing was sent to it.";
+
+        /// <summary>
+        /// Whether NZBKing has been switched off altogether. Asked here, by the one class
+        /// every request to it goes through, so that "off" does not depend on each caller
+        /// remembering: the setting that keeps background work away from a metered index
+        /// never stopped a grab made by hand, and with the site offline since 2026-11-30
+        /// those went on asking it.
+        /// </summary>
+        public async Task<bool> IsSwitchedOffAsync() =>
+            (await _configuration.GetApplicationSettingsAsync())?.NzbKingEnabled == false;
+
+        private async Task<NzbKingApiResult?> NotAnsweringAsync()
         {
+            if (await IsSwitchedOffAsync())
+            {
+                return new NzbKingApiResult(false, null, SwitchedOffReason);
+            }
+
             var verdict = _outage.Check(_time.GetUtcNow().UtcDateTime);
             return verdict.MayAsk ? null : new NzbKingApiResult(false, null, verdict.Reason);
         }
@@ -144,7 +164,7 @@ namespace Listenarr.Infrastructure.Search.NzbKing
             // high on a single key.
             const int MaxKeysPerSearch = 2;
 
-            if (NotAnswering() is { } resting)
+            if (await NotAnsweringAsync() is { } resting)
             {
                 return resting;
             }

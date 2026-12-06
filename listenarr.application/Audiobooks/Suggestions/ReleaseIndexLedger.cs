@@ -152,6 +152,7 @@ namespace Listenarr.Application.Audiobooks.Suggestions
 
                 // It was asked again and did not answer: the answer stands, the request counts.
                 held.Asks++;
+                held.LastAskedAt = incoming.LastAskedAt ?? incoming.RecordedAt;
                 return true;
             }
 
@@ -159,7 +160,12 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             held.Subject = incoming.Subject ?? held.Subject;
             held.Detail = incoming.Detail;
             held.RecordedAt = incoming.RecordedAt;
-            held.Asks += ReleaseIndexAnswers.WasAsked(incoming.Answer) ? 1 : 0;
+            if (ReleaseIndexAnswers.WasAsked(incoming.Answer))
+            {
+                held.Asks++;
+                held.LastAskedAt = incoming.LastAskedAt ?? incoming.RecordedAt;
+            }
+
             return true;
         }
 
@@ -176,6 +182,7 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                     ? null
                     : detail.Length > DetailLength ? detail[..DetailLength] : detail,
                 RecordedAt = now,
+                LastAskedAt = ReleaseIndexAnswers.WasAsked(answer) ? now : null,
                 Asks = ReleaseIndexAnswers.WasAsked(answer) ? 1 : 0
             };
     }

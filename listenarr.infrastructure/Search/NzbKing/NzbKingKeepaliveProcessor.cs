@@ -54,6 +54,15 @@ namespace Listenarr.Infrastructure.Search.NzbKing
             var indexers = scope.ServiceProvider.GetRequiredService<IIndexerRepository>();
             var client = scope.ServiceProvider.GetRequiredService<NzbKingApiClient>();
 
+            if (await client.IsSwitchedOffAsync())
+            {
+                // Keys NZBKing would delete for a month's disuse are not kept alive while
+                // it is off. That is the cost of "nothing is sent", and it is said here
+                // once a cycle so the reason a key lapsed can be found.
+                _logger.LogInformation("NZBKing is switched off in settings, so no key was touched to keep it alive");
+                return;
+            }
+
             var now = _timeProvider.GetUtcNow().UtcDateTime;
             var keysByFingerprint = await BuildKeyLookupAsync(indexers, cancellationToken);
 

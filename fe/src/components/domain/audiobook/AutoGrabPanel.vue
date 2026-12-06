@@ -92,6 +92,17 @@
               </small>
             </span>
           </label>
+          <label>
+            <input type="checkbox" :checked="nzbKingEnabled" @change="setNzbKingEnabled" />
+            <span>
+              Use NZBKing at all
+              <small>
+                Off, nothing is sent to NZBKing by any route: not a grab you ask for, not the daily
+                touch that keeps its keys alive, not the fetch of an NZB it found earlier. NZBKing
+                deletes a key left unused for a month, so off for long is off for good.
+              </small>
+            </span>
+          </label>
         </div>
 
         <div class="autograb-preview">
@@ -166,6 +177,8 @@ const prepareMetered = computed(
   () => appSettings.value?.prepareReleasesMayUseMeteredIndexes ?? false,
 )
 
+const nzbKingEnabled = computed(() => appSettings.value?.nzbKingEnabled ?? true)
+
 const intervalMinutes = computed(() => store.settings?.intervalMinutes ?? 60)
 
 const withBooks = computed(() =>
@@ -228,6 +241,10 @@ function setPrepareMetered(event: Event) {
   return savePrepare({
     prepareReleasesMayUseMeteredIndexes: (event.target as HTMLInputElement).checked,
   })
+}
+
+function setNzbKingEnabled(event: Event) {
+  return savePrepare({ nzbKingEnabled: (event.target as HTMLInputElement).checked })
 }
 
 function close() {

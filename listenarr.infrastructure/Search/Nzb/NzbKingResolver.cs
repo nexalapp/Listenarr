@@ -66,6 +66,16 @@ namespace Listenarr.Infrastructure.Search.Nzb
 
         public async Task<NzbResolverResult> ResolveAsync(string searchString, CancellationToken ct = default)
         {
+            if (await _client.IsSwitchedOffAsync())
+            {
+                // Not an answer about the release, and said as such: it stays waiting on
+                // this index instead of being written off by one that was never asked.
+                return NzbResolverResult.Failed(Name, NzbResolutionFailure.NotAsked,
+                    "NZBKing is switched off in settings, so it was not asked. It may still hold this release.")
+                    with
+                { Asked = false };
+            }
+
             IReadOnlyList<string> apiKeys = ApiKey is { Length: > 0 } overridden
                 ? [overridden]
                 : await NzbKingConfiguredKeys.CollectAsync(_indexers, ct);

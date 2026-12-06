@@ -841,6 +841,8 @@ export interface ApplicationSettings {
   prepareReleasesEnabled?: boolean
   /** Whether that automatic preparation may spend an NZBKing token. */
   prepareReleasesMayUseMeteredIndexes?: boolean
+  /** False stops every request to NZBKing: searches, key keep-alives and NZB fetches. */
+  nzbKingEnabled?: boolean
   historyRetentionDays?: number
   // Embed the book's cover into a file that carries none
   embedCoverArtInTags?: boolean

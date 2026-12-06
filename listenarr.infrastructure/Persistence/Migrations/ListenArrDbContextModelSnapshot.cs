@@ -1771,6 +1771,9 @@ namespace Listenarr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("LastAskedAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("RecordedAt")
                         .HasColumnType("TEXT");
 
@@ -2672,6 +2675,11 @@ namespace Listenarr.Infrastructure.Persistence.Migrations
                     b.Property<string>("MultiFileNamingPattern")
                         .IsRequired()
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("NzbKingEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
 
                     b.Property<string>("OutputPath")
                         .IsRequired()

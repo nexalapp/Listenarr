@@ -191,6 +191,54 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
             Assert.Equal(Now.AddHours(1), held.RecordedAt);
         }
 
+        [Fact]
+        public void WhenItWasLastAsked_IsKeptApartFromWhenItLastAnswered()
+        {
+            // Held at noon. Asked again an hour later and no answer came: what it said
+            // stands with its own time, and the hour of the request that failed is kept too.
+            var held = Row(ReleaseIndexAnswers.Held, "fp", asks: 1);
+            held.LastAskedAt = Now;
+            var failed = Row(ReleaseIndexAnswers.Unreachable, "fp", asks: 1);
+            failed.RecordedAt = Now.AddHours(1);
+
+            ReleaseIndexLedger.Merge(held, failed);
+
+            Assert.Equal(Now, held.RecordedAt);
+            Assert.Equal(Now.AddHours(1), held.LastAskedAt);
+
+            // A pass that was not allowed to ask changes neither.
+            var passedOver = Row(ReleaseIndexAnswers.NotAsked, "fp", asks: 0);
+            passedOver.RecordedAt = Now.AddHours(2);
+            ReleaseIndexLedger.Merge(held, passedOver);
+            Assert.Equal(Now.AddHours(1), held.LastAskedAt);
+
+            // And a fresh answer moves both.
+            var answered = Row(ReleaseIndexAnswers.NotHeld, "fp", asks: 1);
+            answered.RecordedAt = Now.AddHours(3);
+            ReleaseIndexLedger.Merge(held, answered);
+            Assert.Equal(Now.AddHours(3), held.RecordedAt);
+            Assert.Equal(Now.AddHours(3), held.LastAskedAt);
+            Assert.Equal(3, held.Asks);
+        }
+
+        [Fact]
+        public void AnIndexThatWasNeverSentARequest_HasNoTimeOfAsking()
+        {
+            var rows = ReleaseIndexLedger.FromResolution(
+                "B1",
+                "fp",
+                [
+                    NzbResolverResult.Failed("NZBIndex", NzbResolutionFailure.NotIndexed, "Nothing."),
+                    NzbResolverResult.Failed("Binsearch", NzbResolutionFailure.NotIndexed, "Not asked: too old.") with { Asked = false },
+                    NzbResolverResult.Failed("NZBKing", NzbResolutionFailure.NotAsked, "Switched off.") with { Asked = false }
+                ],
+                Now);
+
+            Assert.Equal(
+                [("NZBIndex", (DateTime?)Now), ("Binsearch", null), ("NZBKing", null)],
+                rows.Select(row => (row.IndexName, row.LastAskedAt)));
+        }
+
         private static ReleaseIndexAsk Row(string answer, string? subject, int asks) => new()
         {
             ReleaseKey = "B1",

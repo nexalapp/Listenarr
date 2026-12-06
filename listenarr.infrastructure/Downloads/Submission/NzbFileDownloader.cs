@@ -100,6 +100,12 @@ public sealed class NzbFileDownloader(
     private async Task RefuseIfNzbKingMayNotBeAskedAsync()
     {
         var settings = await configuration.GetApplicationSettingsAsync();
+        if (settings?.NzbKingEnabled == false)
+        {
+            throw new DownloadClientSubmissionException(
+                "This release's NZB is on NZBKing, and NZBKing is switched off in settings, so it was not fetched.");
+        }
+
         if (settings?.PrepareReleasesMayUseMeteredIndexes != true)
         {
             throw new DownloadClientSubmissionException(

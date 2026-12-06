@@ -134,6 +134,7 @@ namespace Listenarr.Infrastructure.Persistence.Configurations
             builder.Property(e => e.SuggestionReleaseCheckConcurrency).HasDefaultValue(4);
             builder.Property(e => e.PrepareReleasesEnabled).HasDefaultValue(true);
             builder.Property(e => e.PrepareReleasesMayUseMeteredIndexes).HasDefaultValue(false);
+            builder.Property(e => e.NzbKingEnabled).HasDefaultValue(true);
 
             // Tag mappings stored as JSON. Null is meaningful and is preserved: a row
             // written before this feature existed has no mapping, and that has to read

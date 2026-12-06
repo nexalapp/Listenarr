@@ -186,6 +186,36 @@ namespace Listenarr.Api.Features.Library
         /// <param name="PerHour">How many abook.link posts may be thanked in any sixty minutes.</param>
         public sealed record ThankCeilingRequest(int PerHour);
 
+        /// <summary>Whether NZBKing may be sent anything at all.</summary>
+        [HttpGet("nzbking")]
+        public async Task<ActionResult<object>> NzbKing() =>
+            Ok(new { enabled = (await configuration.GetApplicationSettingsAsync()).NzbKingEnabled });
+
+        /// <summary>
+        /// Switches NZBKing off, or back on, and nothing else. Off means no request of
+        /// any kind reaches it - a search for a grab made by hand, the daily touch that
+        /// keeps a key alive, the fetch of an NZB it resolved earlier - which is a
+        /// different thing from the setting that keeps background work from spending its
+        /// tokens: that one never stopped a person's own grab from asking.
+        /// </summary>
+        [HttpPut("nzbking")]
+        public async Task<ActionResult<object>> SetNzbKing([FromBody] NzbKingSwitchRequest request)
+        {
+            if (request is null)
+            {
+                return BadRequest(new { message = "Say whether NZBKing is enabled." });
+            }
+
+            var settings = await configuration.GetApplicationSettingsAsync();
+            settings.NzbKingEnabled = request.Enabled;
+            await configuration.SaveApplicationSettingsAsync(settings);
+
+            return await NzbKing();
+        }
+
+        /// <param name="Enabled">False to stop every request to NZBKing.</param>
+        public sealed record NzbKingSwitchRequest(bool Enabled);
+
         [HttpGet("thanks")]
         public async Task<ActionResult<object>> Thanks(CancellationToken cancellationToken = default)
         {

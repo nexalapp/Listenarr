@@ -131,5 +131,14 @@ namespace Listenarr.Domain.Audiobooks
 
         /// <summary>How many requests about this release have gone to this index.</summary>
         public int Asks { get; set; }
+
+        /// <summary>
+        /// When a request last went to the index about this release, whatever came of it.
+        /// Apart from <see cref="RecordedAt"/>, which is when the answer held here was
+        /// given: an index asked again that does not answer leaves its earlier answer
+        /// standing, and the two times then differ. Null when it has never been asked -
+        /// passed over, ruled out by its retention, or carried over from before the record.
+        /// </summary>
+        public DateTime? LastAskedAt { get; set; }
     }
 }

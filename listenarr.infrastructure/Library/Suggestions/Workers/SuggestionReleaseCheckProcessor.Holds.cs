@@ -53,6 +53,7 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
             CancellationToken cancellationToken)
         {
             var meteredUsable = settings.PrepareReleasesMayUseMeteredIndexes
+                && settings.NzbKingEnabled
                 && !services.GetRequiredService<NzbKingOutage>().IsResting(now);
             var thanks = await services.GetRequiredService<IAbookThankBudget>().CheckAsync(cancellationToken);
             return (meteredUsable, thanks.Allowed);

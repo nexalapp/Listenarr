@@ -425,6 +425,42 @@ this" was bought with a token and must survive the next pass on which NZBKing ma
 be asked. `GET /api/v1/autograb/indexes` is the count per index, and
 `/autograb/indexes/releases?index=…&answer=NeverAsked` is the list to hand a new one.
 
+**A row keeps when the index last answered and, apart from it, when it was last asked.**
+`RecordedAt` is the time of the answer held; `LastAskedAt` is the time of the last request,
+whatever came of it. They differ exactly when it matters: an index asked again that does
+not answer leaves its earlier answer standing, and one time for both would either date a
+stale answer as fresh or lose the fact that it was tried. Null means no request has ever
+gone - passed over, ruled out by retention, or carried over from before the record. It is
+the latest of each and a count, not a log of every attempt.
+
+**"Off" for NZBKing is asked by the class every request goes through.**
+`PrepareReleasesMayUseMeteredIndexes` keeps *background* work from spending its tokens, and
+by design never stopped a grab made by hand - so with the site offline from 2026-11-30 that
+path went on asking it, about 2,800 failed requests a day until the timed backfill was
+fixed and two on a day when it had been "off" for a week. `NzbKingEnabled` is the other
+thing: nothing is sent at all. `NzbKingApiClient.IsSwitchedOffAsync` is consulted before the
+outage circuit and before a key is leased, so a search and the daily keep-alive both stop
+there and no access is recorded against a key that was never used; `NzbFileDownloader`
+refuses an NZB held on nzbking.com; the resolver reports `NotAsked`, which leaves a release
+waiting on the index instead of written off by one that was never asked. The outage circuit
+could not do this job: it lives in memory and every deploy forgets it. The cost is stated in
+the setting's own words - NZBKing deletes a key unused for a month, and the keep-alive is
+one of the things that stops.
+
+**Another book of the same upload is not this one.** A series is posted under one code and a
+number - `code_02` - and its subjects on the index are `code_01.7z`, `code_02.7z`, and so on.
+The matcher asked only for the code's longest segment, which every one of them carries, so
+thirteen hits passed for each of twelve Miss Fortune posts and `SelectBest` took the largest
+every time: one NZB went to NZBGet under twenty titles, and in November book two of Animus
+and book four of Hybrid Helix were imported as book one of each. Size cannot settle it -
+two of those books state the same 200MB and the same runtime - and nothing needs to: the
+right hit is the one whose subject writes the code out whole. So a whole-code hit is the
+release and excludes partial ones (`Filter`), and a subject laid out like the code with
+something else in the other segments is a sibling (`IsSibling`), part counters
+notwithstanding - `code_03.7z [02/13]` is not book two. The resolve response lists each
+attempt's hits by size, date and an *outline* of the subject, never the subject, because it
+carries the search string; that outline is what showed this in one request.
+
 **A block is the same release only when the search would call it the same.**
 `AddAsync` compared the title alone while `BlockedReleaseMatch` - what the search asks -
 compares the title and the size. A second posting under one title at another size was
