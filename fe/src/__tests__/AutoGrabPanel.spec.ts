@@ -49,7 +49,7 @@ const settings: AutoGrabSettings = {
 async function openPanel() {
   const wrapper = mount(AutoGrabPanel, {
     props: { labels: { authors: 'From your authors', series: 'From your series' } },
-    global: { stubs: { LoadingState: true } },
+    global: { stubs: { LoadingState: true, RouterLink: true } },
   })
   await wrapper.find('.autograb-trigger').trigger('click')
   await flushPromises()

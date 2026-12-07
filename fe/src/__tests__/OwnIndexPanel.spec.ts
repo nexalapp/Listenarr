@@ -58,8 +58,6 @@ function view(overrides: Partial<UsenetIndexView['server']> = {}, status = {}): 
 async function opened() {
   const wrapper = mount(OwnIndexPanel)
   await flushPromises()
-  await wrapper.get('.own-index-toggle').trigger('click')
-  await flushPromises()
   return wrapper
 }
 
@@ -201,12 +199,25 @@ describe('OwnIndexPanel', () => {
     expect(wrapper.text()).toContain('Stop reading')
   })
 
+  it('beside the other index switches it is one line that points at Settings', async () => {
+    const wrapper = mount(OwnIndexPanel, {
+      props: { compact: true },
+      global: { stubs: { RouterLink: { template: '<a class="to-settings"><slot /></a>' } } },
+    })
+    await flushPromises()
+
+    expect(wrapper.get('.own-index-head').text()).toContain('not reading')
+    expect(wrapper.get('.to-settings').text()).toBe('Set it up under Settings, Indexers')
+    expect(wrapper.find('.own-index-fields').exists()).toBe(false)
+    expect(wrapper.find('.own-index-actions').exists()).toBe(false)
+  })
+
   it('cannot be started before a server is entered', async () => {
     api.getUsenetIndex.mockResolvedValue(view({ host: '', hasPassword: false }))
     const wrapper = await opened()
 
     expect(button(wrapper, 'Measure the group').attributes('disabled')).toBeDefined()
     expect(button(wrapper, 'Start reading').attributes('disabled')).toBeDefined()
-    expect(wrapper.get('.own-index-toggle').text()).toContain('not set up')
+    expect(wrapper.get('.own-index-head').text()).toContain('not set up')
   })
 })

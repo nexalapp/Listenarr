@@ -523,6 +523,13 @@ Not a column of the application settings: that row goes to the browser whole and
 whole, and a login has no business on that round trip (`config/news-server.json`, password in
 protected form, mode 600).
 
+**The own index is set up under Settings → Indexers.** It went first into the Auto-grab panel
+on Suggested, beside the NZBKing switches, and the operator had to ask three times where it
+was: every other source's login - abook.link's, the NZBKing keys - is entered under Settings →
+Indexers, so that is where anyone looks. It is not a row in that list (nobody's service to
+add, and not searched by title), so it is a section below it; the Auto-grab panel keeps one
+line of standing and a link.
+
 **A half-read index says "not yet", never "no".** Until the walk back reaches the group's
 start, a release not found gets `Unavailable`, which the pipeline treats as worth asking again;
 `NotIndexed` would write the book off for want of a stretch not yet read. `ReadToTheStart` is

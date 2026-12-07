@@ -54,7 +54,9 @@ describe('IndexersTab', () => {
 
     const IndexersTab = (await import('@/views/settings/IndexersTab.vue')).default
 
-    const wrapper = mount(IndexersTab, { global: { plugins: [pinia] } })
+    const wrapper = mount(IndexersTab, {
+      global: { plugins: [pinia], stubs: { OwnIndexPanel: true } },
+    })
 
     // Allow Vue to flush lifecycle effects
     await wrapper.vm.$nextTick()
@@ -93,7 +95,7 @@ describe('IndexersTab', () => {
 
     const wrapper = mount(IndexersTab, {
       attachTo: document.body,
-      global: { plugins: [pinia] },
+      global: { plugins: [pinia], stubs: { OwnIndexPanel: true } },
     })
 
     ;(wrapper.vm as unknown as { openProwlarrImport: () => void }).openProwlarrImport()
@@ -143,7 +145,7 @@ describe('IndexersTab', () => {
 
     const wrapper = mount(IndexersTab, {
       attachTo: document.body,
-      global: { plugins: [pinia] },
+      global: { plugins: [pinia], stubs: { OwnIndexPanel: true } },
     })
 
     ;(wrapper.vm as unknown as { openProwlarrImport: () => void }).openProwlarrImport()
@@ -194,7 +196,7 @@ describe('IndexersTab', () => {
 
     const wrapper = mount(IndexersTab, {
       attachTo: document.body,
-      global: { plugins: [pinia] },
+      global: { plugins: [pinia], stubs: { OwnIndexPanel: true } },
     })
 
     ;(wrapper.vm as unknown as { openProwlarrImport: () => void }).openProwlarrImport()

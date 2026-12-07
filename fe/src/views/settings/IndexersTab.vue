@@ -166,6 +166,11 @@
         </div>
       </div>
 
+      <!-- Not a row in the list above: it is nobody's service to add, but an index this app
+           reads itself from the operator's own news provider. It is set up here because this
+           is where every other source's login is entered. -->
+      <OwnIndexPanel />
+
       <!-- Indexer Form Modal -->
       <IndexerFormModal
         :visible="showIndexerForm"
@@ -315,6 +320,7 @@ import {
 } from '@phosphor-icons/vue'
 import DeleteConfirmationModal from '@/components/feedback/DeleteConfirmationModal.vue'
 import IndexerFormModal from '@/components/settings/IndexerFormModal.vue'
+import OwnIndexPanel from '@/components/domain/audiobook/OwnIndexPanel.vue'
 import AbookLinkDiagnosticsPanel from '@/components/domain/nzbking/AbookLinkDiagnosticsPanel.vue'
 import FormSection from '@/components/settings/FormSection.vue'
 import FormRow from '@/components/settings/FormRow.vue'

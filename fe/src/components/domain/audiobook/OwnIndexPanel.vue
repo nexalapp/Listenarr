@@ -1,15 +1,23 @@
 <template>
-  <div class="own-index">
-    <button type="button" class="own-index-toggle" :aria-expanded="open" @click="toggle">
+  <div class="own-index" :class="{ compact }">
+    <div class="own-index-head">
       <span>Own index of the audiobook newsgroup</span>
       <small>{{ summary }}</small>
-    </button>
+    </div>
 
-    <div v-if="open" class="own-index-body">
+    <p v-if="compact" class="own-index-note">
+      Asked after the free indexes, for posts they do not list.
+      <RouterLink :to="{ name: 'settings-indexers' }"
+        >Set it up under Settings, Indexers</RouterLink
+      >
+    </p>
+
+    <div v-else class="own-index-body">
       <p class="own-index-note">
         Reads the group's listing straight from your Usenet provider, so a post no public index
-        lists can still be found. It needs the account your download client uses: have it copied
-        from NZBGet, or type it in. Reading holds one of the account's connections.
+        lists can still be found. It is asked for an abook.link post's own search string, after the
+        free indexes; it is not searched by title. It needs the account your download client uses:
+        have it copied from NZBGet, or type it in. Reading holds one of the account's connections.
       </p>
 
       <div class="own-index-actions">
@@ -80,12 +88,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import { apiService } from '@/services/api'
 import { describeApiError } from '@/utils/apiError'
 import type { UsenetIndexProbeResult, UsenetIndexView } from '@/types'
 
-const open = ref(false)
+/** `compact`: the one-line standing shown beside the other index switches, pointing at Settings. */
+const props = defineProps<{ compact?: boolean }>()
+
 const busy = ref(false)
 const measuring = ref(false)
 const error = ref('')
@@ -191,15 +202,6 @@ async function refresh(fillForm = false) {
   }
 }
 
-async function toggle() {
-  open.value = !open.value
-  clearInterval(timer)
-  if (open.value) {
-    await refresh(true)
-    timer = setInterval(() => void refresh(), 10_000)
-  }
-}
-
 function save() {
   return run(async () => {
     show(
@@ -240,9 +242,13 @@ function setIndexing(enabled: boolean) {
   })
 }
 
-onBeforeUnmount(() => clearInterval(timer))
+onMounted(() => {
+  void refresh(true)
+  // The standing line is read once; the page that reads the group is kept current.
+  if (!props.compact) timer = setInterval(() => void refresh(), 10_000)
+})
 
-void refresh(true)
+onBeforeUnmount(() => clearInterval(timer))
 </script>
 
 <style scoped>
@@ -252,22 +258,30 @@ void refresh(true)
   margin-bottom: 0.6rem;
 }
 
-.own-index-toggle {
-  background: none;
-  border: none;
-  color: inherit;
-  padding: 0;
-  cursor: pointer;
+.own-index:not(.compact) {
+  border-bottom: none;
+  margin-top: 2rem;
+  max-width: 40rem;
+}
+
+.own-index-head {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  text-align: left;
-  font: inherit;
 }
 
-.own-index-toggle small {
+.own-index:not(.compact) .own-index-head span {
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.own-index-head small {
   color: #888;
   font-size: 0.72rem;
+}
+
+.own-index-note a {
+  color: #4dabf7;
 }
 
 .own-index-body {
