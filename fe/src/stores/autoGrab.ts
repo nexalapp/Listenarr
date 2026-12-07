@@ -180,9 +180,10 @@ export const useAutoGrabStore = defineStore('autoGrab', () => {
 
     checkingSections.value = true
     try {
-      const [charts, boards] = await Promise.all([
+      const [charts, boards, genres] = await Promise.all([
         apiService.getDiscoverSections('charts').catch(() => ({ options: [] })),
         apiService.getDiscoverSections('abook').catch(() => ({ options: [] })),
+        apiService.getDiscoverSections('usenet').catch(() => ({ options: [] })),
       ])
 
       const names: Record<string, string> = {
@@ -191,6 +192,7 @@ export const useAutoGrabStore = defineStore('autoGrab', () => {
       }
       for (const option of charts.options ?? []) names[`discover:${option.id}`] = option.name
       for (const option of boards.options ?? []) names[`abook:${option.id}`] = option.name
+      for (const option of genres.options ?? []) names[`usenet:${option.id}`] = option.name
 
       sectionNames.value = names
       sectionsCheckedAt.value = new Date().toISOString()

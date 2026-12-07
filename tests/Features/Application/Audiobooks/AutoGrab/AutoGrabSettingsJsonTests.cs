@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using Listenarr.Application.Audiobooks.AutoGrab;
+using Listenarr.Domain.Audiobooks.Discover;
 using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
@@ -133,6 +134,19 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.AutoGrab
             ]);
 
             Assert.Equal([AutoGrabSources.Series], settings.Active.Select(source => source.Kind));
+        }
+
+        [Fact]
+        public void AFollowedGenreOfTheOwnIndexIsAListLikeAChartCategoryOrABoard()
+        {
+            var stored = AutoGrabSettingsJson.Write(
+                new AutoGrabSettings(true, 60, [new AutoGrabSource(AutoGrabSources.UsenetIndex, "123456789012345")]));
+
+            var source = Assert.Single(AutoGrabSettingsJson.Read(stored).Sources);
+
+            Assert.Equal(("usenet", "123456789012345", "usenet:123456789012345"), (source.Kind, source.SectionId, source.Key));
+            Assert.Equal(DiscoverSources.UsenetIndex, AutoGrabSources.DiscoverSourceOf(source.Kind));
+            Assert.All(DiscoverSources.All, name => Assert.Equal(name, AutoGrabSources.DiscoverSourceOf(AutoGrabSources.KindOf(name))));
         }
     }
 }

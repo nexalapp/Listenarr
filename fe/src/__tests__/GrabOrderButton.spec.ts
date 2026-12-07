@@ -72,8 +72,15 @@ describe('GrabOrderButton', () => {
     api.getDiscoverSections.mockImplementation((source: string) =>
       Promise.resolve(
         source === 'charts'
-          ? { options: [{ id: '18580606011', name: 'Science Fiction & Fantasy' }, { id: '999', name: 'Mystery' }] }
-          : { options: [{ id: '43', name: 'Action & Adventure' }] },
+          ? {
+              options: [
+                { id: '18580606011', name: 'Science Fiction & Fantasy' },
+                { id: '999', name: 'Mystery' },
+              ],
+            }
+          : source === 'usenet'
+            ? { options: [{ id: '424242', name: 'Horror' }] }
+            : { options: [{ id: '43', name: 'Action & Adventure' }] },
       ),
     )
   })
@@ -149,6 +156,9 @@ describe('GrabOrderButton', () => {
 
     expect(text).toContain('Discover')
     expect(text).toContain('Newly posted')
+    // The own index's genres are a third group, offered the same way.
+    expect(text).toContain('Own index')
+    expect(text).toContain('Horror')
   })
 
   it('adding a Discover category puts it in the order', async () => {
@@ -183,9 +193,7 @@ describe('GrabOrderButton', () => {
     const wrapper = await openModal()
     const before = api.getDiscoverSections.mock.calls.length
 
-    const recheck = wrapper
-      .findAll('button')
-      .find((b) => b.text().includes('Recheck categories'))!
+    const recheck = wrapper.findAll('button').find((b) => b.text().includes('Recheck categories'))!
     await recheck.trigger('click')
     await flushPromises()
 

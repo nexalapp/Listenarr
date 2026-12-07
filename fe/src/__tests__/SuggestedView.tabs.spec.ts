@@ -80,7 +80,7 @@ function buildRouter(): Router {
     routes: [
       { path: '/', name: 'home', component: { template: '<div />' } },
       {
-        path: '/suggested/:tab(authors|series|related|found|discover|abook)?',
+        path: '/suggested/:tab(authors|series|related|found|discover|abook|usenet)?',
         name: 'suggested',
         component: SuggestedView,
         meta: { keepAcrossParams: true },
@@ -155,6 +155,11 @@ describe('SuggestedView tabs in the path', () => {
     await flushPromises()
     expect(activeTabLabel(wrapper)).toContain('Newly posted')
     expect(wrapper.find('.discover-tab-stub').text()).toBe('abook')
+
+    await router.push('/suggested/usenet')
+    await flushPromises()
+    expect(activeTabLabel(wrapper)).toContain('Own index')
+    expect(wrapper.find('.discover-tab-stub').text()).toBe('usenet')
   })
 
   it('counts what each discovery tab can still fetch, and all of it when asked for all', async () => {

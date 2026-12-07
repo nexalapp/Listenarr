@@ -72,7 +72,8 @@ namespace Listenarr.Infrastructure.Library.Discover
         private readonly Dictionary<string, DiscoverSourceProgress> _states = new(StringComparer.Ordinal)
         {
             [DiscoverSources.AudibleCharts] = new DiscoverSourceProgress(),
-            [DiscoverSources.AbookLink] = new DiscoverSourceProgress()
+            [DiscoverSources.AbookLink] = new DiscoverSourceProgress(),
+            [DiscoverSources.UsenetIndex] = new DiscoverSourceProgress()
         };
 
         public DiscoverRefreshStatus StatusFor(string source) =>
@@ -206,7 +207,7 @@ namespace Listenarr.Infrastructure.Library.Discover
             var byId = sections.ToDictionary(section => section.SectionId, StringComparer.Ordinal);
 
             var plan = new List<WorkItem>();
-            foreach (var section in selection.Sections)
+            foreach (var section in ToRead(context.Reader, selection))
             {
                 byId.TryGetValue(section.Id, out var state);
                 if (head)
@@ -248,7 +249,7 @@ namespace Listenarr.Infrastructure.Library.Discover
                 .ToDictionary(section => section.SectionId, StringComparer.Ordinal);
             var now = _time.GetUtcNow().UtcDateTime;
 
-            foreach (var section in selection.Sections)
+            foreach (var section in ToRead(context.Reader, selection))
             {
                 sections.TryGetValue(section.Id, out var state);
                 if (state is null || state.LastFetchedAt is null || now - state.LastFetchedAt.Value > HeadStaleAfter)
@@ -263,7 +264,7 @@ namespace Listenarr.Infrastructure.Library.Discover
                 return new WorkItem(null, 0, unresolved[0]);
             }
 
-            foreach (var section in selection.Sections)
+            foreach (var section in ToRead(context.Reader, selection))
             {
                 sections.TryGetValue(section.Id, out var state);
                 var next = (state?.PagesFetched ?? 0) + 1;
@@ -333,6 +334,16 @@ namespace Listenarr.Infrastructure.Library.Discover
             var now = _time.GetUtcNow().UtcDateTime;
 
             var result = await context.Reader.GetPageAsync(section, page, cancellationToken);
+            if (result.NotYet)
+            {
+                // Neither a fetch nor a failure, so nothing is written down. The time of
+                // the last read decides when the first page is read again, and waiting
+                // on a deeper one must not keep putting that off; and the only words the
+                // tab has for a stored reason are "Last fetch failed", which this is not.
+                logger.LogDebug("Discovery: {Source} {Section} page {Page} is not there yet: {Reason}", source, section.Name, page, result.Reason);
+                return true;
+            }
+
             if (!result.Succeeded)
             {
                 await context.Discover.SaveSectionAsync(
@@ -413,6 +424,15 @@ namespace Listenarr.Infrastructure.Library.Discover
             return await context.Discover.ResolveItemAsync(
                 item.Id, book, _time.GetUtcNow().UtcDateTime, cancellationToken);
         }
+
+        /// <summary>
+        /// What following these sections means reading: the sections themselves, or the
+        /// source's one stream when that is what all of them are drawn from.
+        /// </summary>
+        private static IReadOnlyList<DiscoverSelectedSection> ToRead(
+            IDiscoverSourceReader reader,
+            DiscoverSelection selection) =>
+            reader.Stream is { } stream && selection.Sections.Count > 0 ? [stream] : selection.Sections;
 
         private static SourceContext Resolve(IServiceScope scope, string source)
         {

@@ -180,7 +180,7 @@ public sealed class ProductionCompositionValidationTests : BaseTests
                 // empty tab.
                 var readers = scope.ServiceProvider.GetServices<IDiscoverSourceReader>().ToList();
                 Assert.Equal(
-                    [DiscoverSources.AbookLink, DiscoverSources.AudibleCharts],
+                    [DiscoverSources.AbookLink, DiscoverSources.AudibleCharts, DiscoverSources.UsenetIndex],
                     readers.Select(reader => reader.Source).OrderBy(source => source, StringComparer.Ordinal));
             }
 

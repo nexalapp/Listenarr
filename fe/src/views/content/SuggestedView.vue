@@ -99,11 +99,11 @@
     <!-- Found on disk: its own data, not the catalogue snapshot -->
     <FoundBooksTab v-else-if="activeTab === 'found'" />
 
-    <!-- The two outward-looking tabs: their own data too, fetched on a cadence -->
+    <!-- The outward-looking tabs: their own data too, fetched on a cadence -->
     <DiscoverTab
-      v-else-if="activeTab === 'discover' || activeTab === 'abook'"
+      v-else-if="discoverySource"
       :key="activeTab"
-      :source="activeTab === 'discover' ? 'charts' : 'abook'"
+      :source="discoverySource"
       :added-keys="addedKeys"
       :adding-keys="addingKeys"
       :show-unavailable="showUnavailable"
@@ -305,6 +305,7 @@ import type {
   Audiobook,
   AuthorSuggestionGroup,
   DiscoverCounts,
+  DiscoverSource,
   SearchResult,
   SeriesSuggestionGroup,
   SuggestedBook,
@@ -312,7 +313,7 @@ import type {
   SuggestionSnapshot,
 } from '@/types'
 
-type TabId = 'authors' | 'series' | 'related' | 'found' | 'discover' | 'abook' | 'queue'
+type TabId = 'authors' | 'series' | 'related' | 'found' | 'discover' | 'abook' | 'usenet' | 'queue'
 
 const toast = useToast()
 const foundBooks = useFoundBooksStore()
@@ -331,6 +332,7 @@ const TAB_IDS: readonly TabId[] = [
   'found',
   'discover',
   'abook',
+  'usenet',
   'queue',
 ]
 const isTabId = (value: unknown): value is TabId => TAB_IDS.includes(value as TabId)
@@ -433,7 +435,7 @@ const tabs = computed(() => [
     label: 'Found on disk',
     count: foundBooks.readyItems.length,
   },
-  // The two outward-looking tabs count what can still be had, on the same rule the
+  // The outward-looking tabs count what can still be had, on the same rule the
   // lists themselves filter by: a book an indexer was asked about and had nothing
   // for is not something to go and look at. Ticking the box counts those too, so
   // the badge always equals the length of the list underneath it.
@@ -446,6 +448,13 @@ const tabs = computed(() => [
     id: 'abook' as TabId,
     label: 'Newly posted',
     count: discoverCount('abook-link'),
+  },
+  // What the own index holds. Listed whether or not one is set up: the tab says how to
+  // set one up, which is the only place on this page that could.
+  {
+    id: 'usenet' as TabId,
+    label: 'Own index',
+    count: discoverCount('usenet-index'),
   },
   // The one count here that is a backlog rather than a page of results, which is why
   // it is worth showing: it is how many books are waiting on a verdict right now.
@@ -474,7 +483,7 @@ async function readQueueDepth() {
 }
 
 /**
- * What the two discovery tabs are holding, for their badges.
+ * What the discovery tabs are holding, for their badges.
  *
  * Kept here rather than lifted out of the tab for the same reason as the queue depth:
  * a figure that only appears once the tab is open cannot be what makes anyone open it.
@@ -499,7 +508,15 @@ async function readDiscoverCounts() {
 }
 
 /** The two tabs that fetch from a source rather than from the cached catalogues. */
-const isDiscoveryTab = computed(() => activeTab.value === 'discover' || activeTab.value === 'abook')
+/** The source behind the tab that is open, when it is one of the outward-looking ones. */
+const discoverySource = computed<DiscoverSource | null>(() =>
+  activeTab.value === 'discover'
+    ? 'charts'
+    : activeTab.value === 'abook' || activeTab.value === 'usenet'
+      ? activeTab.value
+      : null,
+)
+const isDiscoveryTab = computed(() => discoverySource.value !== null)
 
 const uncovered = computed(() => {
   const c = snapshot.value?.coverage
@@ -745,7 +762,7 @@ onMounted(async () => {
   // minute, because the tab itself polls at five seconds when it is the one on show.
   void readQueueDepth()
   queuePoll = window.setInterval(readQueueDepth, 30000)
-  // Same cadence, same reasoning, for the two discovery badges.
+  // Same cadence, same reasoning, for the discovery badges.
   void readDiscoverCounts()
   discoverPoll = window.setInterval(readDiscoverCounts, 30000)
   // The Found pill counts what is offered on disk; loading it here means the count

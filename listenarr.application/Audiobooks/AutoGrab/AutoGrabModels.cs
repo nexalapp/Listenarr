@@ -37,12 +37,32 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
         /// <summary>One followed abook.link board.</summary>
         public const string AbookLink = "abook";
 
+        /// <summary>One followed genre of what the own index holds.</summary>
+        public const string UsenetIndex = "usenet";
+
         public static bool IsKnown(string? kind) =>
-            kind is Authors or Series or Discover or AbookLink;
+            kind is Authors or Series or Discover or AbookLink or UsenetIndex;
 
         /// <summary>Whether a source names one section of a tab rather than the whole tab.</summary>
         public static bool TakesSection(string? kind) =>
-            kind is Discover or AbookLink;
+            kind is Discover or AbookLink or UsenetIndex;
+
+        /// <summary>The discovery tab a kind draws from, or null for the two that are the library's own.</summary>
+        public static string? DiscoverSourceOf(string? kind) => kind switch
+        {
+            Discover => Listenarr.Domain.Audiobooks.Discover.DiscoverSources.AudibleCharts,
+            AbookLink => Listenarr.Domain.Audiobooks.Discover.DiscoverSources.AbookLink,
+            UsenetIndex => Listenarr.Domain.Audiobooks.Discover.DiscoverSources.UsenetIndex,
+            _ => null
+        };
+
+        /// <summary>The kind that follows a section of a discovery tab.</summary>
+        public static string KindOf(string discoverSource) => discoverSource switch
+        {
+            Listenarr.Domain.Audiobooks.Discover.DiscoverSources.AudibleCharts => Discover,
+            Listenarr.Domain.Audiobooks.Discover.DiscoverSources.UsenetIndex => UsenetIndex,
+            _ => AbookLink
+        };
     }
 
     /// <summary>

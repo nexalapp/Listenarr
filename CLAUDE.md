@@ -566,6 +566,44 @@ from the real group when this was written, so how often a subject names the righ
 unmeasured. Tick it once that has been seen. A title result's address carries an article of
 its post (`&a=`), any article of it, so the address survives the read adding files in front.
 
+**The own index has a Suggested tab, and its sections are genres.** A chart has categories
+and a forum has boards; a newsgroup's listing says a subject, a poster, a date and a size.
+What a post is about is known only after the catalogue lookup, so this source is read as one
+*stream* (`IDiscoverSourceReader.Stream`, stored under the section id `posts`) and a book is
+*shelved* afterwards under the first followed genre it carries (`GenreSections.Shelve`) - one
+shelf a book, or the badge counts it twice and a run is offered it twice. A genre's id is a
+number made from its name, because a followed section's id has to be one. Following any
+genre means "read the stream"; unticking one must not prune the stream, or every post is
+read and looked up again. A post the catalogue does not know goes under "Not in the
+catalogue", which is its own section so it can be left unfollowed.
+
+**A listing tells one post from the next by its wording, not by its poster alone.** A search
+knows which files it wants; a listing does not, and 290 of 7,008 posters account for two
+fifths of the releases, their next book following the last within ten minutes more often
+than not. What a post's files share is either the text in front of the quoted file name or
+the file name's stem, so two files of one poster carrying either are one post
+(`UsenetPosts`). Measured on 11,397 kept NZBs, each one release: 77% name themselves, 89% of
+those come out in one piece, 11 of 822 different books posted within the hour by one person
+would be joined. A post named to say nothing is not listed - it stays reachable by its
+forum search string. The scripts that measured this print shapes and counts only
+(`release-shape*.py` on the NAS); do not print subjects.
+
+**A page of that tab is a count of files, and a page the index has not reached is "not
+yet", not a failure.** A post belongs to the page its newest file falls on, read with a
+margin either side so one lying across the edge is gathered whole. A deeper page is asked
+for once, so it is not given out half full while the read is still walking back
+(`DiscoverPage.Waiting`): nothing is recorded for it - not the page count, not a reason the
+tab would call "Last fetch failed", and not the time of the last read, which is what brings
+the first page round again.
+
+**A release check asks the own index first, and "automatic search" does not keep an indexer
+out of it.** The check that marks a suggested book Found asks every indexer with
+*interactive* search on (`GetEnabledAsync(isAutomaticSearch: false)`); the automatic switch
+only covers the monitored-book search. The own index goes first because it spends nothing
+and a release found there needs no thank - with abook.link first, auto-grab from the index's
+own tab would have waited on the forum's thank budget. It is held to the Newznab rule: title
+and author in the name, a plausible size, the quality profile.
+
 **A half-read index says "not yet", never "no".** Until the walk back reaches the group's
 start, a release not found gets `Unavailable`, which the pipeline treats as worth asking again;
 `NotIndexed` would write the book off for want of a stretch not yet read. `ReadToTheStart` is

@@ -34,11 +34,17 @@ namespace Listenarr.Domain.Audiobooks.Discover
         /// <summary>abook.link's boards, one section per board.</summary>
         public const string AbookLink = "abook-link";
 
+        /// <summary>
+        /// The own index: what has been posted to the newsgroup it reads, one section
+        /// per genre the catalogue gives a post's book.
+        /// </summary>
+        public const string UsenetIndex = "usenet-index";
+
         /// <summary>Every source, in the order the tabs stand in.</summary>
-        public static readonly IReadOnlyList<string> All = [AudibleCharts, AbookLink];
+        public static readonly IReadOnlyList<string> All = [AudibleCharts, AbookLink, UsenetIndex];
 
         public static bool IsKnown(string? source) =>
-            source is AudibleCharts or AbookLink;
+            source is AudibleCharts or AbookLink or UsenetIndex;
     }
 
     /// <summary>

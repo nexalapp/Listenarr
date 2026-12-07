@@ -96,6 +96,7 @@ internal static class LibraryRegistrationExtensions
         services.AddScoped<IDiscoverRepository, EfDiscoverRepository>();
         services.AddScoped<IDiscoverSourceReader, AudibleChartsReader>();
         services.AddScoped<IDiscoverSourceReader, AbookBoardsReader>();
+        services.AddScoped<IDiscoverSourceReader, UsenetIndexDiscoverReader>();
         services.AddScoped<IDiscoverMetadataResolver, AudibleDiscoverMetadataResolver>();
         services.AddSingleton<DiscoverSectionCatalogCache>();
         services.AddSingleton<IDiscoverRefreshService, DiscoverRefreshService>();

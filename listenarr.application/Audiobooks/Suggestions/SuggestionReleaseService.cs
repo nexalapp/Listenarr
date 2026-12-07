@@ -136,10 +136,15 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                 ? new ReleaseBlocklist(await releaseBlocklist.GetForAudiobookAsync(bookId, cancellationToken))
                 : ReleaseBlocklist.Empty;
 
-            // abook.link first: a post that names the book's ASIN is the most certain match
-            // there is, and when it answers the Newznab indexers' allowances are not spent.
+            // The own index before anybody: it is a file on this machine, so asking it
+            // spends nothing - no request to a forum, no indexer's allowance - and a
+            // release found there is fetched without a thank, which is the one quota a
+            // grab can run out of. It is held to the same title-and-author rule as the
+            // Newznab indexers. Then abook.link: a post that names the book's ASIN is the
+            // most certain match there is, and when it answers the Newznab indexers'
+            // allowances are not spent.
             var ordered = enabled
-                .OrderBy(indexer => IsAbookLink(indexer) ? 0 : 1)
+                .OrderBy(indexer => Listenarr.Application.Search.Usenet.UsenetIndexRow.Is(indexer) ? 0 : IsAbookLink(indexer) ? 1 : 2)
                 .ThenBy(indexer => indexer.Priority)
                 .ToList();
 

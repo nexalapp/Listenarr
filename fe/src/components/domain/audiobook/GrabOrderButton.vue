@@ -46,15 +46,13 @@
           <h3>
             Add a list
             <small>
-              Anything ticked here joins the order above. Chart categories are Discover;
-              abook.link boards are Newly posted.
+              Anything ticked here joins the order above. Chart categories are Discover; abook.link
+              boards are Newly posted.
             </small>
           </h3>
 
           <p class="graborder-cached">
-            <span v-if="store.sectionsCheckedAt">
-              Categories last checked {{ checkedAgo }}.
-            </span>
+            <span v-if="store.sectionsCheckedAt"> Categories last checked {{ checkedAgo }}. </span>
             <span v-else>Categories not checked yet.</span>
             <button
               type="button"
@@ -140,6 +138,12 @@ const available = computed(() => {
       kind: 'abook' as AutoGrabKind,
       label: 'Newly posted — abook.link boards',
       options: named('abook').filter((o) => !store.includes('abook', o.id)),
+    },
+    {
+      key: 'usenet',
+      kind: 'usenet' as AutoGrabKind,
+      label: 'Own index — genres',
+      options: named('usenet').filter((o) => !store.includes('usenet', o.id)),
     },
   ]
 })

@@ -17,7 +17,6 @@
  */
 using Listenarr.Application.Audiobooks.Discover;
 using Listenarr.Application.Audiobooks.Suggestions;
-using Listenarr.Domain.Audiobooks.Discover;
 using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Application.Audiobooks.AutoGrab
@@ -261,11 +260,10 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
 
                 case AutoGrabSources.Discover:
                 case AutoGrabSources.AbookLink:
+                case AutoGrabSources.UsenetIndex:
                     {
                         var feed = await discover.GetFeedAsync(
-                            source.Kind == AutoGrabSources.Discover
-                                ? DiscoverSources.AudibleCharts
-                                : DiscoverSources.AbookLink,
+                            AutoGrabSources.DiscoverSourceOf(source.Kind)!,
                             cancellationToken);
                         var section = feed.Sections
                             .FirstOrDefault(candidate => candidate.SectionId == source.SectionId);

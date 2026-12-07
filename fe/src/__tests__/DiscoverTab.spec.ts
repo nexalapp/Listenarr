@@ -111,7 +111,7 @@ vi.mock('@/services/toastService', () => ({
 
 import DiscoverTab from '@/components/domain/audiobook/DiscoverTab.vue'
 
-function mountTab(source: 'charts' | 'abook' = 'charts') {
+function mountTab(source: 'charts' | 'abook' | 'usenet' = 'charts') {
   return mount(DiscoverTab, {
     props: { source, addedKeys: new Set<string>(), addingKeys: new Set<string>() },
     global: {
@@ -371,6 +371,54 @@ describe('DiscoverTab', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('No abook.link source is configured.')
+  })
+
+  it("calls the own index's sections genres, and says where to go when it has read nothing", async () => {
+    api.getDiscover.mockImplementation(async () =>
+      feed({
+        source: 'usenet-index',
+        available: false,
+        unavailable: 'The own index has read nothing yet. Press Start reading on its card.',
+        sections: [],
+      }),
+    )
+
+    const wrapper = mountTab('usenet')
+    await flushPromises()
+
+    expect(api.getDiscover).toHaveBeenCalledWith('usenet')
+    expect(wrapper.text()).toContain('What your own index holds')
+    expect(wrapper.text()).toContain('the own index is not available')
+    expect(wrapper.text()).toContain('Press Start reading on its card.')
+  })
+
+  it('follows a genre of the own index for auto-grab as a list of its own kind', async () => {
+    api.getDiscover.mockImplementation(async () =>
+      feed({
+        source: 'usenet-index',
+        sections: [
+          {
+            sectionId: '424242',
+            sectionName: 'Horror',
+            pagesFetched: 1,
+            held: 0,
+            books: [{ rank: 1, resolved: true, book: book('The Long Night', 'B9') }],
+          },
+        ],
+      }),
+    )
+    api.saveAutoGrabSettings.mockImplementation(async (next: unknown) => next)
+
+    const wrapper = mountTab('usenet')
+    await flushPromises()
+    await wrapper.find('.group-autograb input').setValue(true)
+    await flushPromises()
+
+    expect(api.saveAutoGrabSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sources: [expect.objectContaining({ kind: 'usenet', sectionId: '424242' })],
+      }),
+    )
   })
 
   it('takes an ignored book off the list at once', async () => {

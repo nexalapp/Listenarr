@@ -85,13 +85,11 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
             var discover = services.GetRequiredService<IDiscoverService>();
             var discovered = new List<(SuggestedBook Book, string SourceKey)>();
             var postedAt = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
-            foreach (var source in new[] { DiscoverSources.AudibleCharts, DiscoverSources.AbookLink })
+            foreach (var source in DiscoverSources.All)
             {
                 // The section is kept, not flattened away: it is what ties a
                 // discovered book to the followed list the grab order names.
-                var kind = source == DiscoverSources.AudibleCharts
-                    ? AutoGrabSources.Discover
-                    : AutoGrabSources.AbookLink;
+                var kind = AutoGrabSources.KindOf(source);
                 var feed = await discover.GetFeedAsync(source, cancellationToken);
                 foreach (var section in feed.Sections)
                 {

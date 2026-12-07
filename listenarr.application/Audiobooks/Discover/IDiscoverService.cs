@@ -107,6 +107,25 @@ namespace Listenarr.Application.Audiobooks.Discover
             DiscoverSelectedSection section,
             int page,
             CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// The one section everything is read into, for a source whose own listing does
+        /// not say which section a book belongs to. Null for the sources that are read
+        /// a section at a time, which is both of the ones that came first.
+        ///
+        /// <para>
+        /// With a stream, following any section at all means "read the stream", and
+        /// which section a book is shown under is decided afterwards by
+        /// <see cref="Shelve"/>. Nothing is stored under a followed section's own id.
+        /// </para>
+        /// </summary>
+        DiscoverSelectedSection? Stream => null;
+
+        /// <summary>
+        /// For a source with a <see cref="Stream"/>: which of the followed sections a
+        /// book read from it is shown under, or null for none of them.
+        /// </summary>
+        string? Shelve(DiscoverBook book, bool lookedUp, IReadOnlyList<DiscoverSelectedSection> followed) => null;
     }
 
     /// <summary>One page of a section.</summary>
@@ -118,14 +137,21 @@ namespace Listenarr.Application.Audiobooks.Discover
     /// </param>
     /// <param name="HasMore">Whether a further page exists.</param>
     /// <param name="Reason"></param>
+    /// <param name="NotYet">
+    /// The page could not be given because the source has not got that far, which is
+    /// not the source failing: nothing is wrong and asking again later is the answer.
+    /// </param>
     public sealed record DiscoverPage(
         bool Succeeded,
         IReadOnlyList<DiscoverPageItem> Items,
         int? Total,
         bool HasMore,
-        string? Reason)
+        string? Reason,
+        bool NotYet = false)
     {
         public static DiscoverPage Failed(string reason) => new(false, [], null, false, reason);
+
+        public static DiscoverPage Waiting(string reason) => new(false, [], null, false, reason, true);
     }
 
     /// <summary>

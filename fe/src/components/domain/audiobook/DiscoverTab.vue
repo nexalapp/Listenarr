@@ -112,8 +112,8 @@
           <label v-if="grouped && section.key !== 'all'" class="group-autograb">
             <input
               type="checkbox"
-              :checked="autoGrab.includes(source === 'charts' ? 'discover' : 'abook', section.key)"
-              @change="autoGrab.toggle(source === 'charts' ? 'discover' : 'abook', section.key)"
+              :checked="autoGrab.includes(GRAB_KIND_OF[source], section.key)"
+              @change="autoGrab.toggle(GRAB_KIND_OF[source], section.key)"
             />
             Auto-grab
           </label>
@@ -125,7 +125,10 @@
         <!-- Two different emptinesses. Saying "already yours or ignored" when the
              books are in fact hidden for having no release blames the wrong thing and
              sends a reader looking for an ignore list that is not the cause. -->
-        <p v-else-if="section.entries.length === 0 && section.hiddenByRelease > 0" class="group-empty">
+        <p
+          v-else-if="section.entries.length === 0 && section.hiddenByRelease > 0"
+          class="group-empty"
+        >
           {{ section.hiddenByRelease }}
           {{ section.hiddenByRelease === 1 ? 'book is' : 'books are' }} hidden: no indexer holds a
           release. Tick “Show books with no release found” to see
@@ -173,6 +176,7 @@ import type {
   DiscoverSource,
   SuggestedBook,
 } from '@/types'
+import { GRAB_KIND_OF } from '@/types'
 
 const props = defineProps<{
   source: DiscoverSource
@@ -215,21 +219,64 @@ const error = ref<string | null>(null)
 let poll: number | null = null
 
 const charts = computed(() => props.source === 'charts')
-const sourceName = computed(() => (charts.value ? 'Audible' : 'abook.link'))
-const pickerLabel = computed(() => (charts.value ? 'Categories' : 'Boards'))
-const noun = computed(() => (charts.value ? 'categories' : 'boards'))
-const nounSingular = computed(() => (charts.value ? 'category' : 'board'))
-const maxPages = computed(() => (charts.value ? 5 : 50))
-const blurb = computed(() =>
-  charts.value
-    ? 'What is selling on Audible right now, in the categories you follow. Books you already have are counted, not listed.'
-    : 'What has just been posted to the boards you follow. Requests and reading orders are left out.',
-)
-const depthHelp = computed(() =>
-  charts.value
-    ? "Twenty books a page. Audible's chart ends at 100, so five pages is all of it."
-    : 'Twenty topics a page, loaded a page at a time in the background.',
-)
+/**
+ * What each source calls its sections, and what it says about itself. The own index
+ * has genres where the others have categories and boards: a newsgroup has no boards,
+ * so a post is shelved by what the catalogue says its book is.
+ */
+const WORDING: Record<
+  DiscoverSource,
+  {
+    sourceName: string
+    pickerLabel: string
+    noun: string
+    nounSingular: string
+    maxPages: number
+    blurb: string
+    depthHelp: string
+  }
+> = {
+  charts: {
+    sourceName: 'Audible',
+    pickerLabel: 'Categories',
+    noun: 'categories',
+    nounSingular: 'category',
+    maxPages: 5,
+    blurb:
+      'What is selling on Audible right now, in the categories you follow. Books you already have are counted, not listed.',
+    depthHelp: "Twenty books a page. Audible's chart ends at 100, so five pages is all of it.",
+  },
+  abook: {
+    sourceName: 'abook.link',
+    pickerLabel: 'Boards',
+    noun: 'boards',
+    nounSingular: 'board',
+    maxPages: 50,
+    blurb:
+      'What has just been posted to the boards you follow. Requests and reading orders are left out.',
+    depthHelp: 'Twenty topics a page, loaded a page at a time in the background.',
+  },
+  usenet: {
+    sourceName: 'the own index',
+    pickerLabel: 'Genres',
+    noun: 'genres',
+    nounSingular: 'genre',
+    maxPages: 50,
+    blurb:
+      'What your own index holds, newest first, in the genres you follow. A post is listed once the catalogue has been asked what it is; posts whose names say nothing are left out.',
+    depthHelp:
+      'About two hundred posts a page, read from the index on this machine and looked up one at a time.',
+  },
+}
+
+const wording = computed(() => WORDING[props.source])
+const sourceName = computed(() => wording.value.sourceName)
+const pickerLabel = computed(() => wording.value.pickerLabel)
+const noun = computed(() => wording.value.noun)
+const nounSingular = computed(() => wording.value.nounSingular)
+const maxPages = computed(() => wording.value.maxPages)
+const blurb = computed(() => wording.value.blurb)
+const depthHelp = computed(() => wording.value.depthHelp)
 
 const statusLabel = computed(() => {
   const value = status.value

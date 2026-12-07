@@ -42,7 +42,8 @@ namespace Listenarr.Api.Features.Library
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
                 ["charts"] = DiscoverSources.AudibleCharts,
-                ["abook"] = DiscoverSources.AbookLink
+                ["abook"] = DiscoverSources.AbookLink,
+                ["usenet"] = DiscoverSources.UsenetIndex
             };
 
         /// <summary>

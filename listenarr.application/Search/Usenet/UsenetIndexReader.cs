@@ -81,6 +81,13 @@ namespace Listenarr.Application.Search.Usenet
         /// <summary>Files whose subject contains every one of the words, whatever their case.</summary>
         Task<IReadOnlyList<IndexedFile>> FindAsync(IReadOnlyList<string> words, int limit, CancellationToken ct = default);
 
+        /// <summary>
+        /// Files in the order they were posted, newest first: <paramref name="skip"/>
+        /// passed over, then up to <paramref name="take"/>. For listing what the index
+        /// holds, where there is nothing to search for.
+        /// </summary>
+        Task<IReadOnlyList<IndexedFile>> ListNewestAsync(int skip, int take, CancellationToken ct = default);
+
         Task<UsenetIndexSize> MeasureAsync(CancellationToken ct = default);
 
         /// <summary>Empties the index, for reading another group or starting again.</summary>

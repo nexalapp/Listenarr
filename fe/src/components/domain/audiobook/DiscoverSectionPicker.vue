@@ -119,6 +119,7 @@ import type {
   DiscoverSelectedSection,
   DiscoverSource,
 } from '@/types'
+import { GRAB_KIND_OF } from '@/types'
 
 const props = defineProps<{
   source: DiscoverSource
@@ -139,7 +140,7 @@ const emit = defineEmits<{ saved: [] }>()
  * second one means scrolling past all of them; this list is every section at once.
  */
 const autoGrab = useAutoGrabStore()
-const grabKind = computed<AutoGrabKind>(() => (props.source === 'charts' ? 'discover' : 'abook'))
+const grabKind = computed<AutoGrabKind>(() => GRAB_KIND_OF[props.source])
 
 const toast = useToast()
 const uid = `picker-${Math.random().toString(36).slice(2, 8)}`

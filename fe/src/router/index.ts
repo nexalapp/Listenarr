@@ -139,7 +139,7 @@ const routes = [
     // `queue` belongs here too: the tab was added without it, so clicking the tab
     // worked (the view keeps its own state) while opening or refreshing
     // /suggested/queue matched no route and rendered a blank page.
-    path: '/suggested/:tab(authors|series|related|found|discover|abook|queue)?',
+    path: '/suggested/:tab(authors|series|related|found|discover|abook|usenet|queue)?',
     name: 'suggested',
     component: () => import('../views/content/SuggestedView.vue'),
     meta: { requiresAuth: true, keepAcrossParams: true },

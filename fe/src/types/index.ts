@@ -1319,7 +1319,7 @@ export interface AcquisitionQueue {
   }>
 }
 
-export type AutoGrabKind = 'authors' | 'series' | 'discover' | 'abook'
+export type AutoGrabKind = 'authors' | 'series' | 'discover' | 'abook' | 'usenet'
 
 export interface AutoGrabSource {
   kind: AutoGrabKind
@@ -1434,7 +1434,17 @@ export interface AutoGrabOutcome {
 }
 
 /** One of the discovery tabs' sources, as the API addresses it. */
-export type DiscoverSource = 'charts' | 'abook'
+export type DiscoverSource = 'charts' | 'abook' | 'usenet'
+
+/**
+ * The auto-grab list a section of each discovery tab is followed as. The two names
+ * differ for the first of them, which is why this is a table and not the same word.
+ */
+export const GRAB_KIND_OF: Record<DiscoverSource, AutoGrabKind> = {
+  charts: 'discover',
+  abook: 'abook',
+  usenet: 'usenet',
+}
 
 /** A chart category or a forum board the user can follow. */
 export interface DiscoverSectionOption {

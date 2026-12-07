@@ -162,6 +162,34 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
         }
 
         [Fact]
+        public async Task TheOwnIndexIsAskedBeforeAnybody_AndAnAnswerThereAsksNeitherTheForumNorAnIndexer()
+        {
+            var own = new Indexer { Id = 4, Name = "Own index", Implementation = "UsenetIndex", Priority = 99 };
+            Returns(own, new IndexerSearchResult { Id = "usenet-index:1", Title = "Stanislaw Lem - Solaris (2011)", Size = 300, NzbUrl = "usenet-index:release?g=x&q=solaris&p=p" });
+            Returns(Abook, new IndexerSearchResult { Id = "abook:71604", Title = "Solaris", Asin = "B0053ZT602" });
+            var service = Build(Geek, Abook, own);
+
+            var release = await service.CheckAsync(Book("B0053ZT602", "Solaris", "Stanislaw Lem"));
+
+            Assert.Equal((SuggestionReleaseStatus.Found, "Own index"), (release.Status, release.IndexerName));
+            _search.Verify(s => s.SearchIndexerResultsAsync(
+                It.IsIn("1", "2"), It.IsAny<string>(), null, It.IsAny<SearchRequest?>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task WhatTheOwnIndexDoesNotHoldIsStillLookedForWhereItWasBefore()
+        {
+            var own = new Indexer { Id = 4, Name = "Own index", Implementation = "UsenetIndex" };
+            Returns(own);
+            Returns(Abook, new IndexerSearchResult { Id = "abook:71604", Title = "Solaris", Asin = "B0053ZT602" });
+            var service = Build(own, Geek, Abook);
+
+            var release = await service.CheckAsync(Book("B0053ZT602", "Solaris", "Stanislaw Lem"));
+
+            Assert.Equal("Abook.link", release.IndexerName);
+        }
+
+        [Fact]
         public async Task AddingAFoundBookSendsTheStoredReleaseWithoutSearching()
         {
             Returns(Abook, new IndexerSearchResult

@@ -133,19 +133,29 @@ namespace Listenarr.Application.Audiobooks.Discover
             IReadOnlyDictionary<string, SuggestionRelease> checks,
             CancellationToken cancellationToken)
         {
-            var selectedIds = selection.Sections.Select(section => section.Id).ToList();
+            // A source read as one stream keeps everything under that stream's id, and
+            // which followed section a book stands in is worked out here, per book.
+            var reader = readers.FirstOrDefault(candidate => string.Equals(candidate.Source, source, StringComparison.Ordinal));
+            var stream = reader?.Stream;
+            List<string> selectedIds = stream is null
+                ? selection.Sections.Select(section => section.Id).ToList()
+                : [stream.Id];
             var sections = (await discover.GetSectionsAsync(source, cancellationToken))
                 .ToDictionary(section => section.SectionId, StringComparer.Ordinal);
             var items = await discover.GetItemsAsync(source, selectedIds, cancellationToken);
 
             var bySection = items
-                .GroupBy(item => item.SectionId, StringComparer.Ordinal)
+                .GroupBy(
+                    item => stream is null
+                        ? item.SectionId
+                        : reader!.Shelve(item.Book, item.Enriched, selection.Sections) ?? string.Empty,
+                    StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
 
             var feeds = new List<DiscoverSectionFeed>();
             foreach (var selected in selection.Sections)
             {
-                sections.TryGetValue(selected.Id, out var state);
+                sections.TryGetValue(stream?.Id ?? selected.Id, out var state);
                 bySection.TryGetValue(selected.Id, out var rows);
 
                 var ordered = Order(source, rows ?? []);
@@ -188,7 +198,7 @@ namespace Listenarr.Application.Audiobooks.Discover
 
                 feeds.Add(new DiscoverSectionFeed(
                     selected.Id,
-                    state?.SectionName is { Length: > 0 } name ? name : selected.Name,
+                    stream is null && state?.SectionName is { Length: > 0 } name ? name : selected.Name,
                     state?.PagesFetched ?? 0,
                     state?.TotalItems,
                     state?.LastFetchedAt,
@@ -266,7 +276,7 @@ namespace Listenarr.Application.Audiobooks.Discover
             CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(request);
-            _ = ReaderFor(source);
+            var reader = ReaderFor(source);
 
             var settings = await configuration.GetApplicationSettingsAsync();
             var current = DiscoverSettings.Read(settings.DiscoverSettingsJson, source);
@@ -282,7 +292,12 @@ namespace Listenarr.Application.Audiobooks.Discover
             // whatever was true months ago.
             await discover.PruneSectionsAsync(
                 source,
-                selection.Sections.Select(section => section.Id).ToList(),
+                // A stream is what every followed section is drawn from, so it is kept
+                // while anything is followed: dropping it would mean reading and looking
+                // up every post again because one genre was unticked.
+                reader.Stream is { } stream && selection.Sections.Count > 0
+                    ? [stream.Id]
+                    : selection.Sections.Select(section => section.Id).ToList(),
                 cancellationToken);
 
             return selection;

@@ -47,6 +47,7 @@ namespace Listenarr.Infrastructure.Search.Usenet
                 PartsSeen INTEGER NOT NULL,
                 Bytes INTEGER NOT NULL);
             CREATE UNIQUE INDEX IF NOT EXISTS IX_Files_Subject_Poster ON Files(Subject, Poster);
+            CREATE INDEX IF NOT EXISTS IX_Files_FirstArticle ON Files(FirstArticle);
             CREATE TABLE IF NOT EXISTS Cursor(
                 Id INTEGER PRIMARY KEY CHECK (Id = 1),
                 GroupName TEXT NOT NULL,
@@ -194,7 +195,26 @@ namespace Listenarr.Infrastructure.Search.Usenet
                 + string.Join(" AND ", conditions)
                 + " LIMIT $limit";
             command.Parameters.AddWithValue("$limit", Math.Max(1, limit));
+            return await ReadFilesAsync(command, ct);
+        }
 
+        public async Task<IReadOnlyList<IndexedFile>> ListNewestAsync(int skip, int take, CancellationToken ct = default)
+        {
+            await using var connection = await OpenAsync(ct);
+            await using var command = connection.CreateCommand();
+
+            // Article numbers are handed out as articles arrive, so the order of a
+            // file's first one is the order things were posted in.
+            command.CommandText =
+                "SELECT Subject, Poster, PostedUtc, FirstArticle, LastArticle, PartsTotal, PartsSeen, Bytes FROM Files "
+                + "ORDER BY FirstArticle DESC, Id DESC LIMIT $take OFFSET $skip";
+            command.Parameters.AddWithValue("$take", Math.Max(1, take));
+            command.Parameters.AddWithValue("$skip", Math.Max(0, skip));
+            return await ReadFilesAsync(command, ct);
+        }
+
+        private static async Task<IReadOnlyList<IndexedFile>> ReadFilesAsync(SqliteCommand command, CancellationToken ct)
+        {
             var found = new List<IndexedFile>();
             await using var reader = await command.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))

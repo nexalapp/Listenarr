@@ -86,6 +86,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Discover
             services.AddSingleton(_resolver.Object);
             services.AddSingleton<IDiscoverSourceReader>(_charts);
             services.AddSingleton<IDiscoverSourceReader>(_abook);
+            services.AddSingleton<IDiscoverSourceReader>(new RecordingReader(DiscoverSources.UsenetIndex));
             var provider = services.BuildServiceProvider();
 
             return new DiscoverRefreshService(
