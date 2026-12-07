@@ -46,6 +46,14 @@ namespace Listenarr.Application.Search.Contracts
         /// </summary>
         TimeSpan? Retention => null;
 
+        /// <summary>
+        /// Whether this index is there to be asked at all. One that has not been set up
+        /// is left out of the chain altogether - not asked, and not written down as
+        /// having had nothing - because "never asked" and "asked, and it had nothing"
+        /// are different facts about a release.
+        /// </summary>
+        bool InService => true;
+
         Task<NzbResolverResult> ResolveAsync(string searchString, CancellationToken ct = default);
     }
 

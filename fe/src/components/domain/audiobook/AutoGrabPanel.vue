@@ -48,7 +48,9 @@
           <strong>{{ thanks.thisHour }}</strong> of {{ thanks.perHour }} abook.link thanks this
           hour, {{ thanks.today }} today.
           <span v-if="!thanks.allowed" class="autograb-thanks-blocked">{{ thanks.reason }}</span>
-          <span v-else>A grab from abook.link has to press thank, so this is the ceiling on it.</span>
+          <span v-else
+            >A grab from abook.link has to press thank, so this is the ceiling on it.</span
+          >
         </p>
 
         <div class="autograb-numbers">
@@ -105,6 +107,8 @@
           </label>
         </div>
 
+        <OwnIndexPanel />
+
         <div class="autograb-preview">
           <button type="button" class="link-btn" :disabled="store.loading" @click="store.preview()">
             What would it grab?
@@ -153,11 +157,8 @@ import { apiService } from '@/services/api'
 import { useToast } from '@/services/toastService'
 import { describeApiError } from '@/utils/apiError'
 import { useAutoGrabStore } from '@/stores/autoGrab'
-import type {
-  AbookThankBudget,
-  ApplicationSettings,
-  AutoGrabSettings,
-} from '@/types'
+import OwnIndexPanel from '@/components/domain/audiobook/OwnIndexPanel.vue'
+import type { AbookThankBudget, ApplicationSettings, AutoGrabSettings } from '@/types'
 
 // The order moved to its own button, and the labels went with it: nothing left in this
 // panel names a followed list.
@@ -502,11 +503,4 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
   font-size: 0.82rem;
   padding: 0;
 }
-
-
-
-
-
-
-
 </style>

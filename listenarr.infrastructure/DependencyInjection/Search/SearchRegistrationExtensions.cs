@@ -11,11 +11,13 @@ using Listenarr.Application.Audiobooks.AutoGrab;
 using Listenarr.Application.Search.AbookLink;
 using Listenarr.Application.Search.Guards;
 using Listenarr.Application.Search.Nzb;
+using Listenarr.Application.Search.Usenet;
 using Listenarr.Infrastructure.Persistence.Repositories;
 using Listenarr.Infrastructure.Search.AbookLink;
 using Listenarr.Infrastructure.Search.Providers.AbookLink;
 using Listenarr.Infrastructure.Search.Nzb;
 using Listenarr.Infrastructure.Search.NzbKing;
+using Listenarr.Infrastructure.Search.Usenet;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.DependencyInjection;
@@ -72,7 +74,21 @@ internal static class SearchRegistrationExtensions
         services.AddScoped<INzbResolver, NzbIndexResolver>();
         services.AddScoped<INzbResolver, BinsearchResolver>();
         services.AddScoped<INzbResolver, NzbKingResolver>();
+        services.AddScoped<INzbResolver, UsenetIndexResolver>();
         services.AddScoped<INzbResolverChain, NzbResolverChain>();
+
+        // The index read from the operator's own news server. Singletons throughout:
+        // the worker that fills it lives as long as the process, and what it has
+        // learned - the settings, how far the read has got - is one truth for all.
+        services.AddSingleton<INewsServerSettingsStore, FileNewsServerSettingsStore>();
+        services.AddSingleton<INewsServer, NntpNewsServer>();
+        services.AddSingleton<IUsenetIndexStore, SqliteUsenetIndexStore>();
+        services.AddSingleton<UsenetIndexActivity>();
+        services.AddSingleton<UsenetIndexReader>();
+        services.AddSingleton<UsenetIndexSearch>();
+        services.AddSingleton<UsenetIndexProbe>();
+        services.AddSingleton<UsenetIndexNzbSource>();
+        services.AddSingleton<UsenetIndexService>();
 
         services.AddScoped<AbookLinkClient>();
         // Its own client: the session cookie is issued on the login redirect, and a

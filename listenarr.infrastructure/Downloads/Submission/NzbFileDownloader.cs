@@ -9,6 +9,7 @@
  */
 
 using Listenarr.Application.Search.Guards;
+using Listenarr.Application.Search.Usenet;
 using Microsoft.AspNetCore.WebUtilities;
 
 namespace Listenarr.Infrastructure.Downloads.Submission;
@@ -18,13 +19,29 @@ public sealed class NzbFileDownloader(
     IIndexerRepository indexerRepository,
     NzbKingOutage nzbKing,
     IConfigurationService configuration,
-    TimeProvider time) : INzbFileDownloader
+    TimeProvider time,
+    UsenetIndexNzbSource ownIndex) : INzbFileDownloader
 {
     public async Task<byte[]> DownloadAsync(
         string url,
         int? indexerId,
         CancellationToken cancellationToken = default)
     {
+        // A release the own index answered with has no NZB anywhere to fetch: it is
+        // written now, from the provider's listing. Every send comes through here, so
+        // this is the one place that needs to know the difference.
+        if (UsenetIndexLocator.TryParse(url, out var indexed))
+        {
+            try
+            {
+                return await ownIndex.WriteAsync(indexed, cancellationToken);
+            }
+            catch (NewsServerException ex)
+            {
+                throw new DownloadClientSubmissionException(ex.Message);
+            }
+        }
+
         var resolvedUrl = url;
         if (indexerId is int id)
         {

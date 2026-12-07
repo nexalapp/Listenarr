@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Application.Search.Usenet;
 using System.Net;
 using Listenarr.Application.Search.Guards;
 using Listenarr.Tests.Common;
@@ -38,6 +39,22 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Submission
         private const string OnNzbKing = "https://nzbking.com/nzb:5f1c9a7e/";
         private const string OnNzbIndex = "https://nzbindex.nl/download/123456.nzb";
 
+        [Fact]
+        public async Task AReleaseFromTheOwnIndexIsWrittenHere_AndNothingIsFetchedForIt()
+        {
+            // Its address names a release, not a place: there is no NZB anywhere to get.
+            // Here the index holds nothing, which is said as that rather than as a failed
+            // request to a host that does not exist.
+            var harness = new Harness(meteredAllowed: true);
+            var address = new UsenetIndexLocator("alt.binaries.mp3.abooks", "token", "poster").ToUrl();
+
+            var gone = await Assert.ThrowsAsync<DownloadClientSubmissionException>(
+                () => harness.Downloader.DownloadAsync(address, null));
+
+            Assert.Contains("no longer holds", gone.Message);
+            Assert.Empty(harness.Requested);
+        }
+
         private sealed class Harness
         {
             public Harness(bool meteredAllowed)
@@ -57,6 +74,10 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Submission
                 clients.Setup(factory => factory.CreateClient("DownloadClient"))
                     .Returns(() => new HttpClient(handler, disposeHandler: false));
 
+                var index = new Mock<IUsenetIndexStore>();
+                index.Setup(store => store.FindAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync([]);
+
                 var configuration = new Mock<IConfigurationService>();
                 configuration.Setup(c => c.GetApplicationSettingsAsync()).ReturnsAsync(Settings);
 
@@ -65,7 +86,11 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Submission
                     Mock.Of<IIndexerRepository>(),
                     Outage,
                     configuration.Object,
-                    TimeProvider.System);
+                    TimeProvider.System,
+                    new UsenetIndexNzbSource(
+                        Mock.Of<INewsServer>(),
+                        Mock.Of<INewsServerSettingsStore>(),
+                        new UsenetIndexSearch(index.Object)));
             }
 
             public ApplicationSettings Settings { get; } = new();

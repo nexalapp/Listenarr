@@ -74,7 +74,7 @@ namespace Listenarr.Infrastructure.Search.Nzb
 
             var attempts = new List<NzbResolverResult>();
 
-            foreach (var resolver in _resolvers)
+            foreach (var resolver in Serving)
             {
                 ct.ThrowIfCancellationRequested();
 
@@ -106,14 +106,17 @@ namespace Listenarr.Infrastructure.Search.Nzb
             return new NzbResolution(false, null, null, attempts);
         }
 
-        public IReadOnlyList<string> IndexNames => [.. _resolvers.Select(resolver => resolver.Name)];
+        public IReadOnlyList<string> IndexNames => [.. Serving.Select(resolver => resolver.Name)];
+
+        /// <summary>The indexes there to be asked just now, in order. Read each time: one can come into service while the app runs.</summary>
+        private IEnumerable<INzbResolver> Serving => _resolvers.Where(resolver => resolver.InService);
 
         public NzbResolution? KnownWithoutAsking(DateTime? postedAt, bool meteredAllowed = true)
         {
             var now = _time.GetUtcNow().UtcDateTime;
             var attempts = new List<NzbResolverResult>();
 
-            foreach (var resolver in _resolvers)
+            foreach (var resolver in Serving)
             {
                 if (RuledOut(resolver, meteredAllowed, postedAt, now) is not { } unasked)
                 {

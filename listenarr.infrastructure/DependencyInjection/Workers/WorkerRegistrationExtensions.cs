@@ -16,6 +16,7 @@ using Listenarr.Infrastructure.Library.Quality;
 using Listenarr.Infrastructure.Library.Series;
 using Listenarr.Infrastructure.HostedServices;
 using Listenarr.Infrastructure.Search.NzbKing;
+using Listenarr.Infrastructure.Search.Usenet;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -117,6 +118,10 @@ internal static class WorkerRegistrationExtensions
             SuggestionCatalogProcessor,
             ISuggestionCatalogProcessor,
             SuggestionCatalogBackgroundService>(services);
+
+        // The index read from the operator's own news server. Idle until a server is
+        // entered and the reading switched on.
+        services.AddHostedService<UsenetIndexWorker>();
 
         // Suggested: one suggested book per interval checked for a release an indexer
         // holds, on its own pace so abook.link and Audible never wait on each other.

@@ -69,6 +69,9 @@ import type {
   DiscoverSource,
   AutoGrabSettings,
   AutoGrabPlan,
+  NewsServerUpdate,
+  UsenetIndexProbeResult,
+  UsenetIndexView,
   AbookThankBudget,
   AcquisitionQueue,
   AcquisitionQueuePage,
@@ -565,6 +568,30 @@ class ApiService {
 
   async getAbookThankBudget(): Promise<AbookThankBudget> {
     return this.request<AbookThankBudget>('/autograb/thanks')
+  }
+
+  /** The index read from the operator's own news server: its server and how far it has read. */
+  async getUsenetIndex(): Promise<UsenetIndexView> {
+    return this.request<UsenetIndexView>('/usenet-index')
+  }
+
+  async saveNewsServer(update: NewsServerUpdate): Promise<UsenetIndexView> {
+    return this.request<UsenetIndexView>('/usenet-index/server', {
+      method: 'PUT',
+      body: JSON.stringify(update),
+    })
+  }
+
+  /** Signs in and measures the group, so reading all of it is not started blind. */
+  async probeUsenetIndex(): Promise<UsenetIndexProbeResult> {
+    return this.request<UsenetIndexProbeResult>('/usenet-index/probe', { method: 'POST' })
+  }
+
+  async setUsenetIndexing(enabled: boolean): Promise<UsenetIndexView> {
+    return this.request<UsenetIndexView>('/usenet-index/indexing', {
+      method: 'PUT',
+      body: JSON.stringify({ enabled }),
+    })
   }
 
   async getBackgroundTasks(): Promise<BackgroundTask[]> {

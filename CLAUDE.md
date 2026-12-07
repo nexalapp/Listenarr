@@ -500,6 +500,38 @@ the import records `ImportRefused` with its own message. The end state is the on
 already reached, without the wasted grab and the false label - which is also why a refusal
 caused by something local is not treated differently here: it was being blocked before, too.
 
+**The own index is read from the operator's news provider, and it keeps files, not articles.**
+Nobody else's index is the source: an indexer is a copy somebody made of the same header
+listing every provider serves, and for `alt.binaries.mp3.abooks` nobody keeps a full one (free
+indexes: about a year; the two private indexers: 1 of 20 posts) while the provider still holds
+80-96% of posts one to six years old. `UsenetIndexWorker` walks the group's overview newest
+first, then back. A file is ~38 articles, so only the file is kept - subject, poster, and the
+run of article numbers its parts sit in - and the message-ids are read again from the provider,
+for that run alone, when an NZB is written (`UsenetIndexSearch.WriteNzbAsync`). The index lives
+in its own SQLite file (`database/usenet-index.db`): derivable, bulk-written, not worth a
+migration or a backup.
+
+**The news-server login is typed into the app, in a file of its own.** Never read from the
+download client's configuration - another program's secret. Not a column of the application
+settings either: that row goes to the browser whole and comes back whole, and a login has no
+business on that round trip (`config/news-server.json`, password in protected form, mode 600).
+
+**A half-read index says "not yet", never "no".** Until the walk back reaches the group's
+start, a release not found gets `Unavailable`, which the pipeline treats as worth asking again;
+`NotIndexed` would write the book off for want of a stretch not yet read. `ReadToTheStart` is
+kept on the cursor so that stays true switched off and after a restart. An index with nothing
+in it is not in the chain at all (`INzbResolver.InService`): "never asked" and "asked, had
+nothing" are different rows in the ask ledger.
+
+**An own-index release has no NZB to fetch, so its address is a locator.** `usenet-index:release?…`
+goes where a URL goes - stored protected, sent the same way - and `NzbFileDownloader`, which
+every send passes through, writes the NZB instead of fetching one.
+
+**Reading the group is switched on by a person, after measuring.** It is every header the
+provider holds for the group: tens of gigabytes, paid for on an account sold by the gigabyte,
+and one of the account's connections for as long as it runs. `UsenetIndexProbe` reads the last
+20,000 articles and scales, so the figures are this account's and not a guess.
+
 **macOS is not a supported dev target here.** Scanning is broken on macOS: on
 x64 the wrong `fstat` ABI misclassifies every file as a character device, and on
 arm64 the platform gate exists for good reason — lifting it caused an unkillable

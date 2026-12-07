@@ -13,8 +13,10 @@ namespace Listenarr.Tests.Features.Infrastructure.Search.Nzb;
 public sealed class NzbResolverChainTests : BaseTests
 {
     private sealed class StubResolver(
-        string name, int order, NzbResolverResult result, bool metered = false, int? keepsDays = null) : INzbResolver
+        string name, int order, NzbResolverResult result, bool metered = false, int? keepsDays = null,
+        bool inService = true) : INzbResolver
     {
+        public bool InService => inService;
         public string Name => name;
         public int Order => order;
         public bool IsMetered => metered;
@@ -486,5 +488,21 @@ public sealed class NzbResolverChainTests : BaseTests
 
         var unsized = new StubResolver("Index", 10, Holding("Index", [null]));
         Assert.True((await Chain(unsized).ResolveAsync("token", statedSizeBytes: 478 * Megabyte)).Succeeded);
+    }
+
+    [Fact]
+    public async Task AnIndexThatIsNotInServiceIsNeitherAskedNorListed()
+    {
+        // One nobody has set up is not one that holds nothing. Written down as that,
+        // it would stand against every release that passed while it was switched off.
+        var absent = new StubResolver("Own index", 25, Nothing("Own index"), inService: false);
+        var free = new StubResolver("Free", 10, Nothing("Free"));
+        var chain = Chain(absent, free);
+
+        var resolution = await chain.ResolveAsync("token");
+
+        Assert.Equal(0, absent.Calls);
+        Assert.DoesNotContain(resolution.Attempts, attempt => attempt.Resolver == "Own index");
+        Assert.Equal(["Free"], chain.IndexNames);
     }
 }

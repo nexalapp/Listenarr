@@ -1363,6 +1363,72 @@ export interface AutoGrabPlan {
   unavailable?: string
 }
 
+/** The news server the own index is read from. The password never leaves the server. */
+export interface NewsServerView {
+  host: string
+  port: number
+  useTls: boolean
+  username: string
+  hasPassword: boolean
+  group: string
+  indexing: boolean
+}
+
+export interface NewsServerUpdate {
+  host?: string
+  port?: number
+  useTls?: boolean
+  username?: string
+  /** Empty or absent keeps the password already held. */
+  password?: string
+  group?: string
+}
+
+export interface UsenetIndexStatus {
+  /** off | reading | caught-up | failing */
+  state: string
+  problem?: string | null
+  group?: string | null
+  low?: number | null
+  high?: number | null
+  groupLow?: number | null
+  groupHigh?: number | null
+  fraction?: number | null
+  articlesRead: number
+  bytesRead: number
+  files: number
+  storeBytes: number
+  readBackTo?: string | null
+  readToTheStart: boolean
+  articlesPerSecond?: number | null
+  updatedUtc?: string | null
+}
+
+export interface UsenetIndexView {
+  server: NewsServerView
+  status: UsenetIndexStatus
+}
+
+/** What the provider holds for the group, and what reading all of it would take. */
+export interface UsenetIndexProbeResult {
+  reached: boolean
+  problem?: string | null
+  group: string
+  articles: number
+  low: number
+  high: number
+  oldestPostedUtc?: string | null
+  newestPostedUtc?: string | null
+  sampleArticles: number
+  sampleFiles: number
+  sampleBytes: number
+  sampleSeconds: number
+  estimatedDownloadBytes?: number | null
+  estimatedHours?: number | null
+  estimatedFiles?: number | null
+  estimatedStoreBytes?: number | null
+}
+
 export interface AutoGrabOutcome {
   asin: string
   title: string
