@@ -22,6 +22,7 @@ import type { UsenetIndexView } from '@/types'
 const api = vi.hoisted(() => ({
   getUsenetIndex: vi.fn(),
   saveNewsServer: vi.fn(),
+  copyNewsServerFromDownloadClient: vi.fn(),
   probeUsenetIndex: vi.fn(),
   setUsenetIndexing: vi.fn(),
 }))
@@ -62,6 +63,12 @@ async function opened() {
   return wrapper
 }
 
+function button(wrapper: Awaited<ReturnType<typeof opened>>, label: string) {
+  const found = wrapper.findAll('.own-index-actions button').find((b) => b.text() === label)
+  if (!found) throw new Error(`No button says "${label}"`)
+  return found
+}
+
 describe('OwnIndexPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -76,7 +83,7 @@ describe('OwnIndexPanel', () => {
     expect((password.element as HTMLInputElement).value).toBe('')
     expect(password.attributes('placeholder')).toContain('leave empty to keep')
 
-    await wrapper.findAll('.own-index-actions button')[0].trigger('click')
+    await button(wrapper, 'Save').trigger('click')
     await flushPromises()
 
     expect(api.saveNewsServer).toHaveBeenCalledWith({
@@ -86,6 +93,40 @@ describe('OwnIndexPanel', () => {
       username: 'reader',
       password: undefined,
     })
+  })
+
+  it('has the login copied from NZBGet instead of typed, and still never shows the password', async () => {
+    api.getUsenetIndex.mockResolvedValue(view({ host: '', username: '', hasPassword: false }))
+    api.copyNewsServerFromDownloadClient.mockResolvedValue({
+      view: view(),
+      note: 'Copied from NZBGet: its news server.',
+    })
+    const wrapper = await opened()
+
+    await button(wrapper, 'Copy the login from NZBGet').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Copied from NZBGet: its news server.')
+    const inputs = wrapper.findAll('.own-index-fields input')
+    expect((inputs[0].element as HTMLInputElement).value).toBe('news.example.test')
+    expect((wrapper.get('input[type="password"]').element as HTMLInputElement).value).toBe('')
+    expect(wrapper.get('input[type="password"]').attributes('placeholder')).toContain('saved')
+    expect(button(wrapper, 'Measure the group').attributes('disabled')).toBeUndefined()
+    expect(api.setUsenetIndexing).not.toHaveBeenCalled()
+  })
+
+  it('says why when NZBGet has nothing to copy', async () => {
+    api.getUsenetIndex.mockResolvedValue(view({ host: '', username: '', hasPassword: false }))
+    api.copyNewsServerFromDownloadClient.mockRejectedValue({
+      status: 409,
+      body: JSON.stringify({ message: 'NZBGet has no news server in use.' }),
+    })
+    const wrapper = await opened()
+
+    await button(wrapper, 'Copy the login from NZBGet').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('.own-index-error').text()).toBe('NZBGet has no news server in use.')
   })
 
   it('says what reading the group would take before it is started', async () => {
@@ -108,7 +149,7 @@ describe('OwnIndexPanel', () => {
     })
     const wrapper = await opened()
 
-    await wrapper.findAll('.own-index-actions button')[1].trigger('click')
+    await button(wrapper, 'Measure the group').trigger('click')
     await flushPromises()
 
     const text = wrapper.text()
@@ -127,7 +168,7 @@ describe('OwnIndexPanel', () => {
     })
     const wrapper = await opened()
 
-    await wrapper.findAll('.own-index-actions button')[1].trigger('click')
+    await button(wrapper, 'Measure the group').trigger('click')
     await flushPromises()
 
     expect(wrapper.get('.own-index-error').text()).toContain('481')
@@ -150,7 +191,7 @@ describe('OwnIndexPanel', () => {
     const wrapper = await opened()
     expect(wrapper.text()).toContain('Not reading')
 
-    await wrapper.findAll('.own-index-actions button')[2].trigger('click')
+    await button(wrapper, 'Start reading').trigger('click')
     await flushPromises()
 
     expect(api.setUsenetIndexing).toHaveBeenCalledWith(true)
@@ -164,9 +205,8 @@ describe('OwnIndexPanel', () => {
     api.getUsenetIndex.mockResolvedValue(view({ host: '', hasPassword: false }))
     const wrapper = await opened()
 
-    const buttons = wrapper.findAll('.own-index-actions button')
-    expect(buttons[1].attributes('disabled')).toBeDefined()
-    expect(buttons[2].attributes('disabled')).toBeDefined()
+    expect(button(wrapper, 'Measure the group').attributes('disabled')).toBeDefined()
+    expect(button(wrapper, 'Start reading').attributes('disabled')).toBeDefined()
     expect(wrapper.get('.own-index-toggle').text()).toContain('not set up')
   })
 })

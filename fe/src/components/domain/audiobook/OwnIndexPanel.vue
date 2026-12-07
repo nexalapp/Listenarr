@@ -8,9 +8,14 @@
     <div v-if="open" class="own-index-body">
       <p class="own-index-note">
         Reads the group's listing straight from your Usenet provider, so a post no public index
-        lists can still be found. Enter the account your download client uses: it is asked for here
-        and never taken from the download client. Reading holds one of the account's connections.
+        lists can still be found. It needs the account your download client uses: have it copied
+        from NZBGet, or type it in. Reading holds one of the account's connections.
       </p>
+
+      <div class="own-index-actions">
+        <button type="button" :disabled="busy" @click="copy">Copy the login from NZBGet</button>
+      </div>
+      <p v-if="copied" class="own-index-note">{{ copied }}</p>
 
       <div class="own-index-fields">
         <label class="wide">
@@ -84,6 +89,7 @@ const open = ref(false)
 const busy = ref(false)
 const measuring = ref(false)
 const error = ref('')
+const copied = ref('')
 const view = ref<UsenetIndexView | null>(null)
 const probe = ref<UsenetIndexProbeResult | null>(null)
 const form = reactive({ host: '', port: 563, useTls: true, username: '', password: '' })
@@ -206,6 +212,15 @@ function save() {
       }),
       true,
     )
+  })
+}
+
+function copy() {
+  copied.value = ''
+  return run(async () => {
+    const taken = await apiService.copyNewsServerFromDownloadClient()
+    show(taken.view, true)
+    copied.value = taken.note
   })
 }
 

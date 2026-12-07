@@ -48,6 +48,9 @@ namespace Listenarr.Application.Search.Usenet
 
     public sealed record UsenetIndexView(NewsServerView Server, UsenetIndexStatus Status);
 
+    /// <summary>What copying the download client's server came to: what was copied, or why nothing was.</summary>
+    public sealed record NewsServerCopy(string? Problem, string? Note);
+
     /// <summary>
     /// What the settings page does with the index: enter the server, measure the group,
     /// switch the reading on and off.
@@ -57,7 +60,8 @@ namespace Listenarr.Application.Search.Usenet
         ISecretProtector secrets,
         IUsenetIndexStore store,
         UsenetIndexProbe probe,
-        UsenetIndexActivity activity)
+        UsenetIndexActivity activity,
+        IDownloadClientNewsServerSource downloadClients)
     {
         [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$")]
         private static partial Regex HostName();
@@ -137,6 +141,32 @@ namespace Listenarr.Application.Search.Usenet
                 },
                 ct);
             return null;
+        }
+
+        /// <summary>
+        /// Saves the server the download client already uses, in place of typing it in again.
+        /// Done when the operator asks and at no other time.
+        /// </summary>
+        public async Task<NewsServerCopy> CopyFromDownloadClientAsync(CancellationToken ct = default)
+        {
+            var answer = await downloadClients.ReadAsync(ct);
+            if (answer.Server is not { } server)
+            {
+                return new NewsServerCopy(answer.Problem ?? "The download client named no news server.", null);
+            }
+
+            var problem = await SaveServerAsync(
+                new NewsServerUpdate(server.Host, server.Port, server.UseTls, server.Username, server.Password, null), ct);
+            if (problem is not null)
+            {
+                return new NewsServerCopy($"{server.ClientName}'s server could not be used. {problem}", null);
+            }
+
+            var which = server.Of > 1 ? $"server {server.Number}, the first of the {server.Of} it uses" : "its news server";
+            var spare = server.Connections > 0
+                ? $" {server.ClientName} is set to hold {server.Connections} connections to it, and the index needs one more."
+                : string.Empty;
+            return new NewsServerCopy(null, $"Copied from {server.ClientName}: {which}.{spare}");
         }
 
         /// <summary>Switches the reading on or off. Returns why not, or null when it was done.</summary>

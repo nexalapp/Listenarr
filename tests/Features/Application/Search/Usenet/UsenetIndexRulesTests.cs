@@ -189,12 +189,69 @@ namespace Listenarr.Tests.Features.Application.Search.Usenet
             Assert.False(settings.Current.Indexing);
         }
 
-        private static UsenetIndexService Service(INewsServerSettingsStore settings)
+        [Fact]
+        public async Task TheDownloadClientsServerIsCopiedWhenAskedFor_AndItsPasswordIsNeverShown()
+        {
+            var settings = new MemoryNewsServerSettings(NewsServerSettings.Empty);
+            var service = Service(
+                settings,
+                new DownloadClientNewsServerAnswer(
+                    new DownloadClientNewsServer("NZBGet", 2, 3, "news.example.test", 563, true, "reader", "hunter2", 20),
+                    null));
+
+            var copy = await service.CopyFromDownloadClientAsync();
+
+            Assert.Null(copy.Problem);
+            Assert.Equal(
+                "Copied from NZBGet: server 2, the first of the 3 it uses. NZBGet is set to hold 20 connections to it, and the index needs one more.",
+                copy.Note);
+            Assert.Equal(
+                ("news.example.test", 563, true, "reader", "protected:hunter2"),
+                (settings.Current.Host, settings.Current.Port, settings.Current.UseTls, settings.Current.Username, settings.Current.ProtectedPassword));
+            // Copying a login is not switching the reading on.
+            Assert.False(settings.Current.Indexing);
+            Assert.DoesNotContain("hunter2", System.Text.Json.JsonSerializer.Serialize(await service.GetAsync()));
+            Assert.DoesNotContain("hunter2", copy.ToString());
+        }
+
+        [Fact]
+        public async Task ADownloadClientWithNothingToCopySaysWhy_AndLeavesWhatWasSavedAlone()
+        {
+            var settings = new MemoryNewsServerSettings(NewsServerSettings.Empty);
+            await Service(settings).SaveServerAsync(new NewsServerUpdate("typed.example.test", 563, true, "typed", "typed-secret", null));
+
+            var copy = await Service(settings, new DownloadClientNewsServerAnswer(null, "NZBGet has no news server in use."))
+                .CopyFromDownloadClientAsync();
+
+            Assert.Equal("NZBGet has no news server in use.", copy.Problem);
+            Assert.Null(copy.Note);
+            Assert.Equal(("typed.example.test", "protected:typed-secret"), (settings.Current.Host, settings.Current.ProtectedPassword));
+        }
+
+        [Fact]
+        public void AServerOnItsWayThroughIsNeverWrittenOutWithItsPassword()
+        {
+            var server = new DownloadClientNewsServer("NZBGet", 1, 1, "news.example.test", 563, true, "reader", "hunter2", 20);
+
+            Assert.DoesNotContain("hunter2", server.ToString());
+            Assert.DoesNotContain("hunter2", $"{new DownloadClientNewsServerAnswer(server, null)}");
+        }
+
+        private static UsenetIndexService Service(
+            INewsServerSettingsStore settings, DownloadClientNewsServerAnswer? downloadClient = null)
         {
             var store = new Mock<IUsenetIndexStore>();
             store.Setup(s => s.MeasureAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new UsenetIndexSize(0, 0));
+            var source = new Mock<IDownloadClientNewsServerSource>();
+            source.Setup(s => s.ReadAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(downloadClient ?? new DownloadClientNewsServerAnswer(null, "No download client."));
             return new UsenetIndexService(
-                settings, new MarkingProtector(), store.Object, new UsenetIndexProbe(Mock.Of<INewsServer>()), new UsenetIndexActivity());
+                settings,
+                new MarkingProtector(),
+                store.Object,
+                new UsenetIndexProbe(Mock.Of<INewsServer>()),
+                new UsenetIndexActivity(),
+                source.Object);
         }
 
         /// <summary>A session whose server claims more articles than the test holds.</summary>

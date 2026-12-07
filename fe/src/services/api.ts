@@ -69,6 +69,7 @@ import type {
   DiscoverSource,
   AutoGrabSettings,
   AutoGrabPlan,
+  CopiedNewsServer,
   NewsServerUpdate,
   UsenetIndexProbeResult,
   UsenetIndexView,
@@ -579,6 +580,13 @@ class ApiService {
     return this.request<UsenetIndexView>('/usenet-index/server', {
       method: 'PUT',
       body: JSON.stringify(update),
+    })
+  }
+
+  /** Has the app take the server and login from the NZBGet it already sends to. */
+  async copyNewsServerFromDownloadClient(): Promise<CopiedNewsServer> {
+    return this.request<CopiedNewsServer>('/usenet-index/server/from-download-client', {
+      method: 'POST',
     })
   }
 

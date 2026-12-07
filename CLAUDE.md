@@ -511,10 +511,17 @@ for that run alone, when an NZB is written (`UsenetIndexSearch.WriteNzbAsync`). 
 in its own SQLite file (`database/usenet-index.db`): derivable, bulk-written, not worth a
 migration or a backup.
 
-**The news-server login is typed into the app, in a file of its own.** Never read from the
-download client's configuration - another program's secret. Not a column of the application
-settings either: that row goes to the browser whole and comes back whole, and a login has no
-business on that round trip (`config/news-server.json`, password in protected form, mode 600).
+**The news-server login is kept in a file of its own, and is taken from NZBGet only when a
+person presses for it.** It was first typed-only, on the reasoning that the download client's
+configuration is another program's secret; the operator's answer to that (2026-12-07) was to
+ask why they should retype what the server already holds. So the panel has "Copy the login
+from NZBGet": the app asks NZBGet's `config` call with the login it already sends downloads
+with (`NzbgetNewsServerSource`), picks the lowest-level server in use - the main account, not
+a fill account sold by the gigabyte - and saves it. Nothing does this unasked, and nothing
+logs or returns the password. SABnzbd stars its passwords out, so with it the login is typed.
+Not a column of the application settings: that row goes to the browser whole and comes back
+whole, and a login has no business on that round trip (`config/news-server.json`, password in
+protected form, mode 600).
 
 **A half-read index says "not yet", never "no".** Until the walk back reaches the group's
 start, a release not found gets `Unavailable`, which the pipeline treats as worth asking again;

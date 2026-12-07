@@ -54,6 +54,19 @@ namespace Listenarr.Api.Features.UsenetIndex
         }
 
         /// <summary>
+        /// Takes the server and login from the NZBGet the app already sends downloads to,
+        /// so they need not be typed. Asked for by a person; nothing does it unasked.
+        /// </summary>
+        [HttpPost("server/from-download-client")]
+        public async Task<ActionResult<CopiedNewsServerResponse>> CopyServer(CancellationToken cancellationToken = default)
+        {
+            var copy = await index.CopyFromDownloadClientAsync(cancellationToken);
+            return copy.Problem is { } problem
+                ? Conflict(new { message = problem })
+                : Ok(new CopiedNewsServerResponse(await index.GetAsync(cancellationToken), copy.Note ?? string.Empty));
+        }
+
+        /// <summary>
         /// Signs in, asks how big the group is and reads a small stretch of it, so the
         /// cost of reading all of it is known before it is asked for.
         /// </summary>
@@ -82,6 +95,9 @@ namespace Listenarr.Api.Features.UsenetIndex
             await index.ClearAsync(cancellationToken) is { } problem
                 ? Conflict(new { message = problem })
                 : Ok(await index.GetAsync(cancellationToken));
+
+        /// <summary>The index as it now stands, and one line on what was copied from where.</summary>
+        public sealed record CopiedNewsServerResponse(UsenetIndexView View, string Note);
 
         /// <param name="Enabled">True to read the group into the index.</param>
         public sealed record IndexingSwitchRequest(bool Enabled);

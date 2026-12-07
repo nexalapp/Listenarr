@@ -1409,6 +1409,12 @@ export interface UsenetIndexView {
   status: UsenetIndexStatus
 }
 
+/** The index after the download client's server was copied in, and one line on what was copied. */
+export interface CopiedNewsServer {
+  view: UsenetIndexView
+  note: string
+}
+
 /** What the provider holds for the group, and what reading all of it would take. */
 export interface UsenetIndexProbeResult {
   reached: boolean

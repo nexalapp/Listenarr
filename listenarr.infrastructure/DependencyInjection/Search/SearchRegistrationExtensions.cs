@@ -88,6 +88,7 @@ internal static class SearchRegistrationExtensions
         services.AddSingleton<UsenetIndexSearch>();
         services.AddSingleton<UsenetIndexProbe>();
         services.AddSingleton<UsenetIndexNzbSource>();
+        services.AddSingleton<IDownloadClientNewsServerSource, NzbgetNewsServerSource>();
         services.AddSingleton<UsenetIndexService>();
 
         services.AddScoped<AbookLinkClient>();
