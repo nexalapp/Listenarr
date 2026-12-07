@@ -166,25 +166,33 @@ namespace Listenarr.Infrastructure.Search.Usenet
             }
         }
 
-        public async Task<IReadOnlyList<IndexedFile>> FindAsync(string word, int limit, CancellationToken ct = default)
+        public async Task<IReadOnlyList<IndexedFile>> FindAsync(
+            IReadOnlyList<string> words, int limit, CancellationToken ct = default)
         {
-            if (string.IsNullOrWhiteSpace(word))
+            var wanted = (words ?? []).Where(word => !string.IsNullOrWhiteSpace(word)).ToList();
+            if (wanted.Count == 0)
             {
                 return [];
             }
 
             await using var connection = await OpenAsync(ct);
             await using var command = connection.CreateCommand();
-            command.CommandText = """
-                SELECT Subject, Poster, PostedUtc, FirstArticle, LastArticle, PartsTotal, PartsSeen, Bytes
-                FROM Files WHERE Subject LIKE $pattern ESCAPE '\' LIMIT $limit
-                """;
+            var conditions = new List<string>();
+            for (var index = 0; index < wanted.Count; index++)
+            {
+                // The word is somebody's text, so what LIKE gives meaning to is taken literally.
+                var literal = wanted[index].Replace("\\", "\\\\", StringComparison.Ordinal)
+                    .Replace("%", "\\%", StringComparison.Ordinal)
+                    .Replace("_", "\\_", StringComparison.Ordinal);
+                var name = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"$word{index}");
+                conditions.Add($"Subject LIKE {name} ESCAPE '\\'");
+                command.Parameters.AddWithValue(name, $"%{literal}%");
+            }
 
-            // The word is somebody's text, so what LIKE gives meaning to is taken literally.
-            var literal = word.Replace("\\", "\\\\", StringComparison.Ordinal)
-                .Replace("%", "\\%", StringComparison.Ordinal)
-                .Replace("_", "\\_", StringComparison.Ordinal);
-            command.Parameters.AddWithValue("$pattern", $"%{literal}%");
+            command.CommandText =
+                "SELECT Subject, Poster, PostedUtc, FirstArticle, LastArticle, PartsTotal, PartsSeen, Bytes FROM Files WHERE "
+                + string.Join(" AND ", conditions)
+                + " LIMIT $limit";
             command.Parameters.AddWithValue("$limit", Math.Max(1, limit));
 
             var found = new List<IndexedFile>();

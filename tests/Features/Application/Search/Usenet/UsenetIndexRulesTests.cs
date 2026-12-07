@@ -87,6 +87,17 @@ namespace Listenarr.Tests.Features.Application.Search.Usenet
         }
 
         [Fact]
+        public void AFilePostedTwiceMonthsApartIsReadAtBothEnds_NotAcrossTheMonthsBetween()
+        {
+            // The same subject from the same poster, posted again 40 million articles on.
+            var twice = new IndexedFile("s", "p", Posts.Posted, 1_000_000, 41_000_070, 70, 140, 1);
+
+            var runs = UsenetIndexSearch.Runs([twice]);
+
+            Assert.Equal([(1_000_000L, 1_100_000L), (40_900_070L, 41_000_070L)], runs);
+        }
+
+        [Fact]
         public async Task TheProbeSaysWhatReadingTheGroupWouldTake()
         {
             // 2,000 articles in 50 files at the top of a group the server says holds

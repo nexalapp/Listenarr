@@ -78,8 +78,8 @@ namespace Listenarr.Application.Search.Usenet
         /// </summary>
         Task AddAsync(IReadOnlyCollection<IndexedFile> sightings, UsenetIndexCursor cursor, CancellationToken ct = default);
 
-        /// <summary>Files whose subject contains the word, whatever its case.</summary>
-        Task<IReadOnlyList<IndexedFile>> FindAsync(string word, int limit, CancellationToken ct = default);
+        /// <summary>Files whose subject contains every one of the words, whatever their case.</summary>
+        Task<IReadOnlyList<IndexedFile>> FindAsync(IReadOnlyList<string> words, int limit, CancellationToken ct = default);
 
         Task<UsenetIndexSize> MeasureAsync(CancellationToken ct = default);
 

@@ -62,23 +62,33 @@ namespace Listenarr.Application.Search.Usenet
 
         private const int MostFiles = 5_000;
 
+        /// <summary>
+        /// More article numbers than one posting of one file spans, with room to spare:
+        /// the largest file in 9,118 kept NZBs was 62,631 articles for a whole release.
+        /// </summary>
+        private const long LongestOnePosting = 200_000;
+
         [GeneratedRegex(@"[\p{L}\p{N}]+")]
         private static partial Regex WordRuns();
 
         public async Task<IReadOnlyList<IndexedRelease>> FindAsync(string searchString, CancellationToken ct = default)
         {
-            // The longest run of letters and digits is the part least likely to be
-            // shared with anything else, which is what makes it worth narrowing on.
-            var word = WordRuns().Matches(NzbSearchStringMatch.Identifier(searchString))
+            // What narrows the search is whatever the matching rule will insist on. A
+            // string of several words needs every one of them, so all of them narrow it;
+            // a single code needs only its distinguishing run - the longest - because a
+            // poster decides how much of the rest to put in the subject.
+            var identifier = NzbSearchStringMatch.Identifier(searchString);
+            var runs = WordRuns().Matches(identifier)
                 .Select(match => match.Value)
                 .OrderByDescending(value => value.Length)
-                .FirstOrDefault();
-            if (word is null || word.Length < 3)
+                .ToList();
+            if (runs.Count == 0 || runs[0].Length < 3)
             {
                 return [];
             }
 
-            var files = await store.FindAsync(word, MostFiles, ct);
+            IReadOnlyList<string> words = identifier.Any(char.IsWhiteSpace) ? runs : [runs[0]];
+            var files = await store.FindAsync(words, MostFiles, ct);
             return [.. files
                 .Where(file => NzbSearchStringMatch.Matches(searchString, file.Subject))
                 .GroupBy(file => file.Poster, StringComparer.Ordinal)
@@ -134,16 +144,30 @@ namespace Listenarr.Application.Search.Usenet
 
         internal static IReadOnlyList<(long First, long Last)> Runs(IReadOnlyList<IndexedFile> files)
         {
+            // A file's parts arrive together, so its run is about as long as it has
+            // parts. One far longer than that was posted twice under the same subject,
+            // and the stretch between the two postings is other people's articles -
+            // months of them, possibly. Each end is read and the middle is not.
+            var spans = files
+                .SelectMany(file => file.LastArticle - file.FirstArticle > LongestOnePosting
+                    ? new[]
+                    {
+                        (First: file.FirstArticle, Last: file.FirstArticle + (LongestOnePosting / 2)),
+                        (First: file.LastArticle - (LongestOnePosting / 2), Last: file.LastArticle),
+                    }
+                    : [(First: file.FirstArticle, Last: file.LastArticle)])
+                .OrderBy(span => span.First);
+
             var runs = new List<(long First, long Last)>();
-            foreach (var file in files.OrderBy(file => file.FirstArticle))
+            foreach (var span in spans)
             {
-                if (runs.Count > 0 && file.FirstArticle <= runs[^1].Last + Adjacent)
+                if (runs.Count > 0 && span.First <= runs[^1].Last + Adjacent)
                 {
-                    runs[^1] = (runs[^1].First, Math.Max(runs[^1].Last, file.LastArticle));
+                    runs[^1] = (runs[^1].First, Math.Max(runs[^1].Last, span.Last));
                 }
                 else
                 {
-                    runs.Add((file.FirstArticle, file.LastArticle));
+                    runs.Add(span);
                 }
             }
 

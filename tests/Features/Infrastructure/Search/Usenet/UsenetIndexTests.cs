@@ -266,8 +266,26 @@ namespace Listenarr.Tests.Features.Infrastructure.Search.Usenet
         {
             await ReadAllAsync([.. Posts.File(1, "100%_done.rar", 1), .. Posts.File(2, "100xydone.rar", 1)]);
 
-            Assert.Single(await _store.FindAsync("100%_d", 10));
-            Assert.Equal(2, (await _store.FindAsync("DONE", 10)).Count);
+            Assert.Single(await _store.FindAsync(["100%_d"], 10));
+            Assert.Equal(2, (await _store.FindAsync(["DONE"], 10)).Count);
+
+            // Every word given has to be there.
+            Assert.Single(await _store.FindAsync(["done", "xy"], 10));
+            Assert.Empty(await _store.FindAsync([], 10));
+        }
+
+        [Fact]
+        public async Task AStringOfWordsIsFoundByAllOfThem()
+        {
+            await ReadAllAsync(
+            [
+                .. Posts.File(1, "The.Long.Chronicles.2020.rar", 2),
+                .. Posts.File(10, "Another.Chronicles.2019.rar", 2, poster: "other@example.test"),
+            ]);
+
+            var release = Assert.Single(await _search.FindAsync("The Long Chronicles 2020"));
+
+            Assert.Contains("The.Long.Chronicles.2020", release.Files[0].Subject);
         }
     }
 }

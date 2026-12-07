@@ -151,7 +151,34 @@ namespace Listenarr.Infrastructure.Search.Usenet
             }
         }
 
-        public async Task<NewsGroupStatus> SelectGroupAsync(string group, CancellationToken ct = default)
+        public Task<NewsGroupStatus> SelectGroupAsync(string group, CancellationToken ct = default) =>
+            HeldAsync(() => SelectAsync(group, ct));
+
+        public Task<long> ReadOverviewAsync(
+            long first, long last, Action<OverviewLine> onLine, CancellationToken ct = default)
+        {
+            ArgumentNullException.ThrowIfNull(onLine);
+            return HeldAsync(() => ListAsync(first, last, onLine, ct));
+        }
+
+        /// <summary>
+        /// A line that drops partway through is the server going away, and is said as
+        /// that: left as the socket's own exception it reaches a page as a fault in
+        /// this program, which it is not.
+        /// </summary>
+        private static async Task<T> HeldAsync<T>(Func<Task<T>> conversation)
+        {
+            try
+            {
+                return await conversation();
+            }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
+            {
+                throw new NewsServerException($"The connection to the news server was lost: {ex.Message}", ex);
+            }
+        }
+
+        private async Task<NewsGroupStatus> SelectAsync(string group, CancellationToken ct)
         {
             var answer = await CommandAsync($"GROUP {group}", ct);
             if (answer.Code == 411)
@@ -173,10 +200,8 @@ namespace Listenarr.Infrastructure.Search.Usenet
             return new NewsGroupStatus(count, low, high);
         }
 
-        public async Task<long> ReadOverviewAsync(
-            long first, long last, Action<OverviewLine> onLine, CancellationToken ct = default)
+        private async Task<long> ListAsync(long first, long last, Action<OverviewLine> onLine, CancellationToken ct)
         {
-            ArgumentNullException.ThrowIfNull(onLine);
             if (last < first)
             {
                 return 0;

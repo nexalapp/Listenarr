@@ -75,7 +75,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Submission
                     .Returns(() => new HttpClient(handler, disposeHandler: false));
 
                 var index = new Mock<IUsenetIndexStore>();
-                index.Setup(store => store.FindAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                index.Setup(store => store.FindAsync(It.IsAny<IReadOnlyList<string>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
                     .ReturnsAsync([]);
 
                 var configuration = new Mock<IConfigurationService>();
