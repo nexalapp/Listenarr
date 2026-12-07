@@ -170,7 +170,8 @@ namespace Listenarr.Infrastructure.Search.AbookLink
                     post, thanked);
             }
 
-            var resolution = await _resolvers.ResolveAsync(post.SearchString, meteredAllowed, ct, postedAt);
+            var resolution = await _resolvers.ResolveAsync(
+                post.SearchString, meteredAllowed, ct, postedAt, post.SizeBytes);
             await RecordThankYieldAsync(thanked, resolution.Succeeded, topicId);
             if (!resolution.Succeeded)
             {

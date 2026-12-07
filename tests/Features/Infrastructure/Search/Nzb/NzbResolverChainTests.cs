@@ -407,4 +407,84 @@ public sealed class NzbResolverChainTests : BaseTests
         Assert.DoesNotContain("aWQz", url);
         Assert.Contains("q=the%20token", url);
     }
+
+    private const long Megabyte = 1024 * 1024;
+
+    private static NzbResolverResult Holding(string name, params long?[] megabytes) =>
+        NzbResolverResult.Found(
+            name,
+            $"https://example.test/{name}.nzb",
+            [.. megabytes.Select((size, index) => new NzbCandidate(
+                $"{name}-{index}", "[1/1] - \"token.rar\" yEnc", size * Megabyte, 1, true))]);
+
+    [Fact]
+    public async Task APieceOfThePostIsNotTheRelease_AndTheNextIndexIsAsked()
+    {
+        // A Curse Carved in Bone, 2026-12-06: the post says 478 MB, Binsearch lists one
+        // complete 1 MB file under its search string and nothing else. Taken as the
+        // release it failed on missing articles; so did four of the five like it.
+        var piece = new StubResolver("Binsearch", 20, Holding("Binsearch", 1));
+        var whole = new StubResolver("Later", 30, Holding("Later", 545));
+
+        var resolution = await Chain(piece, whole).ResolveAsync("token", statedSizeBytes: 478 * Megabyte);
+
+        Assert.True(resolution.Succeeded);
+        Assert.Equal("Later", resolution.ResolvedBy);
+        var turnedAway = Assert.Single(resolution.Attempts, attempt => attempt.Resolver == "Binsearch");
+        Assert.False(turnedAway.Succeeded);
+        Assert.Equal(NzbResolutionFailure.OnlyIncomplete, turnedAway.Failure);
+        Assert.Contains("1 MB", turnedAway.Detail);
+        Assert.Contains("478 MB", turnedAway.Detail);
+
+        // What it did hold is still shown, so a person can see what was turned away.
+        Assert.Single(turnedAway.Candidates!);
+    }
+
+    [Fact]
+    public async Task APieceIsAllThereIs_SoThePostIsNotReady()
+    {
+        var piece = new StubResolver("Binsearch", 20, Holding("Binsearch", 20));
+
+        var resolution = await Chain(piece).ResolveAsync("token", statedSizeBytes: 689 * Megabyte);
+
+        Assert.False(resolution.Succeeded);
+        Assert.Null(resolution.NzbUrl);
+    }
+
+    [Theory]
+    [InlineData(552, 552)]  // Breaking Point: the index's figure is the post's own
+    [InlineData(465, 532)]  // Tea and Tarot: archives and recovery set, a seventh over
+    [InlineData(1126, 600)] // a forum figure rounded up generously is still the release
+    public async Task TheWholeReleaseIsTaken(int statedMegabytes, int heldMegabytes)
+    {
+        var index = new StubResolver("Index", 10, Holding("Index", heldMegabytes));
+
+        var resolution = await Chain(index).ResolveAsync("token", statedSizeBytes: statedMegabytes * Megabyte);
+
+        Assert.True(resolution.Succeeded);
+    }
+
+    [Fact]
+    public async Task AReleaseListedInPartsIsJudgedAsTheSumOfThem()
+    {
+        // Binsearch builds one NZB from every part that carries the search string, so
+        // five parts of 100 MB are a 500 MB release and not five pieces of one.
+        var index = new StubResolver("Binsearch", 20, Holding("Binsearch", 100, 100, 100, 100, 100));
+
+        var resolution = await Chain(index).ResolveAsync("token", statedSizeBytes: 480 * Megabyte);
+
+        Assert.True(resolution.Succeeded);
+    }
+
+    [Fact]
+    public async Task NothingIsJudgedWithoutBothSizes()
+    {
+        // A post that states no size, and an index that gives none, are both ordinary.
+        // Neither is evidence of anything.
+        var small = new StubResolver("Index", 10, Holding("Index", 1));
+        Assert.True((await Chain(small).ResolveAsync("token")).Succeeded);
+
+        var unsized = new StubResolver("Index", 10, Holding("Index", [null]));
+        Assert.True((await Chain(unsized).ResolveAsync("token", statedSizeBytes: 478 * Megabyte)).Succeeded);
+    }
 }

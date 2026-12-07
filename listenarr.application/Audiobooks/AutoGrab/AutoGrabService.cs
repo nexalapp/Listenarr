@@ -57,7 +57,7 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
             AutoGrabCandidate candidate, CancellationToken cancellationToken = default);
     }
 
-    public sealed class AutoGrabService(
+    public sealed partial class AutoGrabService(
         IConfigurationService configuration,
         ISuggestionService suggestions,
         IDiscoverService discover,
@@ -152,6 +152,15 @@ namespace Listenarr.Application.Audiobooks.AutoGrab
                 return new AutoGrabOutcome(
                     candidate.Asin, candidate.Title, candidate.SourceLabel, false, false,
                     "Auto-grab is switched off.");
+            }
+
+            // Before anything is spent on it: a book the library already has a record
+            // for, under an identifier the add would not recognise, is not added again.
+            if (await FindLookAlikeAsync(MetadataFor(candidate), cancellationToken) is { } alike)
+            {
+                await SettleLookAlikeAsync(candidate, alike, cancellationToken);
+                return new AutoGrabOutcome(
+                    candidate.Asin, candidate.Title, candidate.SourceLabel, false, false, null);
             }
 
             if (candidate.NeedsThank)

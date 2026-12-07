@@ -38,6 +38,7 @@ const FAILURE_REASON_LABELS: Record<DownloadFailureReason, string | null> = {
   DiskSpace: 'No space',
   PostProcessing: 'Move failed',
   MissingFiles: 'Files missing',
+  ImportRefused: 'Import refused',
 }
 
 /** The label for a classified failure, or null when there is nothing better to say. */

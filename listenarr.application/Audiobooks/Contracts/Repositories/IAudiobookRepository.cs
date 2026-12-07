@@ -74,6 +74,13 @@ namespace Listenarr.Application.Audiobooks.Contracts.Repositories
         /// </remarks>
         Task<IReadOnlyList<Audiobook>> GetAllByAsinAsync(string asin);
         Task<IReadOnlyList<Audiobook>> GetAllByIsbnAsync(string isbn);
+
+        /// <summary>
+        /// Every audiobook whose title begins with these words, whatever follows them.
+        /// For asking whether the library already has a book by something other than
+        /// its identifier, without reading the whole library to find out.
+        /// </summary>
+        Task<IReadOnlyList<Audiobook>> GetByTitleStartAsync(string titleStart, CancellationToken ct = default);
         Task<Audiobook?> GetByIdAsync(int id);
         Task<Audiobook?> GetByIdSnapshotAsync(int id, CancellationToken ct = default);
         Task<Audiobook?> GetForUpdateSnapshotAsync(int id, CancellationToken ct = default);

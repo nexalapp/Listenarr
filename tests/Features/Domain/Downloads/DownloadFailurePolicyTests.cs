@@ -110,6 +110,22 @@ namespace Listenarr.Tests.Features.Domain.Downloads
         }
 
         /// <summary>
+        /// The import refused what arrived. The release is at fault as far as this book
+        /// goes, so it is set aside and another looked for - but the files it left are
+        /// what a person was told to go and look at, so nothing of the client's is
+        /// deleted.
+        /// </summary>
+        [Fact]
+        public void ARefusedImportSetsTheReleaseAsideAndKeepsWhatTheClientLeft()
+        {
+            var response = DownloadFailurePolicy.For(DownloadFailureReason.ImportRefused);
+
+            Assert.True(response.BlockRelease);
+            Assert.False(response.PurgeClientRecord);
+            Assert.True(response.SearchAgain);
+        }
+
+        /// <summary>
         /// Every reason has an answer. A member appended without a case would fall to the
         /// default and quietly get the mildest treatment, which for a release-caused
         /// failure is the loop this policy exists to end.

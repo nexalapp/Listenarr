@@ -201,6 +201,7 @@ export type DownloadFailureReason =
   | 'DiskSpace'
   | 'PostProcessing'
   | 'MissingFiles'
+  | 'ImportRefused'
 
 export interface QueueItem {
   id: string

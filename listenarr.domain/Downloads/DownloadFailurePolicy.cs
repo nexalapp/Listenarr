@@ -84,6 +84,14 @@ namespace Listenarr.Domain.Downloads
             DownloadFailureReason.Duplicate =>
                 new(BlockRelease: true, PurgeClientRecord: false, SearchAgain: true),
 
+            // It came down whole as far as the client was concerned, and the import
+            // refused it. The release is set aside for this book and another looked for,
+            // as for any release that is itself the problem - but the client's record is
+            // kept, because the files it points at are what was left for a person to
+            // look at and import by hand if they disagree with the refusal.
+            DownloadFailureReason.ImportRefused =>
+                new(BlockRelease: true, PurgeClientRecord: false, SearchAgain: true),
+
             // Local failures. Another release lands in the same place, so leave it to a
             // person and keep the client's record for them to look at.
             DownloadFailureReason.DiskSpace or

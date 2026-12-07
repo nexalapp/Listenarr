@@ -72,11 +72,17 @@ namespace Listenarr.Application.Search.Contracts
         /// less than its age is left unasked and recorded as holding nothing, with the
         /// reason. Null asks every index, as though the post were new.
         /// </param>
+        /// <param name="statedSizeBytes">
+        /// How big the post says the release is, where it says. What an index holds
+        /// is measured against it: a hit a fraction of that size is a piece of the
+        /// release and is passed over for the next index. Null judges nothing.
+        /// </param>
         Task<NzbResolution> ResolveAsync(
             string? searchString,
             bool meteredAllowed = true,
             CancellationToken ct = default,
-            DateTime? postedAt = null);
+            DateTime? postedAt = null,
+            long? statedSizeBytes = null);
 
         /// <summary>
         /// The answer that is already known without asking anybody, or null when at

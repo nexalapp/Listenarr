@@ -15,7 +15,12 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Processing
         {
             _services.AddSingleton<IDownloadClientGateway>(downloadClientGatewayMock);
             Init();
-            await AddAuthorizedRootAsync(FileService.GetTempPath());
+            // The mode is named because nothing here turns on it, and left to be detected
+            // it cannot be on Linux - where the whole class then failed in setup, before
+            // any assertion of its own had run.
+            await AddAuthorizedRootAsync(
+                FileService.GetTempPath(),
+                caseSensitivityMode: FileSystemCaseSensitivityMode.Sensitive);
         }
 
         [Fact]
@@ -45,6 +50,50 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Processing
             job = await _downloadProcessingJobRepository.GetByIdAsync(job.Id);
             Assert.NotNull(job);
             Assert.Equal(ProcessingJobStatus.Failed, job.Status);
+        }
+
+        [Fact]
+        public async Task ARefusedImport_SetsItsReleaseAsideForTheBook()
+        {
+            // Tunnels of Blood and Promise Me, 2026-12-06: each arrived, was refused as
+            // short of the book, and was left as a blocked import with nothing recorded
+            // against the release. The book stayed wanted with that release stored as
+            // ready, so it was sent again; the client discarded it as a copy of what it
+            // already had, and "Duplicate" replaced the blocked row and its reason.
+            const string refusal = "The download holds 1h 52m of a book that runs 4h 31m.";
+            var importService = new Mock<IDownloadImportService>();
+            importService
+                .Setup(service => service.ImportDownloadFilesAsync(
+                    It.IsAny<Audiobook>(),
+                    It.IsAny<List<string>>(),
+                    It.IsAny<CancellationToken>(),
+                    It.IsAny<DownloadImportOptions?>()))
+                .ThrowsAsync(new InvalidOperationException(refusal));
+            Init(builder => builder.WithSingleton<IDownloadImportService>(importService.Object));
+
+            var source = FileService.GetTempDirectory("refused-source");
+            downloadClientGatewayMock.SourceFiles = [await FileService.GetFileAsync(source, "audiobook.mp3")];
+            var download = await _downloadRepository.AddAsync(new DownloadBuilder()
+                .WithCompletedStatus(at: DateTime.UtcNow)
+                .WithDownloadClientConfiguration(await CreateDownloadClientConfiguration())
+                .WithAudiobook(await CreateAudiobook())
+                .WithPath(source)
+                .Build());
+            await _downloadProcessingJobRepository.AddAsync(new DownloadProcessingJobBuilder()
+                .WithDownload(download)
+                .Build());
+
+            await _provider.GetRequiredService<DownloadProcessingJobProcessor>()
+                .ProcessQueueAsync(CancellationToken.None);
+
+            download = await _downloadRepository.FindAsync(download.Id);
+            Assert.Equal(DownloadStatus.ImportBlocked, download!.Status);
+
+            var block = Assert.Single(await _provider.GetRequiredService<IReleaseBlocklistRepository>()
+                .GetForAudiobookAsync(download.AudiobookId!.Value));
+            Assert.Equal(DownloadFailureReason.ImportRefused, block.Reason);
+            Assert.Equal(refusal, block.Detail);
+            Assert.Equal(download.Id, block.DownloadId);
         }
 
         [Theory]

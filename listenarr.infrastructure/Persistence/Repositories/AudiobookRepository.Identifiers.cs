@@ -58,6 +58,21 @@ public partial class AudiobookRepository
             .ToListAsync();
     }
 
+    public async Task<IReadOnlyList<Audiobook>> GetByTitleStartAsync(string titleStart, CancellationToken ct = default)
+    {
+        var start = (titleStart ?? string.Empty).Trim();
+        if (start.Length == 0) return [];
+
+        // The words are somebody's title, so the characters LIKE gives meaning to are
+        // taken literally: "100% Wolf" must not match every title starting "100".
+        var pattern = start.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+
+        return await _db.Audiobooks
+            .AsNoTracking()
+            .Where(a => a.Title != null && EF.Functions.Like(a.Title, pattern, "\\"))
+            .ToListAsync(ct);
+    }
+
     public async Task<IReadOnlyList<Audiobook>> GetAllByIsbnAsync(string isbn)
     {
         var normalizedIsbn = NormalizeIsbn(isbn);

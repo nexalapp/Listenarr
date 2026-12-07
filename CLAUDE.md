@@ -471,6 +471,35 @@ every six minutes. And lifting a block has to make the book due again
 (`ReleaseUnblockService`), because the failure that made the block also rewrote the
 book's stored answer to "held by nobody, ask in a week".
 
+**A piece of a post is not the release, and the post's own size is what says so.** An index
+can hold one file of a post - a recovery volume, the first archive - as a collection complete
+in its own terms. Measured 2026-12-06 on what Binsearch had made ready: 1 MB held of a post
+stating 478, 20 of 689, 77 of 259, and of the forty most recent only two ever produced a book,
+while NZBIndex called the same posts incomplete. `NzbResolverChain.WholeOrPiece` turns away a
+hit whose complete matches sum to less than half the stated size and asks the next index. Half
+because nothing whole falls near it: 4,722 imported downloads ran 0.9-1.3 times the stated size
+almost without exception. The sum, not the chosen hit, because Binsearch's NZB is assembled
+from every part that matches. No stated size, or an index that gives none, judges nothing.
+
+**A list offering a book under another ASIN is offering the same book.** The library add knows
+an edition by ASIN or ISBN - right for a person adding a second edition on purpose, wrong for a
+followed list, since Audible issues one book an ASIN per region and re-release. Seven of
+thirty-three books about to be grabbed on 2026-12-06 were already there, five to fetch the very
+release that had failed for the first record, because the blocklist is per record.
+`LibraryLookAlike` asks for the same title, an author in common, and narrators and series
+number that agree *where both sides give them*: that last is what separates Animus 10
+"Invasion" from Ascension Myth 11 "Invasion", which share an author. Missing data is never a
+difference - the library's own records are the barest. The offer is settled through the
+existing record (so its blocklist decides) and then retired, or it comes round every pass.
+
+**An import that gives up blocks its release, under its own reason.** It used to leave a blocked
+import and nothing against the release: the book stayed wanted with that release stored as
+ready, it was sent again, the client discarded it as a copy, and "Duplicate" replaced the row
+and the reason. `ReleaseBlockRecorder` is the one step the monitor and the import both use;
+the import records `ImportRefused` with its own message. The end state is the one that was
+already reached, without the wasted grab and the false label - which is also why a refusal
+caused by something local is not treated differently here: it was being blocked before, too.
+
 **macOS is not a supported dev target here.** Scanning is broken on macOS: on
 x64 the wrong `fstat` ABI misclassifies every file as a character device, and on
 arm64 the platform gate exists for good reason — lifting it caused an unkillable

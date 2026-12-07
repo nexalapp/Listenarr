@@ -312,6 +312,13 @@ namespace Listenarr.Infrastructure.Downloads.Import
                 "Unable to import the download",
                 abandoned.ErrorMessage ?? "The import job stopped without saying why.");
             await downloadService.UpdateAsync(download);
+            await ReleaseBlockRecorder.BlockAsync(
+                scope.ServiceProvider,
+                download,
+                DownloadFailureReason.ImportRefused,
+                abandoned.ErrorMessage ?? "The import job stopped without saying why.",
+                logger,
+                cancellationToken);
 
             logger.LogInformation(
                 "Blocked '{Title}' ({DownloadId}): its import job gave up after {Retries} attempt(s) and the download was still marked as importing. {Reason}",

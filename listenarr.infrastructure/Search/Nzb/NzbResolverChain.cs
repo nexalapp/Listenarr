@@ -60,7 +60,8 @@ namespace Listenarr.Infrastructure.Search.Nzb
             string? searchString,
             bool meteredAllowed = true,
             CancellationToken ct = default,
-            DateTime? postedAt = null)
+            DateTime? postedAt = null,
+            long? statedSizeBytes = null)
         {
             if (string.IsNullOrWhiteSpace(searchString))
             {
@@ -83,7 +84,7 @@ namespace Listenarr.Infrastructure.Search.Nzb
                     continue;
                 }
 
-                var result = await resolver.ResolveAsync(searchString, ct);
+                var result = WholeOrPiece(await resolver.ResolveAsync(searchString, ct), statedSizeBytes);
                 if (resolver.IsMetered)
                 {
                     result = result with { Metered = true };
@@ -294,6 +295,61 @@ namespace Listenarr.Infrastructure.Search.Nzb
             var best = complete.OrderByDescending(c => c.SizeBytes ?? 0).First();
             return NzbResolverResult.Found(resolver, buildNzbUrl(best.Id), matching) with { Chosen = best };
         }
+
+        /// <summary>
+        /// Turns away a hit that is a piece of the release rather than the release.
+        ///
+        /// <para>
+        /// An index can hold one file of a post - a recovery volume, the first archive -
+        /// as a collection that is complete in its own terms, and nothing in the listing
+        /// says the rest never arrived. Taken as the release it downloads, and fails on
+        /// missing articles or imports as nothing. Measured 2026-12-06 on the books
+        /// Binsearch had made ready: 1 MB held of a post stating 478 MB, 1 MB of 344,
+        /// 20 MB of 689, 77 MB of 259, and of the forty most recent only two had ever
+        /// produced a book. NZBIndex called the same posts incomplete, and was right.
+        /// </para>
+        ///
+        /// <para>
+        /// Half is the line because nothing whole falls near it. A post's archives and
+        /// recovery set run from the stated size to about a seventh over it, and across
+        /// 4,722 imported downloads 99.6% were at least half the size their post states -
+        /// the rest being books whose stored post is not the one that was fetched.
+        /// Everything the index returned for the search string is counted, not only the
+        /// hit chosen, so a release an index lists in parts is judged as the sum of them.
+        /// A size the index does not give judges nothing.
+        /// </para>
+        /// </summary>
+        internal static NzbResolverResult WholeOrPiece(NzbResolverResult result, long? statedSizeBytes)
+        {
+            if (!result.Succeeded || statedSizeBytes is not > 0 || result.Candidates is not { Count: > 0 } hits)
+            {
+                return result;
+            }
+
+            var taken = hits.Where(hit => hit.Complete != false).ToList();
+            if (taken.Count == 0 || taken.Any(hit => hit.SizeBytes is not > 0))
+            {
+                return result;
+            }
+
+            var held = taken.Sum(hit => hit.SizeBytes!.Value);
+            if (held >= statedSizeBytes.Value / 2)
+            {
+                return result;
+            }
+
+            return NzbResolverResult.Failed(
+                result.Resolver,
+                NzbResolutionFailure.OnlyIncomplete,
+                $"The index holds {Megabytes(held)} of a post that says it is {Megabytes(statedSizeBytes.Value)}: "
+                + "a piece of the release, not the whole of it.",
+                hits);
+        }
+
+        private static string Megabytes(long bytes) =>
+            bytes < 1024 * 1024
+                ? "under 1 MB"
+                : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{bytes / (1024.0 * 1024):F0} MB");
 
         /// <summary>
         /// The index answered, but only with other releases. Reported as not indexed, with

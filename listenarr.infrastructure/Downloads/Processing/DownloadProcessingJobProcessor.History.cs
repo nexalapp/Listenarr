@@ -104,6 +104,26 @@ namespace Listenarr.Infrastructure.Downloads.Processing
                 ct);
         }
 
+        /// <summary>
+        /// An import that gave up leaves a book still wanted and its release still stored
+        /// as ready, which is an invitation to send it again. Blocking it here is what
+        /// keeps the row that says why the import stopped: without the block the same
+        /// release went out within minutes, the client discarded it as a copy, and that
+        /// "Duplicate" failure replaced the real reason.
+        /// </summary>
+        private Task BlockRefusedReleaseAsync(
+            IServiceProvider services,
+            Download download,
+            string? reason,
+            CancellationToken ct) =>
+            ReleaseBlockRecorder.BlockAsync(
+                services,
+                download,
+                DownloadFailureReason.ImportRefused,
+                reason ?? "The import stopped without saying why.",
+                logger,
+                ct);
+
         private static async Task FailImportAsync(
             DownloadProcessingJob job,
             IDownloadProcessingJobService jobService,

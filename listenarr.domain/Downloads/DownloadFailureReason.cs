@@ -69,6 +69,15 @@ namespace Listenarr.Domain.Downloads
         PostProcessing = 6,
 
         /// <summary>The client still lists the download but no longer has its files.</summary>
-        MissingFiles = 7
+        MissingFiles = 7,
+
+        /// <summary>
+        /// It arrived, and the import would not take it: too short for the book, or
+        /// nothing in it that could be imported. The files stay where the client left
+        /// them for a person to judge, so nothing of the client's is deleted - but the
+        /// same release sent to this book again could only come back the same, or be
+        /// thrown away by the client as a copy of itself.
+        /// </summary>
+        ImportRefused = 8
     }
 }

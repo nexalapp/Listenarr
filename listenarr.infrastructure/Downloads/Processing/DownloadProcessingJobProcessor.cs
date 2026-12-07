@@ -145,6 +145,7 @@ namespace Listenarr.Infrastructure.Downloads.Processing
                 }
 
                 await downloadService.UpdateAsync(blocked);
+                await BlockRefusedReleaseAsync(scope.ServiceProvider, blocked, job.ErrorMessage, cancellationToken);
             }
         }
 
