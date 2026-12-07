@@ -1,23 +1,24 @@
 <template>
-  <div class="own-index" :class="{ compact }">
-    <div class="own-index-head">
-      <span>Own index of the audiobook newsgroup</span>
-      <small>{{ summary }}</small>
-    </div>
-
-    <p v-if="compact" class="own-index-note">
-      Asked after the free indexes, for posts they do not list.
-      <RouterLink :to="{ name: 'settings-indexers' }"
-        >Set it up under Settings, Indexers</RouterLink
-      >
-    </p>
-
-    <div v-else class="own-index-body">
+  <div class="own-index" :class="mode">
+    <template v-if="mode === 'pointer'">
+      <div class="own-index-head">
+        <span>Own index of the audiobook newsgroup</span>
+        <small>{{ summary }}</small>
+      </div>
       <p class="own-index-note">
-        Reads the group's listing straight from your Usenet provider, so a post no public index
-        lists can still be found. It is asked for an abook.link post's own search string, after the
-        free indexes; it is not searched by title. It needs the account your download client uses:
-        have it copied from NZBGet, or type it in. Reading holds one of the account's connections.
+        Asked after the free indexes, for posts they do not list.
+        <RouterLink :to="{ name: 'settings-indexers' }"
+          >Set it up under Settings, Indexers</RouterLink
+        >
+      </p>
+    </template>
+
+    <template v-else-if="mode === 'form'">
+      <p class="own-index-note">
+        Reads the audiobook newsgroup's listing straight from your Usenet provider, so a post no
+        public index lists can still be found. It is asked for an abook.link post's own search
+        string, after the free indexes; it is not searched by title. It needs the account your
+        download client uses: have it copied from NZBGet, or type it in.
       </p>
 
       <div class="own-index-actions">
@@ -54,7 +55,16 @@
       </div>
 
       <div class="own-index-actions">
-        <button type="button" :disabled="busy" @click="save">Save</button>
+        <button type="button" :disabled="busy" @click="save">Save the login</button>
+      </div>
+      <p v-if="savedNote" class="own-index-note">{{ savedNote }}</p>
+      <p v-if="error" class="own-index-error">{{ error }}</p>
+    </template>
+
+    <template v-else>
+      <p v-if="view" class="own-index-note">{{ statusLine }}</p>
+
+      <div class="own-index-actions">
         <button type="button" :disabled="busy || !hasServer" @click="measure">
           {{ measuring ? 'Measuring…' : 'Measure the group' }}
         </button>
@@ -80,10 +90,9 @@
         about {{ size(probe.estimatedDownloadBytes) }} of headers and
         {{ duration(probe.estimatedHours) }} at the speed just measured, and the index would hold
         about {{ count(probe.estimatedFiles) }} files in {{ size(probe.estimatedStoreBytes) }}.
+        Reading holds one of the account's connections.
       </p>
-
-      <p v-if="view" class="own-index-note">{{ statusLine }}</p>
-    </div>
+    </template>
   </div>
 </template>
 
@@ -94,13 +103,25 @@ import { apiService } from '@/services/api'
 import { describeApiError } from '@/utils/apiError'
 import type { UsenetIndexProbeResult, UsenetIndexView } from '@/types'
 
-/** `compact`: the one-line standing shown beside the other index switches, pointing at Settings. */
-const props = defineProps<{ compact?: boolean }>()
+/**
+ * `card`: how it stands and the controls for reading it, for its card in the indexer list.
+ * `form`: where its news-server login is entered, for the Add Indexer form.
+ * `pointer`: one line of standing beside the other index switches, pointing at Settings.
+ */
+const props = withDefaults(defineProps<{ mode?: 'card' | 'form' | 'pointer' }>(), { mode: 'card' })
+
+const emit = defineEmits<{
+  /** The index as last read, so whoever shows it knows whether there is one to show. */
+  (e: 'state', view: UsenetIndexView): void
+  /** A login was saved or copied in. */
+  (e: 'saved'): void
+}>()
 
 const busy = ref(false)
 const measuring = ref(false)
 const error = ref('')
 const copied = ref('')
+const savedNote = ref('')
 const view = ref<UsenetIndexView | null>(null)
 const probe = ref<UsenetIndexProbeResult | null>(null)
 const form = reactive({ host: '', port: 563, useTls: true, username: '', password: '' })
@@ -171,6 +192,7 @@ function percent(fraction: number) {
 
 function show(next: UsenetIndexView, fillForm: boolean) {
   view.value = next
+  emit('state', next)
   if (fillForm) {
     Object.assign(form, {
       host: next.server.host,
@@ -203,6 +225,7 @@ async function refresh(fillForm = false) {
 }
 
 function save() {
+  savedNote.value = ''
   return run(async () => {
     show(
       await apiService.saveNewsServer({
@@ -214,15 +237,21 @@ function save() {
       }),
       true,
     )
+    savedNote.value = form.host
+      ? 'Saved. Measure the group and start reading from its card in the list.'
+      : 'Removed.'
+    emit('saved')
   })
 }
 
 function copy() {
   copied.value = ''
+  savedNote.value = ''
   return run(async () => {
     const taken = await apiService.copyNewsServerFromDownloadClient()
     show(taken.view, true)
     copied.value = taken.note
+    emit('saved')
   })
 }
 
@@ -244,8 +273,8 @@ function setIndexing(enabled: boolean) {
 
 onMounted(() => {
   void refresh(true)
-  // The standing line is read once; the page that reads the group is kept current.
-  if (!props.compact) timer = setInterval(() => void refresh(), 10_000)
+  // The form and the standing line are read once; the card is kept current while it reads.
+  if (props.mode === 'card') timer = setInterval(() => void refresh(), 10_000)
 })
 
 onBeforeUnmount(() => clearInterval(timer))
@@ -258,21 +287,17 @@ onBeforeUnmount(() => clearInterval(timer))
   margin-bottom: 0.6rem;
 }
 
-.own-index:not(.compact) {
+.own-index.card,
+.own-index.form {
   border-bottom: none;
-  margin-top: 2rem;
-  max-width: 40rem;
+  margin-bottom: 0;
+  padding-bottom: 0;
 }
 
 .own-index-head {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-}
-
-.own-index:not(.compact) .own-index-head span {
-  font-size: 1.1rem;
-  font-weight: 600;
 }
 
 .own-index-head small {

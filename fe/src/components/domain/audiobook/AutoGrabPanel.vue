@@ -107,7 +107,7 @@
           </label>
         </div>
 
-        <OwnIndexPanel compact />
+        <OwnIndexPanel mode="pointer" />
 
         <div class="autograb-preview">
           <button type="button" class="link-btn" :disabled="store.loading" @click="store.preview()">

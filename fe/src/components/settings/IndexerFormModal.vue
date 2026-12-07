@@ -19,7 +19,7 @@
   <Modal :visible="visible" size="lg" @close="closeModal">
     <template #header>
       <ModalHeader
-        :title="editingIndexer ? 'Edit Indexer' : 'Add Indexer'"
+        :title="editingIndexer || editingOwnIndex ? 'Edit Indexer' : 'Add Indexer'"
         :icon="PhGlobe"
         iconLabel="Indexer"
         @close="closeModal"
@@ -29,335 +29,366 @@
     <template #default>
       <ModalForm :submitting="saving" @submit="handleSubmit">
         <ModalBody>
-          <!-- Activation -->
-          <FormSection title="Activation" :icon="PhToggleRight">
-            <CheckboxCard
-              v-model="formData.isEnabled"
-              title="Enable"
-              description="Enable this indexer"
-            />
-          </FormSection>
-
-          <!-- Basic Information -->
-          <FormSection title="Basic Information" :icon="PhGlobe">
-            <FormRow label="Name *" labelFor="name">
-              <input
-                id="name"
-                v-model="formData.name"
-                type="text"
-                required
-                placeholder="e.g., My Indexer"
-              />
-            </FormRow>
-
-            <FormRow label="Implementation *" labelFor="implementation">
-              <select id="implementation" v-model="formData.implementation" required>
-                <option value="Newznab">Newznab</option>
-                <option value="Torznab">Torznab</option>
-                <option value="MyAnonamouse">MyAnonamouse</option>
-                <option value="InternetArchive">Internet Archive</option>
-                <option value="AbookLink">abook.link</option>
-                <option value="Custom">Custom</option>
-              </select>
-            </FormRow>
-
-            <FormRow
-              v-if="formData.implementation !== 'InternetArchive'"
-              label="URL *"
-              labelFor="url"
-            >
-              <select
-                v-if="formData.implementation === 'MyAnonamouse'"
-                id="url"
-                v-model="formData.url"
-                required
+          <!-- What kind of source this is comes first: it decides every field below. -->
+          <FormSection title="Type" :icon="PhGlobe">
+            <div class="indexer-types" role="radiogroup" aria-label="Indexer type">
+              <button
+                v-for="option in typeOptions"
+                :key="option.value"
+                type="button"
+                role="radio"
+                class="indexer-type-option"
+                :class="{ selected: selectedType === option.value }"
+                :aria-checked="selectedType === option.value"
+                :data-type="option.value"
+                @click="chooseType(option.value)"
               >
-                <option value="https://www.myanonamouse.net">https://www.myanonamouse.net</option>
-              </select>
-              <input
-                v-else
-                id="url"
-                v-model="formData.url"
-                type="url"
-                required
-                :placeholder="'https://indexer.example.com'"
-              />
-            </FormRow>
-
-            <!-- MyAnonamouse Authentication & Options -->
-            <div v-if="formData.implementation === 'AbookLink'" class="form-section">
-              <h4>abook.link Settings</h4>
-              <FormRow label="Username *" labelFor="abook-username">
-                <input
-                  id="abook-username"
-                  v-model="abookUsername"
-                  type="text"
-                  autocomplete="off"
-                  :required="formData.implementation === 'AbookLink'"
-                  placeholder="Your abook.link forum username"
-                />
-              </FormRow>
-              <FormRow label="Password *" labelFor="abook-password">
-                <input
-                  id="abook-password"
-                  v-model="abookPassword"
-                  type="password"
-                  autocomplete="new-password"
-                  :required="formData.implementation === 'AbookLink'"
-                  placeholder="Your abook.link forum password"
-                />
-              </FormRow>
-              <small class="info-text">
-                <PhInfo />
-                Listenarr signs in once and keeps the session, so it only needs your password when
-                the session expires. It is encrypted before it is stored and is never sent back to
-                this page.
-              </small>
-              <FormRow label="New forum username" labelFor="abook-new-username">
-                <input
-                  id="abook-new-username"
-                  v-model="abookNewUsername"
-                  type="text"
-                  autocomplete="off"
-                  placeholder="Only if it differs from the one above"
-                />
-              </FormRow>
-              <FormRow label="New forum password" labelFor="abook-new-password">
-                <input
-                  id="abook-new-password"
-                  v-model="abookNewPassword"
-                  type="password"
-                  autocomplete="new-password"
-                  placeholder="Only if it differs from the one above"
-                />
-              </FormRow>
-              <small class="info-text">
-                <PhInfo />
-                abook.link moved to a new forum and kept the old one as an archive. Accounts were
-                carried across, so these can stay empty unless the new forum has its own sign-in.
-              </small>
-              <FormRow label="NZBKing API keys" labelFor="abook-nzbking-key-0">
-                <div class="nzbking-keys">
-                  <div v-for="(key, index) in abookNzbKingApiKeys" :key="index" class="nzbking-key">
-                    <input
-                      :id="`abook-nzbking-key-${index}`"
-                      v-model="key.value"
-                      type="text"
-                      autocomplete="off"
-                      placeholder="Optional"
-                    />
-                    <button
-                      type="button"
-                      class="nzbking-key-remove"
-                      title="Remove this key"
-                      @click="removeNzbKingKey(index)"
-                    >
-                      <PhX :size="14" />
-                    </button>
-                  </div>
-                  <button type="button" class="btn btn-secondary btn-sm" @click="addNzbKingKey">
-                    <PhPlus :size="14" /> Add another key
-                  </button>
-                </div>
-              </FormRow>
-              <small class="info-text">
-                <PhInfo />
-                Optional. Releases are looked up on NZBIndex and Binsearch first, which are free.
-                NZBKing is only asked when those have nothing. Each key allows about 100 lookups and
-                earns one back an hour, so several keys are several allowances rather than a bigger
-                one — a grab is charged to whichever key has most left.
-                <a href="https://nzbking.com/rss/" target="_blank" rel="noopener noreferrer"
-                  >Request a key</a
-                >; NZBKing issues one per CAPTCHA you solve, so each one here is a solve.
-              </small>
+                <strong>{{ option.label }}</strong>
+                <small>{{ option.hint }}</small>
+              </button>
             </div>
-
-            <div v-if="formData.implementation === 'MyAnonamouse'" class="form-section">
-              <h4>MyAnonamouse Settings</h4>
-              <FormRow label="MAM ID *" labelFor="mam-id">
-                <input
-                  id="mam-id"
-                  v-model="mamId"
-                  type="text"
-                  :required="formData.implementation === 'MyAnonamouse'"
-                  placeholder="Your MyAnonamouse MAM ID"
-                />
-              </FormRow>
-              <small class="info-text">
-                <PhInfo />
-                MyAnonamouse requires your MAM ID for authentication. This is a unique identifier
-                for your account. These are stored securely and only used to search the indexer.
-              </small>
-
-              <div class="form-row mam-options">
-                <FormRow label="Filter">
-                  <select v-model="mamFilter">
-                    <option value="">Search everything</option>
-                    <option value="Active">Active</option>
-                    <option value="Freeleech">Freeleech</option>
-                    <option value="FreeleechOrVip">Freeleech or VIP</option>
-                    <option value="Vip">VIP only</option>
-                    <option value="NotVip">Not VIP</option>
-                  </select>
-                </FormRow>
-
-                <FormRow>
-                  <Checkbox v-model="mamSearchInDescription">Search in description</Checkbox>
-                </FormRow>
-
-                <FormRow>
-                  <Checkbox v-model="mamSearchInSeries">Search in series</Checkbox>
-                </FormRow>
-
-                <FormRow>
-                  <Checkbox v-model="mamSearchInFilenames">Search in filenames</Checkbox>
-                </FormRow>
-
-                <FormRow label="Language (numeric id)">
-                  <input type="text" v-model="mamLanguage" placeholder="e.g., 1" />
-                </FormRow>
-
-                <FormRow label="Freeleech wedge">
-                  <select v-model="mamFreeleechWedge">
-                    <option value="">Never</option>
-                    <option value="Preferred">Preferred</option>
-                    <option value="Required">Required</option>
-                  </select>
-                </FormRow>
-
-                <FormRow>
-                  <Checkbox v-model="mamEnrichResults"
-                    >Enrich results (fetch item page for missing fields)</Checkbox
-                  >
-                </FormRow>
-
-                <FormRow label="Enrich top results">
-                  <input type="number" v-model.number="mamEnrichTopResults" min="1" max="20" />
-                </FormRow>
-              </div>
-            </div>
-
-            <!-- Internet Archive Collection Selection -->
-            <div v-if="formData.implementation === 'InternetArchive'" class="form-section">
-              <h4>Collection</h4>
-              <div class="form-group">
-                <label for="ia-collection">Collection *</label>
-                <select
-                  id="ia-collection"
-                  v-model="iaCollection"
-                  :required="formData.implementation === 'InternetArchive'"
-                >
-                  <option value="librivoxaudio">Librivox (Free Audiobooks)</option>
-                  <option value="audio_bookspoetry">Audio Books & Poetry</option>
-                </select>
-              </div>
-              <small class="info-text">
-                <PhInfo />
-                Choose which Internet Archive collection to search. Librivox contains public domain
-                audiobooks read by volunteers.
-              </small>
-            </div>
-
-            <!-- API Key for other implementations -->
-            <FormRow
-              v-if="
-                formData.implementation !== 'MyAnonamouse' &&
-                formData.implementation !== 'InternetArchive'
-              "
-              label="API Key"
-              labelFor="apiKey"
-            >
-              <PasswordInput
-                id="apiKey"
-                v-model="formData.apiKey"
-                autocomplete="off"
-                placeholder="Your API key"
-                class="admin-input"
-              />
-            </FormRow>
-
-            <FormRow
-              v-if="formData.implementation !== 'InternetArchive'"
-              label="Categories"
-              labelFor="categories"
-              help="Leave empty to search all categories"
-            >
-              <input
-                id="categories"
-                v-model="formData.categories"
-                type="text"
-                placeholder="Comma-separated category IDs (e.g., 3030,3040)"
-              />
-            </FormRow>
           </FormSection>
 
-          <!-- Features -->
-          <FormSection title="Features" :icon="PhGear">
-            <CheckboxCard
-              v-if="formData.implementation !== 'InternetArchive'"
-              v-model="formData.enableRss"
-              title="Enable RSS"
-              description="Use RSS feeds to monitor for new releases"
-            />
-
-            <CheckboxCard
-              v-model="formData.enableAutomaticSearch"
-              title="Enable Automatic Search"
-              description="Use this indexer for automatic searches"
-            />
-
-            <CheckboxCard
-              v-model="formData.enableInteractiveSearch"
-              title="Enable Interactive Search"
-              description="Use this indexer for manual searches"
-            />
+          <!-- The own index is not somebody's service with an address and a key: it is
+               read by this app from the operator's news provider, so its form is its own. -->
+          <FormSection v-if="isOwnIndex" title="Your Usenet provider" :icon="PhGear">
+            <OwnIndexPanel mode="form" @saved="emit('saved')" />
           </FormSection>
 
-          <!-- Advanced Settings -->
-          <FormSection title="Advanced Settings" :icon="PhGear">
-            <div class="form-row">
-              <FormRow
-                label="Priority"
-                labelFor="priority"
-                help="Higher priority indexers are searched first (1-100)"
-              >
+          <template v-else>
+            <!-- Activation -->
+            <FormSection title="Activation" :icon="PhToggleRight">
+              <CheckboxCard
+                v-model="formData.isEnabled"
+                title="Enable"
+                description="Enable this indexer"
+              />
+            </FormSection>
+
+            <!-- Basic Information -->
+            <FormSection title="Basic Information" :icon="PhGlobe">
+              <FormRow label="Name *" labelFor="name">
                 <input
-                  id="priority"
-                  v-model.number="formData.priority"
-                  type="number"
-                  min="1"
-                  max="100"
+                  id="name"
+                  v-model="formData.name"
+                  type="text"
+                  required
+                  placeholder="e.g., My Indexer"
                 />
               </FormRow>
 
               <FormRow
                 v-if="formData.implementation !== 'InternetArchive'"
-                label="Minimum Age (minutes)"
-                labelFor="minimumAge"
-                help="Wait time before grabbing new releases (0 = disabled)"
+                label="URL *"
+                labelFor="url"
               >
-                <input id="minimumAge" v-model.number="formData.minimumAge" type="number" min="0" />
+                <select
+                  v-if="formData.implementation === 'MyAnonamouse'"
+                  id="url"
+                  v-model="formData.url"
+                  required
+                >
+                  <option value="https://www.myanonamouse.net">https://www.myanonamouse.net</option>
+                </select>
+                <input
+                  v-else
+                  id="url"
+                  v-model="formData.url"
+                  type="url"
+                  required
+                  :placeholder="'https://indexer.example.com'"
+                />
               </FormRow>
-            </div>
 
-            <div class="form-row" v-if="formData.implementation === 'Newznab'">
+              <!-- MyAnonamouse Authentication & Options -->
+              <div v-if="formData.implementation === 'AbookLink'" class="form-section">
+                <h4>abook.link Settings</h4>
+                <FormRow label="Username *" labelFor="abook-username">
+                  <input
+                    id="abook-username"
+                    v-model="abookUsername"
+                    type="text"
+                    autocomplete="off"
+                    :required="formData.implementation === 'AbookLink'"
+                    placeholder="Your abook.link forum username"
+                  />
+                </FormRow>
+                <FormRow label="Password *" labelFor="abook-password">
+                  <input
+                    id="abook-password"
+                    v-model="abookPassword"
+                    type="password"
+                    autocomplete="new-password"
+                    :required="formData.implementation === 'AbookLink'"
+                    placeholder="Your abook.link forum password"
+                  />
+                </FormRow>
+                <small class="info-text">
+                  <PhInfo />
+                  Listenarr signs in once and keeps the session, so it only needs your password when
+                  the session expires. It is encrypted before it is stored and is never sent back to
+                  this page.
+                </small>
+                <FormRow label="New forum username" labelFor="abook-new-username">
+                  <input
+                    id="abook-new-username"
+                    v-model="abookNewUsername"
+                    type="text"
+                    autocomplete="off"
+                    placeholder="Only if it differs from the one above"
+                  />
+                </FormRow>
+                <FormRow label="New forum password" labelFor="abook-new-password">
+                  <input
+                    id="abook-new-password"
+                    v-model="abookNewPassword"
+                    type="password"
+                    autocomplete="new-password"
+                    placeholder="Only if it differs from the one above"
+                  />
+                </FormRow>
+                <small class="info-text">
+                  <PhInfo />
+                  abook.link moved to a new forum and kept the old one as an archive. Accounts were
+                  carried across, so these can stay empty unless the new forum has its own sign-in.
+                </small>
+                <FormRow label="NZBKing API keys" labelFor="abook-nzbking-key-0">
+                  <div class="nzbking-keys">
+                    <div
+                      v-for="(key, index) in abookNzbKingApiKeys"
+                      :key="index"
+                      class="nzbking-key"
+                    >
+                      <input
+                        :id="`abook-nzbking-key-${index}`"
+                        v-model="key.value"
+                        type="text"
+                        autocomplete="off"
+                        placeholder="Optional"
+                      />
+                      <button
+                        type="button"
+                        class="nzbking-key-remove"
+                        title="Remove this key"
+                        @click="removeNzbKingKey(index)"
+                      >
+                        <PhX :size="14" />
+                      </button>
+                    </div>
+                    <button type="button" class="btn btn-secondary btn-sm" @click="addNzbKingKey">
+                      <PhPlus :size="14" /> Add another key
+                    </button>
+                  </div>
+                </FormRow>
+                <small class="info-text">
+                  <PhInfo />
+                  Optional. Releases are looked up on NZBIndex and Binsearch first, which are free.
+                  NZBKing is only asked when those have nothing. Each key allows about 100 lookups
+                  and earns one back an hour, so several keys are several allowances rather than a
+                  bigger one — a grab is charged to whichever key has most left.
+                  <a href="https://nzbking.com/rss/" target="_blank" rel="noopener noreferrer"
+                    >Request a key</a
+                  >; NZBKing issues one per CAPTCHA you solve, so each one here is a solve.
+                </small>
+              </div>
+
+              <div v-if="formData.implementation === 'MyAnonamouse'" class="form-section">
+                <h4>MyAnonamouse Settings</h4>
+                <FormRow label="MAM ID *" labelFor="mam-id">
+                  <input
+                    id="mam-id"
+                    v-model="mamId"
+                    type="text"
+                    :required="formData.implementation === 'MyAnonamouse'"
+                    placeholder="Your MyAnonamouse MAM ID"
+                  />
+                </FormRow>
+                <small class="info-text">
+                  <PhInfo />
+                  MyAnonamouse requires your MAM ID for authentication. This is a unique identifier
+                  for your account. These are stored securely and only used to search the indexer.
+                </small>
+
+                <div class="form-row mam-options">
+                  <FormRow label="Filter">
+                    <select v-model="mamFilter">
+                      <option value="">Search everything</option>
+                      <option value="Active">Active</option>
+                      <option value="Freeleech">Freeleech</option>
+                      <option value="FreeleechOrVip">Freeleech or VIP</option>
+                      <option value="Vip">VIP only</option>
+                      <option value="NotVip">Not VIP</option>
+                    </select>
+                  </FormRow>
+
+                  <FormRow>
+                    <Checkbox v-model="mamSearchInDescription">Search in description</Checkbox>
+                  </FormRow>
+
+                  <FormRow>
+                    <Checkbox v-model="mamSearchInSeries">Search in series</Checkbox>
+                  </FormRow>
+
+                  <FormRow>
+                    <Checkbox v-model="mamSearchInFilenames">Search in filenames</Checkbox>
+                  </FormRow>
+
+                  <FormRow label="Language (numeric id)">
+                    <input type="text" v-model="mamLanguage" placeholder="e.g., 1" />
+                  </FormRow>
+
+                  <FormRow label="Freeleech wedge">
+                    <select v-model="mamFreeleechWedge">
+                      <option value="">Never</option>
+                      <option value="Preferred">Preferred</option>
+                      <option value="Required">Required</option>
+                    </select>
+                  </FormRow>
+
+                  <FormRow>
+                    <Checkbox v-model="mamEnrichResults"
+                      >Enrich results (fetch item page for missing fields)</Checkbox
+                    >
+                  </FormRow>
+
+                  <FormRow label="Enrich top results">
+                    <input type="number" v-model.number="mamEnrichTopResults" min="1" max="20" />
+                  </FormRow>
+                </div>
+              </div>
+
+              <!-- Internet Archive Collection Selection -->
+              <div v-if="formData.implementation === 'InternetArchive'" class="form-section">
+                <h4>Collection</h4>
+                <div class="form-group">
+                  <label for="ia-collection">Collection *</label>
+                  <select
+                    id="ia-collection"
+                    v-model="iaCollection"
+                    :required="formData.implementation === 'InternetArchive'"
+                  >
+                    <option value="librivoxaudio">Librivox (Free Audiobooks)</option>
+                    <option value="audio_bookspoetry">Audio Books & Poetry</option>
+                  </select>
+                </div>
+                <small class="info-text">
+                  <PhInfo />
+                  Choose which Internet Archive collection to search. Librivox contains public
+                  domain audiobooks read by volunteers.
+                </small>
+              </div>
+
+              <!-- API Key for other implementations -->
               <FormRow
-                label="Retention (days)"
-                labelFor="retention"
-                help="Usenet retention in days (0 = unlimited)"
+                v-if="
+                  formData.implementation !== 'MyAnonamouse' &&
+                  formData.implementation !== 'InternetArchive'
+                "
+                label="API Key"
+                labelFor="apiKey"
               >
-                <input id="retention" v-model.number="formData.retention" type="number" min="0" />
+                <PasswordInput
+                  id="apiKey"
+                  v-model="formData.apiKey"
+                  autocomplete="off"
+                  placeholder="Your API key"
+                  class="admin-input"
+                />
               </FormRow>
-            </div>
 
-            <FormRow
-              label="Maximum Size (MB)"
-              labelFor="maximumSize"
-              help="Maximum allowed size in megabytes (0 = unlimited)"
-            >
-              <input id="maximumSize" v-model.number="formData.maximumSize" type="number" min="0" />
-            </FormRow>
-          </FormSection>
+              <FormRow
+                v-if="formData.implementation !== 'InternetArchive'"
+                label="Categories"
+                labelFor="categories"
+                help="Leave empty to search all categories"
+              >
+                <input
+                  id="categories"
+                  v-model="formData.categories"
+                  type="text"
+                  placeholder="Comma-separated category IDs (e.g., 3030,3040)"
+                />
+              </FormRow>
+            </FormSection>
+
+            <!-- Features -->
+            <FormSection title="Features" :icon="PhGear">
+              <CheckboxCard
+                v-if="formData.implementation !== 'InternetArchive'"
+                v-model="formData.enableRss"
+                title="Enable RSS"
+                description="Use RSS feeds to monitor for new releases"
+              />
+
+              <CheckboxCard
+                v-model="formData.enableAutomaticSearch"
+                title="Enable Automatic Search"
+                description="Use this indexer for automatic searches"
+              />
+
+              <CheckboxCard
+                v-model="formData.enableInteractiveSearch"
+                title="Enable Interactive Search"
+                description="Use this indexer for manual searches"
+              />
+            </FormSection>
+
+            <!-- Advanced Settings -->
+            <FormSection title="Advanced Settings" :icon="PhGear">
+              <div class="form-row">
+                <FormRow
+                  label="Priority"
+                  labelFor="priority"
+                  help="Higher priority indexers are searched first (1-100)"
+                >
+                  <input
+                    id="priority"
+                    v-model.number="formData.priority"
+                    type="number"
+                    min="1"
+                    max="100"
+                  />
+                </FormRow>
+
+                <FormRow
+                  v-if="formData.implementation !== 'InternetArchive'"
+                  label="Minimum Age (minutes)"
+                  labelFor="minimumAge"
+                  help="Wait time before grabbing new releases (0 = disabled)"
+                >
+                  <input
+                    id="minimumAge"
+                    v-model.number="formData.minimumAge"
+                    type="number"
+                    min="0"
+                  />
+                </FormRow>
+              </div>
+
+              <div class="form-row" v-if="formData.implementation === 'Newznab'">
+                <FormRow
+                  label="Retention (days)"
+                  labelFor="retention"
+                  help="Usenet retention in days (0 = unlimited)"
+                >
+                  <input id="retention" v-model.number="formData.retention" type="number" min="0" />
+                </FormRow>
+              </div>
+
+              <FormRow
+                label="Maximum Size (MB)"
+                labelFor="maximumSize"
+                help="Maximum allowed size in megabytes (0 = unlimited)"
+              >
+                <input
+                  id="maximumSize"
+                  v-model.number="formData.maximumSize"
+                  type="number"
+                  min="0"
+                />
+              </FormRow>
+            </FormSection>
+          </template>
         </ModalBody>
       </ModalForm>
     </template>
@@ -365,8 +396,9 @@
     <template #footer>
       <ModalFooter
         :showCancel="true"
-        :showTest="true"
-        :showSave="true"
+        :showTest="!isOwnIndex"
+        :showSave="!isOwnIndex"
+        :cancelLabel="isOwnIndex ? 'Close' : 'Cancel'"
         :testing="testing"
         :saving="saving"
         @cancel="closeModal"
@@ -378,13 +410,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Modal, ModalHeader, ModalFooter, ModalBody, ModalForm } from '@/components/feedback'
 import PasswordInput from '@/components/form/PasswordInput.vue'
 import Checkbox from '@/components/form/Checkbox.vue'
 import FormRow from '@/components/settings/FormRow.vue'
 import CheckboxCard from '@/components/settings/CheckboxCard.vue'
 import FormSection from '@/components/settings/FormSection.vue'
+import OwnIndexPanel from '@/components/domain/audiobook/OwnIndexPanel.vue'
 import { PhGlobe, PhGear, PhToggleRight, PhInfo, PhPlus, PhX } from '@phosphor-icons/vue'
 import type { Indexer } from '@/types'
 import {
@@ -397,6 +430,8 @@ import { useToast } from '@/services/toastService'
 interface Props {
   visible: boolean
   editingIndexer: Indexer | null
+  /** Open on the own index, which is edited here but is not one of the listed indexers. */
+  editingOwnIndex?: boolean
 }
 
 interface Emits {
@@ -472,6 +507,54 @@ const defaultFormData = {
 }
 
 const formData = ref({ ...defaultFormData })
+
+/** The one type that is not a listed service: an index this app reads for itself. */
+const OWN_INDEX = 'OwnIndex'
+
+const indexerTypes = [
+  { value: 'Newznab', label: 'Newznab', hint: 'A Usenet indexer with a Newznab API' },
+  { value: 'Torznab', label: 'Torznab', hint: 'A torrent indexer, or Prowlarr or Jackett' },
+  { value: 'MyAnonamouse', label: 'MyAnonamouse', hint: 'The private tracker, with your session' },
+  {
+    value: 'InternetArchive',
+    label: 'Internet Archive',
+    hint: 'Public recordings, downloaded directly',
+  },
+  { value: 'AbookLink', label: 'abook.link', hint: 'The forum, with your account' },
+  {
+    value: OWN_INDEX,
+    label: 'Own index',
+    hint: 'The audiobook newsgroup, read from your own Usenet provider',
+  },
+  { value: 'Custom', label: 'Custom', hint: 'Anything else' },
+]
+
+const selectedType = ref<string>(defaultFormData.implementation)
+const isOwnIndex = computed(() => selectedType.value === OWN_INDEX)
+
+// A listed indexer cannot turn into the own index or the other way about: they are kept
+// in different places, and changing the type would have to move one into the other.
+const typeOptions = computed(() => {
+  if (props.editingOwnIndex) return indexerTypes.filter((option) => option.value === OWN_INDEX)
+  if (props.editingIndexer) return indexerTypes.filter((option) => option.value !== OWN_INDEX)
+  return indexerTypes
+})
+
+function chooseType(value: string) {
+  selectedType.value = value
+  if (value !== OWN_INDEX) formData.value.implementation = value
+}
+
+watch(
+  () => [props.visible, props.editingOwnIndex, props.editingIndexer] as const,
+  ([visible, ownIndex, indexer]) => {
+    if (!visible) return
+    selectedType.value = ownIndex
+      ? OWN_INDEX
+      : (indexer?.implementation ?? formData.value.implementation)
+  },
+  { immediate: true },
+)
 
 type IndexerPayload = Omit<Indexer, 'id' | 'createdAt' | 'updatedAt'>
 
@@ -678,6 +761,7 @@ const closeModal = () => {
 }
 
 const testConnection = async () => {
+  if (isOwnIndex.value) return
   testing.value = true
   try {
     const payload = buildIndexerPayload()
@@ -724,6 +808,9 @@ const testConnection = async () => {
 }
 
 const handleSubmit = async () => {
+  // Enter in one of the own index's fields submits this form too, and there is no
+  // listed indexer to save: its own buttons have already done what they do.
+  if (isOwnIndex.value) return
   saving.value = true
   try {
     const submitData = buildIndexerPayload()
@@ -750,6 +837,42 @@ const handleSubmit = async () => {
 </script>
 
 <style scoped>
+.indexer-types {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.5rem;
+}
+
+.indexer-type-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  text-align: left;
+  padding: 0.6rem 0.75rem;
+  background: #1f1f1f;
+  border: 1px solid #444;
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.indexer-type-option small {
+  color: #999;
+  font-size: 0.75rem;
+  line-height: 1.3;
+}
+
+.indexer-type-option:hover {
+  border-color: #666;
+}
+
+.indexer-type-option.selected {
+  border-color: #2196f3;
+  background: rgba(33, 150, 243, 0.12);
+}
+
 .modal-overlay {
   position: fixed;
   top: 0;

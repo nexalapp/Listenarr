@@ -55,8 +55,8 @@ function view(overrides: Partial<UsenetIndexView['server']> = {}, status = {}): 
   }
 }
 
-async function opened() {
-  const wrapper = mount(OwnIndexPanel)
+async function opened(mode: 'card' | 'form' = 'card') {
+  const wrapper = mount(OwnIndexPanel, { props: { mode } })
   await flushPromises()
   return wrapper
 }
@@ -75,13 +75,13 @@ describe('OwnIndexPanel', () => {
 
   it('never shows a saved password, and saving without typing one sends none', async () => {
     api.saveNewsServer.mockResolvedValue(view())
-    const wrapper = await opened()
+    const wrapper = await opened('form')
 
     const password = wrapper.get('input[type="password"]')
     expect((password.element as HTMLInputElement).value).toBe('')
     expect(password.attributes('placeholder')).toContain('leave empty to keep')
 
-    await button(wrapper, 'Save').trigger('click')
+    await button(wrapper, 'Save the login').trigger('click')
     await flushPromises()
 
     expect(api.saveNewsServer).toHaveBeenCalledWith({
@@ -91,6 +91,7 @@ describe('OwnIndexPanel', () => {
       username: 'reader',
       password: undefined,
     })
+    expect(wrapper.emitted('saved')).toHaveLength(1)
   })
 
   it('has the login copied from NZBGet instead of typed, and still never shows the password', async () => {
@@ -99,7 +100,7 @@ describe('OwnIndexPanel', () => {
       view: view(),
       note: 'Copied from NZBGet: its news server.',
     })
-    const wrapper = await opened()
+    const wrapper = await opened('form')
 
     await button(wrapper, 'Copy the login from NZBGet').trigger('click')
     await flushPromises()
@@ -109,7 +110,7 @@ describe('OwnIndexPanel', () => {
     expect((inputs[0].element as HTMLInputElement).value).toBe('news.example.test')
     expect((wrapper.get('input[type="password"]').element as HTMLInputElement).value).toBe('')
     expect(wrapper.get('input[type="password"]').attributes('placeholder')).toContain('saved')
-    expect(button(wrapper, 'Measure the group').attributes('disabled')).toBeUndefined()
+    expect(wrapper.emitted('saved')).toHaveLength(1)
     expect(api.setUsenetIndexing).not.toHaveBeenCalled()
   })
 
@@ -119,7 +120,7 @@ describe('OwnIndexPanel', () => {
       status: 409,
       body: JSON.stringify({ message: 'NZBGet has no news server in use.' }),
     })
-    const wrapper = await opened()
+    const wrapper = await opened('form')
 
     await button(wrapper, 'Copy the login from NZBGet').trigger('click')
     await flushPromises()
@@ -201,7 +202,7 @@ describe('OwnIndexPanel', () => {
 
   it('beside the other index switches it is one line that points at Settings', async () => {
     const wrapper = mount(OwnIndexPanel, {
-      props: { compact: true },
+      props: { mode: 'pointer' },
       global: { stubs: { RouterLink: { template: '<a class="to-settings"><slot /></a>' } } },
     })
     await flushPromises()
@@ -212,12 +213,19 @@ describe('OwnIndexPanel', () => {
     expect(wrapper.find('.own-index-actions').exists()).toBe(false)
   })
 
+  it('tells whoever shows it what it read, so a card is only drawn for an index that exists', async () => {
+    const wrapper = await opened()
+
+    const states = wrapper.emitted('state') as unknown as [UsenetIndexView][]
+    expect(states[0][0].server.host).toBe('news.example.test')
+  })
+
   it('cannot be started before a server is entered', async () => {
     api.getUsenetIndex.mockResolvedValue(view({ host: '', hasPassword: false }))
     const wrapper = await opened()
 
     expect(button(wrapper, 'Measure the group').attributes('disabled')).toBeDefined()
     expect(button(wrapper, 'Start reading').attributes('disabled')).toBeDefined()
-    expect(wrapper.get('.own-index-head').text()).toContain('not set up')
+    expect(wrapper.find('.own-index-fields').exists()).toBe(false)
   })
 })

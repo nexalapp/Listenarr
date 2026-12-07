@@ -523,12 +523,16 @@ Not a column of the application settings: that row goes to the browser whole and
 whole, and a login has no business on that round trip (`config/news-server.json`, password in
 protected form, mode 600).
 
-**The own index is set up under Settings → Indexers.** It went first into the Auto-grab panel
-on Suggested, beside the NZBKing switches, and the operator had to ask three times where it
-was: every other source's login - abook.link's, the NZBKing keys - is entered under Settings →
-Indexers, so that is where anyone looks. It is not a row in that list (nobody's service to
-add, and not searched by title), so it is a section below it; the Auto-grab panel keeps one
-line of standing and a link.
+**The own index is added through Add Indexer, as one of its types.** It went first into the
+Auto-grab panel on Suggested, then into a section of its own under Settings → Indexers, and
+the operator asked each time why it was not where indexers are added. So Add Indexer opens on
+a type picker - the type decides every field below it, which is why it comes first - and
+"Own index" is one type, with a form of its own (`OwnIndexPanel mode="form"`); once it has a
+server it has a card in the list like the rest (`mode="card"`: standing, Measure, Start/Stop).
+It is still not a row of the `Indexers` table: it has no address or key, nothing searches it
+by title yet, and its login stays in its own file. The card is therefore drawn by the page
+and not read from the list, and a listed indexer cannot be changed into it or back. When it
+gains a title search it should become a real row with a search provider, as abook.link is.
 
 **A half-read index says "not yet", never "no".** Until the walk back reaches the group's
 start, a release not found gets `Unavailable`, which the pipeline treats as worth asking again;
