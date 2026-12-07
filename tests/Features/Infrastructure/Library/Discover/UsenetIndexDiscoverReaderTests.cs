@@ -155,8 +155,10 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Discover
         [Fact]
         public async Task ItsSectionsAreGenres_AndEverythingIsReadIntoOneStream()
         {
+            // Everything the source holds, wherever it stands: a post already moved
+            // under a followed genre still counts towards what that genre offers.
             _discover
-                .Setup(d => d.GetItemsAsync(DiscoverSources.UsenetIndex, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+                .Setup(d => d.GetSourceItemsAsync(DiscoverSources.UsenetIndex, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(
                 [
                     new DiscoverItem { Enriched = true, Book = new DiscoverBook { Title = "The Long Night", Genres = ["Horror"] } },
@@ -170,10 +172,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Discover
             Assert.Equal(
                 options[0].Id,
                 reader.Shelve(new DiscoverBook { Genres = ["Horror"] }, lookedUp: true, [new DiscoverSelectedSection(options[0].Id, "Horror")]));
-            _discover.Verify(d => d.GetItemsAsync(
-                DiscoverSources.UsenetIndex,
-                It.Is<IReadOnlyCollection<string>>(ids => ids.Single() == Everything.Id),
-                It.IsAny<CancellationToken>()));
+            Assert.Equal(20, ((IDiscoverSourceReader)reader).BooksAPage);
         }
     }
 }

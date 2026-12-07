@@ -85,7 +85,7 @@ namespace Listenarr.Infrastructure.Library.Discover
 
         public async Task<IReadOnlyList<DiscoverSectionOption>> ListSectionsAsync(
             CancellationToken cancellationToken = default) =>
-            GenreSections.Options(await discover.GetItemsAsync(Source, [Everything.Id], cancellationToken));
+            GenreSections.Options(await discover.GetSourceItemsAsync(Source, cancellationToken));
 
         public async Task<DiscoverPage> GetPageAsync(
             DiscoverSelectedSection section,

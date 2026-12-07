@@ -23,8 +23,9 @@ using Listenarr.Tests.Common;
 namespace Listenarr.Tests.Features.Application.Audiobooks.Discover
 {
     /// <summary>
-    /// A source read as one stream: everything it lists is kept under the stream, and
-    /// the tab's sections are the followed genres its books are shelved under.
+    /// A source read as one stream: a looked-up post stands under the followed genre it
+    /// was shelved on, so the tab is drawn from those alone, and the reading progress
+    /// is the stream's.
     /// </summary>
     [Trait("Name", "DiscoverServiceStreamTests")]
     [Trait("Category", "Application")]
@@ -39,7 +40,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Discover
         private readonly Mock<IDiscoverRefreshService> _refresh = new();
         private readonly ApplicationSettings _settings = new();
         private readonly List<DiscoverItem> _items = [];
-        private readonly List<IReadOnlyCollection<string>> _kept = [];
+        private readonly List<Func<DiscoverItem, string>> _shelvings = [];
 
         private DiscoverService BuildService()
         {
@@ -61,7 +62,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Discover
                 .Setup(d => d.GetSectionsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(
                 [
-                    new DiscoverSection { Source = Source, SectionId = Posts.Id, SectionName = Posts.Name, PagesFetched = 3 },
+                    new DiscoverSection { Source = Source, SectionId = Posts.Id, SectionName = Posts.Name, PagesFetched = 37 },
                 ]);
             _discover
                 .Setup(d => d.GetItemsAsync(
@@ -69,9 +70,9 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Discover
                 .ReturnsAsync((string source, IReadOnlyCollection<string> ids, CancellationToken _) =>
                     _items.Where(item => item.Source == source && ids.Contains(item.SectionId)).ToList());
             _discover
-                .Setup(d => d.PruneSectionsAsync(
-                    It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-                .Callback((string _, IReadOnlyCollection<string> keep, CancellationToken _) => _kept.Add(keep))
+                .Setup(d => d.ShelveAsync(
+                    It.IsAny<string>(), It.IsAny<Func<DiscoverItem, string>>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+                .Callback((string _, Func<DiscoverItem, string> shelf, int? _, CancellationToken _) => _shelvings.Add(shelf))
                 .ReturnsAsync(0);
             _refresh.Setup(r => r.StatusFor(It.IsAny<string>())).Returns(DiscoverRefreshStatus.Idle);
 
@@ -90,28 +91,32 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Discover
             _settings.DiscoverSettingsJson = DiscoverSettings.Write(
                 _settings.DiscoverSettingsJson, Source, new DiscoverSelection(sections, 5));
 
-        private void Posted(string asin, string title, bool lookedUp, params string[] genres) =>
-            _items.Add(new DiscoverItem
+        /// <summary>A post as the refresher leaves it: under the stream, or under a genre once shelved there.</summary>
+        private DiscoverItem Posted(string asin, string title, string? shelvedUnder, params string[] genres)
+        {
+            var item = new DiscoverItem
             {
                 Id = _items.Count + 1,
                 Source = Source,
-                SectionId = Posts.Id,
+                SectionId = shelvedUnder is null ? Posts.Id : GenreSections.IdOf(shelvedUnder),
                 ExternalId = asin,
                 Rank = _items.Count + 1,
                 Page = 1,
                 PostedAt = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc).AddHours(-_items.Count),
-                Enriched = lookedUp,
-                Book = new DiscoverBook { Asin = lookedUp ? asin : null, Title = title, Authors = ["An Author"], Genres = [.. genres] }
-            });
+                Enriched = true,
+                Book = new DiscoverBook { Asin = asin, Title = title, Authors = ["An Author"], Genres = [.. genres] }
+            };
+            _items.Add(item);
+            return item;
+        }
 
         [Fact]
-        public async Task TheTabsSectionsAreTheFollowedGenres_EachHoldingTheStreamsBooksOfThatGenre()
+        public async Task TheTabsSectionsAreTheFollowedGenres_DrawnFromWhatWasShelvedUnderEach()
         {
             Follow(Genre("Science Fiction"), Genre("Horror"));
-            Posted("B1", "The Long Night", lookedUp: true, "Horror");
-            Posted("B2", "Glass Harbor", lookedUp: true, "Science Fiction", "Horror");
-            Posted("B3", "A Summer Affair", lookedUp: true, "Romance");
-            Posted("B4", "Not Looked Up Yet", lookedUp: false);
+            Posted("B1", "The Long Night", "Horror", "Horror");
+            Posted("B2", "Glass Harbor", "Science Fiction", "Science Fiction", "Horror");
+            Posted("B3", "A Summer Affair", null, "Romance");
 
             var feed = await BuildService().GetFeedAsync(Source);
 
@@ -119,30 +124,45 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Discover
             Assert.Equal(["Glass Harbor"], feed.Sections[0].Books.Select(entry => entry.Book.Title));
             Assert.Equal(["The Long Night"], feed.Sections[1].Books.Select(entry => entry.Book.Title));
 
-            // How far the stream has been read is how far every one of its sections has.
-            Assert.All(feed.Sections, section => Assert.Equal(3, section.PagesFetched));
+            // The mass of posts in no followed genre is never read back to draw the tab.
+            _discover.Verify(d => d.GetItemsAsync(
+                Source,
+                It.Is<IReadOnlyCollection<string>>(ids => !ids.Contains(Posts.Id)),
+                It.IsAny<CancellationToken>()));
         }
 
         [Fact]
-        public async Task TheBadgeCountsEachBookOnce()
+        public async Task ASectionsPagesAreOfItsOwnBooks_NotHowFarTheStreamHasBeenRead()
         {
             Follow(Genre("Science Fiction"), Genre("Horror"));
-            Posted("B1", "The Long Night", lookedUp: true, "Horror", "Science Fiction");
-            Posted("B2", "Glass Harbor", lookedUp: true, "Science Fiction");
+            for (var index = 0; index < 45; index++)
+            {
+                Posted($"S{index}", $"Science fiction {index}", "Science Fiction", "Science Fiction");
+            }
 
-            var counts = (await BuildService().GetCountsAsync()).Single(entry => entry.Source == Source);
+            Posted("H1", "The Long Night", "Horror", "Horror");
 
-            Assert.Equal(2, counts.Total);
+            var feed = await BuildService().GetFeedAsync(Source);
+
+            // Forty-five books at twenty a page is two full pages; one book is none yet.
+            Assert.Equal([2, 0], feed.Sections.Select(section => section.PagesFetched));
         }
 
         [Fact]
-        public async Task UntickingAGenreKeepsWhatWasReadAndLookedUp()
+        public async Task ChangingTheFollowedGenresMovesBooksToWhereTheyNowBelong_AndForgetsNothing()
         {
             Follow(Genre("Science Fiction"), Genre("Horror"));
+            var both = Posted("B2", "Glass Harbor", "Science Fiction", "Science Fiction", "Horror");
+            var romance = Posted("B3", "A Summer Affair", null, "Romance");
 
             await BuildService().SaveSelectionAsync(Source, new SaveDiscoverSelectionRequest([Genre("Horror")], null));
 
-            Assert.Equal([Posts.Id], Assert.Single(_kept));
+            var shelf = Assert.Single(_shelvings);
+            Assert.Equal(GenreSections.IdOf("Horror"), shelf(both));
+            Assert.Equal(Posts.Id, shelf(romance));
+            _discover.Verify(
+                d => d.PruneSectionsAsync(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()),
+                Times.Never);
         }
 
         private sealed class StreamReader : IDiscoverSourceReader

@@ -569,13 +569,27 @@ its post (`&a=`), any article of it, so the address survives the read adding fil
 **The own index has a Suggested tab, and its sections are genres.** A chart has categories
 and a forum has boards; a newsgroup's listing says a subject, a poster, a date and a size.
 What a post is about is known only after the catalogue lookup, so this source is read as one
-*stream* (`IDiscoverSourceReader.Stream`, stored under the section id `posts`) and a book is
+*stream* (`IDiscoverSourceReader.Stream`, read under the section id `posts`) and a book is
 *shelved* afterwards under the first followed genre it carries (`GenreSections.Shelve`) - one
-shelf a book, or the badge counts it twice and a run is offered it twice. A genre's id is a
-number made from its name, because a followed section's id has to be one. Following any
-genre means "read the stream"; unticking one must not prune the stream, or every post is
-read and looked up again. A post the catalogue does not know goes under "Not in the
-catalogue", which is its own section so it can be left unfollowed.
+shelf a book, or the badge counts it twice and a run is offered it twice. Shelving moves the
+row: a looked-up post stands under its genre's own section id, and one in no followed genre
+stays under `posts`, so drawing the tab never reads back the mass nobody follows. A genre's
+id is a number made from its name, because a followed section's id has to be one. Following
+any genre means "read the stream"; changing what is followed re-shelves every row and prunes
+nothing, or every post is read and looked up again. A post the catalogue does not know goes
+under "Not in the catalogue", which is its own section so it can be left unfollowed.
+
+**The page count is per section for every source, and for a stream that means per genre.**
+A genre cannot be read to a depth - a post's genre is known only once it is looked up - so
+the stream is read on until every followed genre holds its pages of its own books, twenty a
+page (`IDiscoverSourceReader.BooksAPage`, `DiscoverRefreshService.Streams.cs`). The first
+version counted pages of the stream, shared by all genres: five pages was a thousand posts
+whatever was followed, and a genre little is posted in got a handful. A narrow genre costs
+far more reading than a broad one, so the stream has its own ceiling (`MostStreamPages`) and
+a background cycle looks up ten of a stream's posts, not one. Because a looked-up post has
+left the stream's section, a page read again is filtered against every id the source holds
+(`GetExternalIdsAsync`) before it is stored - otherwise each re-read of the first page adds
+the same posts again and spends their lookups again.
 
 **A listing tells one post from the next by its wording, not by its poster alone.** A search
 knows which files it wants; a listing does not, and 290 of 7,008 posters account for two

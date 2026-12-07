@@ -114,12 +114,22 @@ namespace Listenarr.Application.Audiobooks.Discover
         /// a section at a time, which is both of the ones that came first.
         ///
         /// <para>
-        /// With a stream, following any section at all means "read the stream", and
-        /// which section a book is shown under is decided afterwards by
-        /// <see cref="Shelve"/>. Nothing is stored under a followed section's own id.
+        /// With a stream, following any section at all means "read the stream". A post
+        /// stands under the stream until it has been looked up, and is then moved to
+        /// the followed section <see cref="Shelve"/> names for it - or left under the
+        /// stream when it belongs in none of them, so that only what is wanted is ever
+        /// read back to draw the tab.
         /// </para>
         /// </summary>
         DiscoverSelectedSection? Stream => null;
+
+        /// <summary>
+        /// For a source with a <see cref="Stream"/>: how many books make a page of one
+        /// of its sections. The page count a person sets is per section, as it is for a
+        /// chart category or a board, so the stream is read on until every followed
+        /// section holds that many pages of these.
+        /// </summary>
+        int BooksAPage => 20;
 
         /// <summary>
         /// For a source with a <see cref="Stream"/>: which of the followed sections a

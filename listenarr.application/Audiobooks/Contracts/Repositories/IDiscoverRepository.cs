@@ -99,5 +99,35 @@ namespace Listenarr.Application.Audiobooks.Contracts.Repositories
             string source,
             IReadOnlyCollection<string> keepSectionIds,
             CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Every external id a source holds, whichever section each stands in. For a
+        /// source read as one stream, whose items move to a section of their own once
+        /// they are looked up: read again, such an item is not under the stream any
+        /// more, and without this it would be added there a second time.
+        /// </summary>
+        Task<IReadOnlySet<string>> GetExternalIdsAsync(
+            string source,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>Everything a source holds, whichever section each item stands in.</summary>
+        Task<IReadOnlyList<DiscoverItem>> GetSourceItemsAsync(
+            string source,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>How many items stand in each section of a source.</summary>
+        Task<IReadOnlyDictionary<string, int>> CountBySectionAsync(
+            string source,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Puts each item of a source in the section <paramref name="shelf"/> names for
+        /// it: every item, or the one named. Returns how many moved.
+        /// </summary>
+        Task<int> ShelveAsync(
+            string source,
+            Func<DiscoverItem, string> shelf,
+            int? onlyItemId,
+            CancellationToken cancellationToken = default);
     }
 }

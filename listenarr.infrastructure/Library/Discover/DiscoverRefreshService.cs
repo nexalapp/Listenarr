@@ -39,7 +39,7 @@ namespace Listenarr.Infrastructure.Library.Discover
     /// a crawl.
     /// </para>
     /// </summary>
-    public sealed class DiscoverRefreshService(
+    public sealed partial class DiscoverRefreshService(
         IServiceScopeFactory scopeFactory,
         ILogger<DiscoverRefreshService> logger,
         TimeProvider? timeProvider = null) : IDiscoverRefreshService
@@ -107,7 +107,13 @@ namespace Listenarr.Infrastructure.Library.Discover
 
                 try
                 {
-                    return await RunUnitAsync(source, work, cancellationToken);
+                    var done = await RunUnitAsync(source, work, cancellationToken);
+                    if (work.Item is not null)
+                    {
+                        await LookUpRestOfBatchAsync(source, cancellationToken);
+                    }
+
+                    return done;
                 }
                 finally
                 {
@@ -217,7 +223,7 @@ namespace Listenarr.Infrastructure.Library.Discover
                 }
 
                 var next = (state?.PagesFetched ?? 0) + 1;
-                if (state?.Exhausted != true && next <= selection.PagesPerSection)
+                if (MayReadPage(context, selection, state, next))
                 {
                     plan.Add(new WorkItem(section, next));
                 }
@@ -268,7 +274,7 @@ namespace Listenarr.Infrastructure.Library.Discover
             {
                 sections.TryGetValue(section.Id, out var state);
                 var next = (state?.PagesFetched ?? 0) + 1;
-                if (state?.Exhausted != true && next <= selection.PagesPerSection)
+                if (await WantsPageAsync(context, source, selection, state, next, cancellationToken))
                 {
                     return new WorkItem(section, next);
                 }
@@ -377,6 +383,7 @@ namespace Listenarr.Infrastructure.Library.Discover
                     Book = item.Book
                 })
                 .ToList();
+            rows = await NewToTheStreamAsync(context, source, rows, cancellationToken);
 
             // Re-reading a page only ever adds. A chart page used to be treated as a set
             // of positions and replaced wholesale, but a row's identity is its ASIN and
@@ -421,18 +428,11 @@ namespace Listenarr.Infrastructure.Library.Discover
 
             // Marked looked-up either way: a title the catalog does not know is not
             // worth searching for again every cycle.
-            return await context.Discover.ResolveItemAsync(
+            var stored = await context.Discover.ResolveItemAsync(
                 item.Id, book, _time.GetUtcNow().UtcDateTime, cancellationToken);
+            await ShelveAsync(context, item, cancellationToken);
+            return stored;
         }
-
-        /// <summary>
-        /// What following these sections means reading: the sections themselves, or the
-        /// source's one stream when that is what all of them are drawn from.
-        /// </summary>
-        private static IReadOnlyList<DiscoverSelectedSection> ToRead(
-            IDiscoverSourceReader reader,
-            DiscoverSelection selection) =>
-            reader.Stream is { } stream && selection.Sections.Count > 0 ? [stream] : selection.Sections;
 
         private static SourceContext Resolve(IServiceScope scope, string source)
         {

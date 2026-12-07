@@ -133,23 +133,19 @@ namespace Listenarr.Application.Audiobooks.Discover
             IReadOnlyDictionary<string, SuggestionRelease> checks,
             CancellationToken cancellationToken)
         {
-            // A source read as one stream keeps everything under that stream's id, and
-            // which followed section a book stands in is worked out here, per book.
+            // A source read as one stream has moved each looked-up book under the
+            // followed section it belongs in, so they are read back like any other
+            // source's. What differs is where the reading progress is kept - against
+            // the stream - and what a "page" of a section is.
             var reader = readers.FirstOrDefault(candidate => string.Equals(candidate.Source, source, StringComparison.Ordinal));
             var stream = reader?.Stream;
-            List<string> selectedIds = stream is null
-                ? selection.Sections.Select(section => section.Id).ToList()
-                : [stream.Id];
+            var selectedIds = selection.Sections.Select(section => section.Id).ToList();
             var sections = (await discover.GetSectionsAsync(source, cancellationToken))
                 .ToDictionary(section => section.SectionId, StringComparer.Ordinal);
             var items = await discover.GetItemsAsync(source, selectedIds, cancellationToken);
 
             var bySection = items
-                .GroupBy(
-                    item => stream is null
-                        ? item.SectionId
-                        : reader!.Shelve(item.Book, item.Enriched, selection.Sections) ?? string.Empty,
-                    StringComparer.Ordinal)
+                .GroupBy(item => item.SectionId, StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
 
             var feeds = new List<DiscoverSectionFeed>();
@@ -199,7 +195,9 @@ namespace Listenarr.Application.Audiobooks.Discover
                 feeds.Add(new DiscoverSectionFeed(
                     selected.Id,
                     stream is null && state?.SectionName is { Length: > 0 } name ? name : selected.Name,
-                    state?.PagesFetched ?? 0,
+                    // For a stream, how many pages of this section's own books it holds:
+                    // the figure the page setting is compared with.
+                    stream is null ? state?.PagesFetched ?? 0 : (rows?.Count ?? 0) / Math.Max(1, reader!.BooksAPage),
                     state?.TotalItems,
                     state?.LastFetchedAt,
                     state?.LastError,
@@ -287,17 +285,26 @@ namespace Listenarr.Application.Audiobooks.Discover
             settings.DiscoverSettingsJson = DiscoverSettings.Write(settings.DiscoverSettingsJson, source, selection);
             await configuration.SaveApplicationSettingsAsync(settings);
 
+            if (reader.Stream is { } stream)
+            {
+                // Nothing is forgotten: every post was read once and looked up once, and
+                // a genre unticked today may be ticked again tomorrow. What changes is
+                // where each one stands - under a followed genre, or back under the
+                // stream with the rest.
+                await discover.ShelveAsync(
+                    source,
+                    item => reader.Shelve(item.Book, item.Enriched, selection.Sections) ?? stream.Id,
+                    null,
+                    cancellationToken);
+                return selection;
+            }
+
             // Books cached for a section nobody follows any more are dead weight, and
             // leaving them would make reselecting it look instantly populated with
             // whatever was true months ago.
             await discover.PruneSectionsAsync(
                 source,
-                // A stream is what every followed section is drawn from, so it is kept
-                // while anything is followed: dropping it would mean reading and looking
-                // up every post again because one genre was unticked.
-                reader.Stream is { } stream && selection.Sections.Count > 0
-                    ? [stream.Id]
-                    : selection.Sections.Select(section => section.Id).ToList(),
+                selection.Sections.Select(section => section.Id).ToList(),
                 cancellationToken);
 
             return selection;

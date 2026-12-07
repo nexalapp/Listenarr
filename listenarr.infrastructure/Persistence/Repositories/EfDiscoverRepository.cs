@@ -314,5 +314,69 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
             await db.SaveChangesAsync(cancellationToken);
             return items.Count + sections.Count;
         }
+
+        public async Task<IReadOnlySet<string>> GetExternalIdsAsync(
+            string source,
+            CancellationToken cancellationToken = default) =>
+            (await db.DiscoverItems
+                .AsNoTracking()
+                .Where(item => item.Source == source)
+                .Select(item => item.ExternalId)
+                .ToListAsync(cancellationToken))
+            .ToHashSet(StringComparer.Ordinal);
+
+        public async Task<IReadOnlyList<DiscoverItem>> GetSourceItemsAsync(
+            string source,
+            CancellationToken cancellationToken = default) =>
+            await db.DiscoverItems
+                .AsNoTracking()
+                .Where(item => item.Source == source)
+                .ToListAsync(cancellationToken);
+
+        public async Task<IReadOnlyDictionary<string, int>> CountBySectionAsync(
+            string source,
+            CancellationToken cancellationToken = default) =>
+            (await db.DiscoverItems
+                .AsNoTracking()
+                .Where(item => item.Source == source)
+                .GroupBy(item => item.SectionId)
+                .Select(group => new { SectionId = group.Key, Count = group.Count() })
+                .ToListAsync(cancellationToken))
+            .ToDictionary(row => row.SectionId, row => row.Count, StringComparer.Ordinal);
+
+        public async Task<int> ShelveAsync(
+            string source,
+            Func<DiscoverItem, string> shelf,
+            int? onlyItemId,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(shelf);
+
+            var rows = await db.DiscoverItems
+                .Where(item => item.Source == source && (onlyItemId == null || item.Id == onlyItemId))
+                .ToListAsync(cancellationToken);
+            var moved = 0;
+            foreach (var row in rows)
+            {
+                var section = shelf(row);
+                if (!string.IsNullOrEmpty(section) && !string.Equals(section, row.SectionId, StringComparison.Ordinal))
+                {
+                    row.SectionId = section;
+                    moved++;
+                }
+            }
+
+            if (moved > 0)
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+
+            foreach (var entry in db.ChangeTracker.Entries<DiscoverItem>().ToList())
+            {
+                entry.State = EntityState.Detached;
+            }
+
+            return moved;
+        }
     }
 }

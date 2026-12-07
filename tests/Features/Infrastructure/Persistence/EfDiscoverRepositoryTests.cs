@@ -353,6 +353,36 @@ public sealed class EfDiscoverRepositoryTests : BaseTests
         Assert.Null(section.LastError);
     }
 
+    [Fact]
+    public async Task Shelve_MovesALookedUpPostUnderItsSection_AndTheSourceStillKnowsItHoldsIt()
+    {
+        var options = Options();
+        await using var db = new ListenArrDbContext(options);
+        var repository = new EfDiscoverRepository(db);
+        await repository.UpsertItemsAsync(
+            DiscoverSources.UsenetIndex, "posts", [Item("p1", 1, 1, title: "Horror one"), Item("p2", 2, 1, title: "Romance"), Item("p3", 3, 1, title: "Horror two")]);
+        await repository.UpsertItemsAsync(DiscoverSources.AbookLink, "43", [Item("p1", 1, 1, title: "Horror one")]);
+        var first = (await repository.GetItemsAsync(DiscoverSources.UsenetIndex, ["posts"])).Single(item => item.ExternalId == "p1");
+
+        // One post, just looked up.
+        Assert.Equal(1, await repository.ShelveAsync(DiscoverSources.UsenetIndex, _ => "666", first.Id));
+        Assert.Equal(
+            new Dictionary<string, int> { ["posts"] = 2, ["666"] = 1 },
+            await repository.CountBySectionAsync(DiscoverSources.UsenetIndex));
+
+        // Then all of them, as when the followed genres change. One already in place does not count as moved.
+        var moved = await repository.ShelveAsync(
+            DiscoverSources.UsenetIndex, item => item.Book.Title.StartsWith("Horror", StringComparison.Ordinal) ? "666" : "posts", null);
+
+        Assert.Equal(1, moved);
+        Assert.Equal(["p1", "p3"], (await repository.GetItemsAsync(DiscoverSources.UsenetIndex, ["666"])).Select(item => item.ExternalId).Order());
+        Assert.Equal(["p1", "p2", "p3"], (await repository.GetExternalIdsAsync(DiscoverSources.UsenetIndex)).Order());
+        Assert.Equal(3, (await repository.GetSourceItemsAsync(DiscoverSources.UsenetIndex)).Count);
+
+        // Another source's rows are its own.
+        Assert.Equal("43", Assert.Single(await repository.GetSourceItemsAsync(DiscoverSources.AbookLink)).SectionId);
+    }
+
     private static DiscoverItem Item(
         string externalId,
         int rank,

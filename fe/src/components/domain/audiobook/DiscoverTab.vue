@@ -265,7 +265,7 @@ const WORDING: Record<
     blurb:
       'What your own index holds, newest first, in the genres you follow. A post is listed once the catalogue has been asked what it is; posts whose names say nothing are left out.',
     depthHelp:
-      'About two hundred posts a page, read from the index on this machine and looked up one at a time.',
+      'Twenty books a page, for each genre. The index is read back until every genre you follow has that many, so a genre little is posted in takes longer to fill.',
   },
 }
 

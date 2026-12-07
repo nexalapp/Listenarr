@@ -26,7 +26,8 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Discover
 {
     /// <summary>
     /// Fetching for a source that is read as one stream: however many sections are
-    /// followed, it is the stream that is read, once.
+    /// followed it is the stream that is read, and it is read on until each of them
+    /// has the pages somebody asked for.
     /// </summary>
     [Trait("Name", "DiscoverRefreshStreamTests")]
     [Trait("Category", "Infrastructure")]
@@ -35,13 +36,20 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Discover
         private const string Source = DiscoverSources.UsenetIndex;
         private static readonly DateTime Now = new(2026, 12, 7, 12, 0, 0, DateTimeKind.Utc);
         private static readonly DiscoverSelectedSection Posts = new("posts", "Everything posted");
+        private static readonly string Horror = GenreSections.IdOf("Horror");
+        private static readonly string ScienceFiction = GenreSections.IdOf("Science Fiction");
 
         private readonly Mock<IDiscoverRepository> _discover = new();
         private readonly Mock<IConfigurationService> _configuration = new();
+        private readonly Mock<IDiscoverMetadataResolver> _resolver = new();
         private readonly ApplicationSettings _settings = new();
         private readonly List<DiscoverSection> _sections = [];
+        private readonly List<DiscoverItem> _unresolved = [];
+        private readonly HashSet<string> _held = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> _counts = new(StringComparer.Ordinal);
         private readonly List<(string SectionId, int Pages, string? Error, DateTime FetchedAt)> _saved = [];
-        private readonly List<(string SectionId, int Count)> _stored = [];
+        private readonly List<(string SectionId, List<string> ExternalIds)> _stored = [];
+        private readonly List<(int ItemId, string Section)> _shelved = [];
         private readonly StreamReader _reader = new();
 
         private DiscoverRefreshService BuildService()
@@ -52,11 +60,36 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Discover
                 .ReturnsAsync((string source, CancellationToken _) => _sections.Where(section => section.Source == source).ToList());
             _discover
                 .Setup(d => d.GetUnresolvedAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync([]);
+                .ReturnsAsync((string source, int limit, CancellationToken _) =>
+                    _unresolved.Where(item => item.Source == source).Take(limit).ToList());
+            _discover
+                .Setup(d => d.ResolveItemAsync(It.IsAny<int>(), It.IsAny<DiscoverBook>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .Callback((int id, DiscoverBook book, DateTime _, CancellationToken _) =>
+                {
+                    // As the table does it: looked up, so no longer waiting.
+                    var item = _unresolved.Single(row => row.Id == id);
+                    item.Book = book;
+                    item.Enriched = true;
+                    _unresolved.Remove(item);
+                    _lookedUp[id] = item;
+                })
+                .ReturnsAsync(true);
+            _discover
+                .Setup(d => d.GetExternalIdsAsync(Source, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => _held);
+            _discover
+                .Setup(d => d.CountBySectionAsync(Source, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => _counts);
+            _discover
+                .Setup(d => d.ShelveAsync(Source, It.IsAny<Func<DiscoverItem, string>>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+                .Callback((string _, Func<DiscoverItem, string> shelf, int? id, CancellationToken _) =>
+                    _shelved.Add((id!.Value, shelf(_lookedUp[id.Value]))))
+                .ReturnsAsync(1);
             _discover
                 .Setup(d => d.UpsertItemsAsync(
                     It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<DiscoverItem>>(), It.IsAny<CancellationToken>()))
-                .Callback((string _, string section, IReadOnlyList<DiscoverItem> items, CancellationToken _) => _stored.Add((section, items.Count)))
+                .Callback((string _, string section, IReadOnlyList<DiscoverItem> items, CancellationToken _) =>
+                    _stored.Add((section, items.Select(item => item.ExternalId).ToList())))
                 .ReturnsAsync(0);
             _discover
                 .Setup(d => d.SaveSectionAsync(
@@ -65,11 +98,14 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Discover
                 .Callback((string _, string section, string _, int pages, int? _, bool _, string? error, DateTime at, CancellationToken _) =>
                     _saved.Add((section, pages, error, at)))
                 .Returns(Task.CompletedTask);
+            _resolver
+                .Setup(r => r.ResolveAsync(It.IsAny<DiscoverBook>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((DiscoverBook asked, CancellationToken _) => _catalogue.GetValueOrDefault(asked.Title));
 
             var services = new ServiceCollection();
             services.AddSingleton(_discover.Object);
             services.AddSingleton(_configuration.Object);
-            services.AddSingleton(new Mock<IDiscoverMetadataResolver>().Object);
+            services.AddSingleton(_resolver.Object);
             services.AddSingleton<IDiscoverSourceReader>(new QuietReader(DiscoverSources.AudibleCharts));
             services.AddSingleton<IDiscoverSourceReader>(new QuietReader(DiscoverSources.AbookLink));
             services.AddSingleton<IDiscoverSourceReader>(_reader);
@@ -79,37 +115,63 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Discover
                 new FixedClock());
         }
 
+        private readonly Dictionary<int, DiscoverItem> _lookedUp = [];
+        private readonly Dictionary<string, DiscoverBook> _catalogue = new(StringComparer.Ordinal);
+
+        /// <summary>Horror and science fiction followed, in that order, each to this many pages of twenty.</summary>
         private void FollowTwoGenres(int pages = 5) =>
             _settings.DiscoverSettingsJson = DiscoverSettings.Write(
                 _settings.DiscoverSettingsJson,
                 Source,
                 new DiscoverSelection(
                 [
-                    new DiscoverSelectedSection(GenreSections.IdOf("Horror"), "Horror"),
-                    new DiscoverSelectedSection(GenreSections.IdOf("Science Fiction"), "Science Fiction"),
+                    new DiscoverSelectedSection(Horror, "Horror"),
+                    new DiscoverSelectedSection(ScienceFiction, "Science Fiction"),
                 ],
                 pages));
 
-        private void StreamRead(int pages, DateTime at) =>
+        private void StreamRead(int pages, DateTime at, bool exhausted = false) =>
             _sections.Add(new DiscoverSection
             {
                 Source = Source,
                 SectionId = Posts.Id,
                 SectionName = Posts.Name,
                 PagesFetched = pages,
-                LastFetchedAt = at
+                LastFetchedAt = at,
+                Exhausted = exhausted
             });
+
+        private void Waiting(int id, string title, params string[] genresTheCatalogueGives)
+        {
+            _unresolved.Add(new DiscoverItem
+            {
+                Id = id,
+                Source = Source,
+                SectionId = Posts.Id,
+                ExternalId = $"p{id}",
+                Book = new DiscoverBook { Title = title }
+            });
+            if (genresTheCatalogueGives.Length > 0)
+            {
+                _catalogue[title] = new DiscoverBook { Asin = $"B{id}", Title = title, Genres = [.. genresTheCatalogueGives] };
+            }
+        }
+
+        private static DiscoverPageItem Post(string id) =>
+            new(id, new DiscoverBook { Title = id }, Resolved: false);
 
         [Fact]
         public async Task WithTwoGenresFollowed_TheStreamIsReadOnce_AndKeptUnderItsOwnId()
         {
             FollowTwoGenres();
-            _reader.Items = [new DiscoverPageItem("p1", new DiscoverBook { Title = "The Long Night" }, Resolved: false)];
+            _reader.Items = [Post("p1")];
 
             await BuildService().FetchNextNeededAsync();
 
             Assert.Equal([(Posts.Id, 1)], _reader.Requested);
-            Assert.Equal([(Posts.Id, 1)], _stored);
+            var stored = Assert.Single(_stored);
+            Assert.Equal(Posts.Id, stored.SectionId);
+            Assert.Equal(["p1"], stored.ExternalIds);
         }
 
         [Fact]
@@ -120,14 +182,62 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Discover
         }
 
         [Fact]
-        public async Task OnceItsHeadIsFresh_TheNextPageOfTheStreamIsRead()
+        public async Task APostAlreadyHeldIsNotAddedAgain_WhereverItNowStands()
         {
+            // p1 was looked up and moved under a genre, so it is no longer under the
+            // stream - where reading the first page again would add it a second time.
             FollowTwoGenres();
-            StreamRead(pages: 2, Now.AddMinutes(-5));
+            _held.Add("p1");
+            _reader.Items = [Post("p1"), Post("p2"), Post("p2")];
 
             await BuildService().FetchNextNeededAsync();
 
-            Assert.Equal([(Posts.Id, 3)], _reader.Requested);
+            Assert.Equal(["p2"], Assert.Single(_stored).ExternalIds);
+        }
+
+        [Fact]
+        public async Task ALookedUpPostGoesUnderTheFirstFollowedGenreItCarries_AndOneInNoneStaysWithTheStream()
+        {
+            FollowTwoGenres();
+            StreamRead(pages: 1, Now.AddMinutes(-5));
+            Waiting(1, "Glass Harbor", "Science Fiction", "Horror");
+            Waiting(2, "A Summer Affair", "Romance");
+            Waiting(3, "Nobody Sells This");
+
+            await BuildService().FetchNextNeededAsync();
+
+            // All three in one cycle: a stream's posts are looked up in a batch.
+            Assert.Equal([(1, Horror), (2, Posts.Id), (3, Posts.Id)], _shelved.Order());
+            Assert.Empty(_reader.Requested);
+        }
+
+        [Fact]
+        public async Task TheStreamIsReadOnUntilEveryFollowedGenreHasItsPages_HoweverManyOfItsOwnThatTakes()
+        {
+            FollowTwoGenres(pages: 2);
+            StreamRead(pages: 9, Now.AddMinutes(-5));
+            var service = BuildService();
+
+            // Two pages of twenty: science fiction has them, horror is one book short.
+            (_counts[ScienceFiction], _counts[Horror]) = (300, 39);
+            await service.FetchNextNeededAsync();
+            Assert.Equal([(Posts.Id, 10)], _reader.Requested);
+
+            _sections[0].PagesFetched = 10;
+            _counts[Horror] = 40;
+            _reader.Requested.Clear();
+            Assert.Null(await service.FetchNextNeededAsync());
+            Assert.Empty(_reader.Requested);
+        }
+
+        [Fact]
+        public async Task AStreamThatHasRunOutIsNotAskedForMore_HoweverShortAGenreIs()
+        {
+            FollowTwoGenres();
+            StreamRead(pages: 9, Now.AddMinutes(-5), exhausted: true);
+
+            Assert.Null(await BuildService().FetchNextNeededAsync());
+            Assert.Empty(_reader.Requested);
         }
 
         [Fact]
@@ -154,6 +264,9 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Discover
             public string Source => DiscoverRefreshStreamTests.Source;
 
             public DiscoverSelectedSection? Stream => Posts;
+
+            public string? Shelve(DiscoverBook book, bool lookedUp, IReadOnlyList<DiscoverSelectedSection> followed) =>
+                GenreSections.Shelve(book, lookedUp, followed);
 
             public string? NotYet { get; set; }
 
