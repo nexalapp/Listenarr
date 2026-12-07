@@ -48,11 +48,12 @@ namespace Listenarr.Infrastructure.Search.Usenet
         public int Order => 25;
 
         /// <summary>
-        /// Only once there is something in it. An index nobody has set up is not an
-        /// index that holds nothing, and must not be written down as one against every
-        /// release that passes.
+        /// Only once there is something in it, and a server to fetch it from. An index
+        /// nobody has set up is not an index that holds nothing, and must not be
+        /// written down as one against every release that passes; and one whose row
+        /// has been switched off or deleted would find releases it cannot send.
         /// </summary>
-        public bool InService => activity.Snapshot.HasFiles;
+        public bool InService => activity.Snapshot is { HasFiles: true, HasServer: true };
 
         public async Task<NzbResolverResult> ResolveAsync(string searchString, CancellationToken ct = default)
         {

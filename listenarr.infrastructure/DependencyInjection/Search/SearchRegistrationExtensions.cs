@@ -15,6 +15,7 @@ using Listenarr.Application.Search.Usenet;
 using Listenarr.Infrastructure.Persistence.Repositories;
 using Listenarr.Infrastructure.Search.AbookLink;
 using Listenarr.Infrastructure.Search.Providers.AbookLink;
+using Listenarr.Infrastructure.Search.Providers.UsenetIndex;
 using Listenarr.Infrastructure.Search.Nzb;
 using Listenarr.Infrastructure.Search.NzbKing;
 using Listenarr.Infrastructure.Search.Usenet;
@@ -32,6 +33,7 @@ internal static class SearchRegistrationExtensions
         services.AddScoped<IIndexerSearchProvider, TorznabNewznabSearchProvider>();
         services.AddScoped<IIndexerSearchProvider, MyAnonamouseSearchProvider>();
         services.AddScoped<IIndexerSearchProvider, AbookLinkSearchProvider>();
+        services.AddScoped<IIndexerSearchProvider, UsenetIndexSearchProvider>();
         services.AddScoped<IMyAnonamouseConnectionTester, MyAnonamouseConnectionTester>();
         services.AddScoped<IndexerAdditionalSettingsParser>();
         services.AddScoped<IndexerSearchWorkflow>();
@@ -80,7 +82,8 @@ internal static class SearchRegistrationExtensions
         // The index read from the operator's own news server. Singletons throughout:
         // the worker that fills it lives as long as the process, and what it has
         // learned - the settings, how far the read has got - is one truth for all.
-        services.AddSingleton<INewsServerSettingsStore, FileNewsServerSettingsStore>();
+        services.AddSingleton<LegacyNewsServerFile>();
+        services.AddSingleton<INewsServerSettingsStore, IndexerNewsServerSettingsStore>();
         services.AddSingleton<INewsServer, NntpNewsServer>();
         services.AddSingleton<IUsenetIndexStore, SqliteUsenetIndexStore>();
         services.AddSingleton<UsenetIndexActivity>();

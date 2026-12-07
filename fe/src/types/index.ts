@@ -1374,16 +1374,6 @@ export interface NewsServerView {
   indexing: boolean
 }
 
-export interface NewsServerUpdate {
-  host?: string
-  port?: number
-  useTls?: boolean
-  username?: string
-  /** Empty or absent keeps the password already held. */
-  password?: string
-  group?: string
-}
-
 export interface UsenetIndexStatus {
   /** off | reading | caught-up | failing */
   state: string

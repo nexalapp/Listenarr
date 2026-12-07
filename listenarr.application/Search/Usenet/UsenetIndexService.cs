@@ -16,8 +16,6 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-using System.Text.RegularExpressions;
-
 namespace Listenarr.Application.Search.Usenet
 {
     /// <summary>The server as a page may see it: everything but the password.</summary>
@@ -55,7 +53,7 @@ namespace Listenarr.Application.Search.Usenet
     /// What the settings page does with the index: enter the server, measure the group,
     /// switch the reading on and off.
     /// </summary>
-    public sealed partial class UsenetIndexService(
+    public sealed class UsenetIndexService(
         INewsServerSettingsStore settingsStore,
         ISecretProtector secrets,
         IUsenetIndexStore store,
@@ -63,12 +61,6 @@ namespace Listenarr.Application.Search.Usenet
         UsenetIndexActivity activity,
         IDownloadClientNewsServerSource downloadClients)
     {
-        [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$")]
-        private static partial Regex HostName();
-
-        [GeneratedRegex(@"^[a-z0-9][a-z0-9.+_-]{1,127}$")]
-        private static partial Regex GroupName();
-
         public async Task<UsenetIndexView> GetAsync(CancellationToken ct = default)
         {
             var settings = await settingsStore.ReadAsync(ct);
@@ -106,40 +98,29 @@ namespace Listenarr.Application.Search.Usenet
         {
             ArgumentNullException.ThrowIfNull(update);
             var current = await settingsStore.ReadAsync(ct);
-
             var host = (update.Host ?? current.Host).Trim();
-            if (host.Length > 0 && !HostName().IsMatch(host))
+            var next = current with
             {
-                return "That is not a server name: give the host alone, without a scheme or a port.";
+                Host = host,
+                Port = update.Port ?? current.Port,
+                UseTls = update.UseTls ?? current.UseTls,
+                Username = (update.Username ?? current.Username).Trim(),
+                ProtectedPassword = string.IsNullOrEmpty(update.Password)
+                    ? current.ProtectedPassword
+                    : secrets.Protect(update.Password),
+                Group = (update.Group ?? current.Group).Trim().ToLowerInvariant(),
+
+                // A server taken away takes the reading with it.
+                Indexing = current.Indexing && host.Length > 0,
+            };
+
+            // Taking the server away is always allowed; anything else has to be one.
+            if (next.HasServer && UsenetIndexRow.Problem(next) is { } problem)
+            {
+                return problem;
             }
 
-            var port = update.Port ?? current.Port;
-            if (port is < 1 or > 65535)
-            {
-                return "The port must be between 1 and 65535.";
-            }
-
-            var group = (update.Group ?? current.Group).Trim().ToLowerInvariant();
-            if (!GroupName().IsMatch(group))
-            {
-                return "That is not a newsgroup name.";
-            }
-
-            await settingsStore.SaveAsync(
-                current with
-                {
-                    Host = host,
-                    Port = port,
-                    UseTls = update.UseTls ?? current.UseTls,
-                    Username = (update.Username ?? current.Username).Trim(),
-                    ProtectedPassword = string.IsNullOrEmpty(update.Password)
-                        ? current.ProtectedPassword
-                        : secrets.Protect(update.Password),
-                    Group = group,
-                    // A server taken away takes the reading with it.
-                    Indexing = current.Indexing && host.Length > 0,
-                },
-                ct);
+            await settingsStore.SaveAsync(next, ct);
             return null;
         }
 

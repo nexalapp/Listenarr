@@ -22,8 +22,10 @@ using Microsoft.AspNetCore.Mvc;
 namespace Listenarr.Api.Features.UsenetIndex
 {
     /// <summary>
-    /// The index read from the operator's own news server: where the server is entered,
-    /// the group measured, and the reading switched on and off.
+    /// The index read from the operator's own news server: the group measured, the
+    /// reading switched on and off, and the login copied from the download client.
+    /// The server itself is the own index's row of the indexer list and is entered
+    /// and edited there, as every other indexer is.
     ///
     /// <para>
     /// The password goes in and never comes back out: what is returned says only
@@ -38,20 +40,6 @@ namespace Listenarr.Api.Features.UsenetIndex
         [HttpGet]
         public async Task<ActionResult<UsenetIndexView>> Get(CancellationToken cancellationToken = default) =>
             Ok(await index.GetAsync(cancellationToken));
-
-        [HttpPut("server")]
-        public async Task<ActionResult<UsenetIndexView>> SaveServer(
-            [FromBody] NewsServerUpdate request, CancellationToken cancellationToken = default)
-        {
-            if (request is null)
-            {
-                return BadRequest(new { message = "Say which news server." });
-            }
-
-            return await index.SaveServerAsync(request, cancellationToken) is { } problem
-                ? BadRequest(new { message = problem })
-                : Ok(await index.GetAsync(cancellationToken));
-        }
 
         /// <summary>
         /// Takes the server and login from the NZBGet the app already sends downloads to,

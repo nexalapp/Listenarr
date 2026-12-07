@@ -76,6 +76,75 @@ namespace Listenarr.Tests.Features.Infrastructure.Search.Usenet
         }
     }
 
+    /// <summary>
+    /// The indexer list held in memory. Reads hand out copies, as the real one's
+    /// untracked reads do, so a change that is never saved is never seen.
+    /// </summary>
+    internal sealed class MemoryIndexers : IIndexerRepository
+    {
+        private readonly List<Indexer> _rows = [];
+        private int _lastId;
+
+        public IReadOnlyList<Indexer> Rows => _rows;
+
+        public Task<Indexer?> GetByIdAsync(int id, CancellationToken ct = default) =>
+            Task.FromResult(_rows.Where(row => row.Id == id).Select(Copy).FirstOrDefault());
+
+        public Task<Indexer?> GetByNameAsync(string name, CancellationToken ct = default) =>
+            Task.FromResult(_rows.Where(row => row.Name == name).Select(Copy).FirstOrDefault());
+
+        public Task<List<Indexer>> GetAllAsync(CancellationToken ct = default) =>
+            Task.FromResult(_rows.Select(Copy).ToList());
+
+        public Task<List<Indexer>> GetEnabledAsync(bool isAutomaticSearch, CancellationToken ct = default) =>
+            Task.FromResult(_rows
+                .Where(row => row.IsEnabled && (isAutomaticSearch ? row.EnableAutomaticSearch : row.EnableInteractiveSearch))
+                .Select(Copy)
+                .ToList());
+
+        public Task<Indexer> AddAsync(Indexer indexer, CancellationToken ct = default)
+        {
+            indexer.Id = ++_lastId;
+            _rows.Add(Copy(indexer));
+            return Task.FromResult(indexer);
+        }
+
+        public Task UpdateAsync(Indexer indexer, CancellationToken ct = default)
+        {
+            var at = _rows.FindIndex(row => row.Id == indexer.Id);
+            if (at < 0)
+            {
+                throw new InvalidOperationException($"Indexer {indexer.Id} not found.");
+            }
+
+            _rows[at] = Copy(indexer);
+            return Task.CompletedTask;
+        }
+
+        public Task DeleteAsync(int id, CancellationToken ct = default)
+        {
+            _rows.RemoveAll(row => row.Id == id);
+            return Task.CompletedTask;
+        }
+
+        private static Indexer Copy(Indexer row) =>
+            System.Text.Json.JsonSerializer.Deserialize<Indexer>(System.Text.Json.JsonSerializer.Serialize(row))!;
+    }
+
+    /// <summary>A clock a test moves by hand.</summary>
+    internal sealed class HandClock : TimeProvider
+    {
+        private DateTimeOffset _now = new(2026, 12, 7, 12, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => _now.Ticks;
+
+        public void Pass(TimeSpan time) => _now += time;
+    }
+
     /// <summary>Marks a secret rather than hiding it, so a test can see which form it is looking at.</summary>
     internal sealed class MarkingProtector : ISecretProtector
     {

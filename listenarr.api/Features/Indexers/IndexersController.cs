@@ -28,7 +28,7 @@ namespace Listenarr.Api.Features.Indexers
     [ApiController]
     [Route("api/v{version:apiVersion}/indexers")]
     [Tags("Indexers")]
-    public class IndexersController : ControllerBase
+    public partial class IndexersController : ControllerBase
     {
         private readonly IIndexerRepository _indexerRepository;
         private readonly ILogger<IndexersController> _logger;
@@ -38,6 +38,7 @@ namespace Listenarr.Api.Features.Indexers
         private readonly ProwlarrIndexerImportWorkflow _prowlarrImportWorkflow;
         private readonly IndexerDebugSearchWorkflow _debugSearchWorkflow;
         private readonly IndexerResponseRedactor _responseRedactor;
+        private readonly Listenarr.Application.Search.Usenet.UsenetIndexProbe? _ownIndexProbe;
 
         public IndexersController(
             IIndexerRepository indexerRepository,
@@ -47,7 +48,8 @@ namespace Listenarr.Api.Features.Indexers
             ISecretProtector secretProtector,
             IndexerTestWorkflow? indexerTestWorkflow = null,
             ProwlarrIndexerImportWorkflow? prowlarrImportWorkflow = null,
-            IndexerDebugSearchWorkflow? debugSearchWorkflow = null)
+            IndexerDebugSearchWorkflow? debugSearchWorkflow = null,
+            Listenarr.Application.Search.Usenet.UsenetIndexProbe? ownIndexProbe = null)
         {
             _indexerRepository = indexerRepository;
             _logger = logger;
@@ -66,6 +68,7 @@ namespace Listenarr.Api.Features.Indexers
                 httpClient,
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<IndexerDebugSearchWorkflow>.Instance);
             _responseRedactor = new IndexerResponseRedactor();
+            _ownIndexProbe = ownIndexProbe;
         }
 
         private bool ShouldRedactIndexerSecretsForCaller()
@@ -116,6 +119,7 @@ namespace Listenarr.Api.Features.Indexers
                 {
                     var s when s == "internetarchive" || s == "internet archive" => await TestInternetArchive(indexer, persist),
                     var s when s == "myanonamouse" => await TestMyAnonamouse(indexer, persist),
+                    var s when s == "usenetindex" => await TestOwnIndex(indexer, persist),
                     // For Newznab/Torznab/Custom fall back to a generic connectivity check
                     _ => await TestGenericIndexer(indexer, persist)
                 };
@@ -222,6 +226,8 @@ namespace Listenarr.Api.Features.Indexers
         [HttpPost]
         public async Task<IActionResult> Create([FromBody] Indexer indexer)
         {
+            if (await OwnIndexProblemAsync(indexer, null) is { } problem) return BadRequest(new { message = problem });
+            SealOwnIndex(indexer, null);
             indexer.AdditionalSettings = AbookSecretProtection.Protect(
                 indexer.AdditionalSettings, _secretProtector.Protect, _secretProtector.Unprotect);
             indexer.CreatedAt = DateTime.UtcNow;
@@ -283,6 +289,8 @@ namespace Listenarr.Api.Features.Indexers
                 return NotFound(new { message = "Indexer not found" });
             }
 
+            if (await OwnIndexProblemAsync(indexer, id) is { } problem) return BadRequest(new { message = problem });
+            var storedSettings = existing.AdditionalSettings;
             // Update properties
             existing.Name = indexer.Name;
             existing.Type = indexer.Type;
@@ -310,6 +318,7 @@ namespace Listenarr.Api.Features.Indexers
                     indexer.AdditionalSettings),
                 _secretProtector.Protect,
                 _secretProtector.Unprotect);
+            SealOwnIndex(existing, storedSettings);
             existing.UpdatedAt = DateTime.UtcNow;
 
             await _indexerRepository.UpdateAsync(existing);

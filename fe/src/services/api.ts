@@ -70,7 +70,6 @@ import type {
   AutoGrabSettings,
   AutoGrabPlan,
   CopiedNewsServer,
-  NewsServerUpdate,
   UsenetIndexProbeResult,
   UsenetIndexView,
   AbookThankBudget,
@@ -576,14 +575,10 @@ class ApiService {
     return this.request<UsenetIndexView>('/usenet-index')
   }
 
-  async saveNewsServer(update: NewsServerUpdate): Promise<UsenetIndexView> {
-    return this.request<UsenetIndexView>('/usenet-index/server', {
-      method: 'PUT',
-      body: JSON.stringify(update),
-    })
-  }
-
-  /** Has the app take the server and login from the NZBGet it already sends to. */
+  /**
+   * Has the app take the server and login from the NZBGet it already sends to, into the own
+   * index's row of the indexer list - making the row if there is none yet.
+   */
   async copyNewsServerFromDownloadClient(): Promise<CopiedNewsServer> {
     return this.request<CopiedNewsServer>('/usenet-index/server/from-download-client', {
       method: 'POST',

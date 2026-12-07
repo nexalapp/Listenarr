@@ -13,54 +13,6 @@
       </p>
     </template>
 
-    <template v-else-if="mode === 'form'">
-      <p class="own-index-note">
-        Reads the audiobook newsgroup's listing straight from your Usenet provider, so a post no
-        public index lists can still be found. It is asked for an abook.link post's own search
-        string, after the free indexes; it is not searched by title. It needs the account your
-        download client uses: have it copied from NZBGet, or type it in.
-      </p>
-
-      <div class="own-index-actions">
-        <button type="button" :disabled="busy" @click="copy">Copy the login from NZBGet</button>
-      </div>
-      <p v-if="copied" class="own-index-note">{{ copied }}</p>
-
-      <div class="own-index-fields">
-        <label class="wide">
-          <span>Server</span>
-          <input v-model.trim="form.host" placeholder="news.example.com" autocomplete="off" />
-        </label>
-        <label>
-          <span>Port</span>
-          <input v-model.number="form.port" type="number" min="1" max="65535" />
-        </label>
-        <label class="check">
-          <input v-model="form.useTls" type="checkbox" />
-          <span>TLS</span>
-        </label>
-        <label class="full">
-          <span>Username</span>
-          <input v-model.trim="form.username" autocomplete="off" />
-        </label>
-        <label class="full">
-          <span>Password</span>
-          <input
-            v-model="form.password"
-            type="password"
-            autocomplete="new-password"
-            :placeholder="view?.server.hasPassword ? 'saved - leave empty to keep it' : ''"
-          />
-        </label>
-      </div>
-
-      <div class="own-index-actions">
-        <button type="button" :disabled="busy" @click="save">Save the login</button>
-      </div>
-      <p v-if="savedNote" class="own-index-note">{{ savedNote }}</p>
-      <p v-if="error" class="own-index-error">{{ error }}</p>
-    </template>
-
     <template v-else>
       <p v-if="view" class="own-index-note">{{ statusLine }}</p>
 
@@ -97,34 +49,26 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { apiService } from '@/services/api'
 import { describeApiError } from '@/utils/apiError'
 import type { UsenetIndexProbeResult, UsenetIndexView } from '@/types'
 
 /**
- * `card`: how it stands and the controls for reading it, for its card in the indexer list.
- * `form`: where its news-server login is entered, for the Add Indexer form.
+ * `card`: how it stands and the controls for reading it, on its card in the indexer list.
  * `pointer`: one line of standing beside the other index switches, pointing at Settings.
+ *
+ * Its server and login are not here: it is a row of the indexer list and they are entered
+ * in the indexer form, as every other indexer's are.
  */
-const props = withDefaults(defineProps<{ mode?: 'card' | 'form' | 'pointer' }>(), { mode: 'card' })
-
-const emit = defineEmits<{
-  /** The index as last read, so whoever shows it knows whether there is one to show. */
-  (e: 'state', view: UsenetIndexView): void
-  /** A login was saved or copied in. */
-  (e: 'saved'): void
-}>()
+const props = withDefaults(defineProps<{ mode?: 'card' | 'pointer' }>(), { mode: 'card' })
 
 const busy = ref(false)
 const measuring = ref(false)
 const error = ref('')
-const copied = ref('')
-const savedNote = ref('')
 const view = ref<UsenetIndexView | null>(null)
 const probe = ref<UsenetIndexProbeResult | null>(null)
-const form = reactive({ host: '', port: 563, useTls: true, username: '', password: '' })
 let timer: ReturnType<typeof setInterval> | undefined
 
 const hasServer = computed(() => Boolean(view.value?.server.host))
@@ -190,20 +134,6 @@ function percent(fraction: number) {
   return `${(fraction * 100).toFixed(fraction < 0.1 ? 1 : 0)}%`
 }
 
-function show(next: UsenetIndexView, fillForm: boolean) {
-  view.value = next
-  emit('state', next)
-  if (fillForm) {
-    Object.assign(form, {
-      host: next.server.host,
-      port: next.server.port,
-      useTls: next.server.useTls,
-      username: next.server.username,
-      password: '',
-    })
-  }
-}
-
 async function run(work: () => Promise<void>) {
   busy.value = true
   error.value = ''
@@ -216,43 +146,12 @@ async function run(work: () => Promise<void>) {
   }
 }
 
-async function refresh(fillForm = false) {
+async function refresh() {
   try {
-    show(await apiService.getUsenetIndex(), fillForm)
+    view.value = await apiService.getUsenetIndex()
   } catch {
     // A missed poll is not worth a message: the next one says the same thing.
   }
-}
-
-function save() {
-  savedNote.value = ''
-  return run(async () => {
-    show(
-      await apiService.saveNewsServer({
-        host: form.host,
-        port: form.port,
-        useTls: form.useTls,
-        username: form.username,
-        password: form.password || undefined,
-      }),
-      true,
-    )
-    savedNote.value = form.host
-      ? 'Saved. Measure the group and start reading from its card in the list.'
-      : 'Removed.'
-    emit('saved')
-  })
-}
-
-function copy() {
-  copied.value = ''
-  savedNote.value = ''
-  return run(async () => {
-    const taken = await apiService.copyNewsServerFromDownloadClient()
-    show(taken.view, true)
-    copied.value = taken.note
-    emit('saved')
-  })
 }
 
 function measure() {
@@ -267,13 +166,13 @@ function measure() {
 
 function setIndexing(enabled: boolean) {
   return run(async () => {
-    show(await apiService.setUsenetIndexing(enabled), false)
+    view.value = await apiService.setUsenetIndexing(enabled)
   })
 }
 
 onMounted(() => {
-  void refresh(true)
-  // The form and the standing line are read once; the card is kept current while it reads.
+  void refresh()
+  // The standing line is read once; the card is kept current while it reads.
   if (props.mode === 'card') timer = setInterval(() => void refresh(), 10_000)
 })
 
@@ -287,8 +186,7 @@ onBeforeUnmount(() => clearInterval(timer))
   margin-bottom: 0.6rem;
 }
 
-.own-index.card,
-.own-index.form {
+.own-index.card {
   border-bottom: none;
   margin-bottom: 0;
   padding-bottom: 0;
@@ -323,44 +221,6 @@ onBeforeUnmount(() => clearInterval(timer))
   color: #e57373;
   font-size: 0.78rem;
   margin: 0.4rem 0 0;
-}
-
-.own-index-fields {
-  display: grid;
-  grid-template-columns: 1fr 5.5rem auto;
-  gap: 0.4rem 0.5rem;
-  margin-top: 0.5rem;
-  align-items: end;
-}
-
-.own-index-fields label {
-  display: flex;
-  flex-direction: column;
-  font-size: 0.72rem;
-  color: #888;
-  gap: 0.15rem;
-}
-
-.own-index-fields label.check {
-  flex-direction: row;
-  align-items: center;
-  gap: 0.3rem;
-  padding-bottom: 0.3rem;
-}
-
-.own-index-fields label.full {
-  grid-column: 1 / -1;
-}
-
-.own-index-fields input:not([type='checkbox']) {
-  background: #1b1b1b;
-  border: 1px solid #444;
-  border-radius: 4px;
-  color: inherit;
-  padding: 0.25rem 0.4rem;
-  font: inherit;
-  font-size: 0.82rem;
-  min-width: 0;
 }
 
 .own-index-actions {

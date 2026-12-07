@@ -232,11 +232,24 @@ namespace Listenarr.Tests.Features.Infrastructure.Search.Usenet
             Assert.Equal(NzbResolutionFailure.NotIndexed, (await resolver.ResolveAsync("zzNotPostedYet")).Failure);
 
             var restarted = new UsenetIndexActivity();
-            restarted.Off(await _store.GetCursorAsync());
+            restarted.Off(await _store.GetCursorAsync(), hasServer: true);
             Assert.True(restarted.Snapshot.HasFiles);
             Assert.Equal(
                 NzbResolutionFailure.NotIndexed,
                 (await new UsenetIndexResolver(_search, _store, restarted).ResolveAsync("zzNotPostedYet")).Failure);
+        }
+
+        [Fact]
+        public async Task WithItsRowSwitchedOffOrDeleted_WhatHasBeenReadIsNotOffered()
+        {
+            // A release found there could not be fetched: there is no server to ask
+            // for its articles. So the chain is not sent to look.
+            await ReadAllAsync(AGroup());
+            var noServer = new UsenetIndexActivity();
+            noServer.Off(await _store.GetCursorAsync(), hasServer: false);
+
+            Assert.True(noServer.Snapshot.HasFiles);
+            Assert.False(new UsenetIndexResolver(_search, _store, noServer).InService);
         }
 
         [Fact]

@@ -96,6 +96,53 @@ namespace Listenarr.Application.Search.Usenet
         }
 
         /// <summary>
+        /// Finds releases by the words of a title: every file whose subject carries all
+        /// of them, gathered into the posts they came in.
+        ///
+        /// <para>
+        /// A search string names one post, so its files are told apart by poster alone.
+        /// A title does not: the same person may have posted the book twice, or every
+        /// book of a series whose name is in the title. What separates those is where
+        /// they sit in the group - a post's files arrive one after another - so a
+        /// poster's files are split wherever the run of article numbers breaks.
+        /// </para>
+        /// </summary>
+        public async Task<IReadOnlyList<IndexedRelease>> FindByWordsAsync(
+            IReadOnlyList<string> words, CancellationToken ct = default)
+        {
+            ArgumentNullException.ThrowIfNull(words);
+            if (words.Count == 0)
+            {
+                return [];
+            }
+
+            var files = await store.FindAsync(words, MostFiles, ct);
+            var releases = new List<IndexedRelease>();
+            foreach (var poster in files
+                         .Where(file => UsenetTitleQuery.Carries(file.Subject, words))
+                         .GroupBy(file => file.Poster, StringComparer.Ordinal))
+            {
+                var post = new List<IndexedFile>();
+                long reach = 0;
+                foreach (var file in poster.OrderBy(file => file.FirstArticle))
+                {
+                    if (post.Count > 0 && file.FirstArticle > reach + Adjacent)
+                    {
+                        releases.Add(new IndexedRelease(poster.Key, [.. post]));
+                        post = [];
+                    }
+
+                    post.Add(file);
+                    reach = post.Count == 1 ? file.LastArticle : Math.Max(reach, file.LastArticle);
+                }
+
+                releases.Add(new IndexedRelease(poster.Key, [.. post]));
+            }
+
+            return releases;
+        }
+
+        /// <summary>
         /// Writes the release's NZB, reading each article's address back from the
         /// provider for the runs of numbers the index kept.
         /// </summary>

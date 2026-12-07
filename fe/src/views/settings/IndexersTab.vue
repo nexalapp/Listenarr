@@ -27,14 +27,12 @@
 
       <LoadingState v-if="loading && indexers.length === 0" message="Loading indexers..." />
 
-      <div v-else-if="indexers.length === 0 && !ownIndexSetUp" class="empty-state">
+      <div v-else-if="indexers.length === 0" class="empty-state">
         <PhListMagnifyingGlass />
         <p>No indexers configured. Add Newznab or Torznab indexers to search for audiobooks.</p>
       </div>
 
-      <!-- Not part of the chain above: the own index's card has to be here to find out
-           whether there is an own index, even when no other indexer is listed. -->
-      <div v-show="!(loading && indexers.length === 0)" class="indexers-grid">
+      <div v-else class="indexers-grid">
         <div
           v-for="indexer in indexers"
           :key="indexer.id"
@@ -164,55 +162,15 @@
                  lapses silently, and a metered second index that can delete its own
                  key. Both are shown where the credentials for them are configured. -->
             <AbookLinkDiagnosticsPanel v-if="indexer.implementation === 'AbookLink'" />
-          </div>
-        </div>
 
-        <!-- The own index: added and edited through the same form as the rest, but kept
-             apart from them, so it is drawn here rather than read from the list. -->
-        <div v-show="ownIndexSetUp" class="indexer-card own-index-card">
-          <div class="indexer-header">
-            <div class="indexer-info">
-              <h4>Own index</h4>
-              <img
-                src="@/assets/icons/indexers/usenet.svg"
-                alt="Usenet"
-                class="indexer-type-icon"
-                title="Usenet"
-              />
-            </div>
-            <div class="indexer-actions">
-              <button @click="editOwnIndex" class="icon-button action-edit" title="Edit">
-                <PhPencil />
-              </button>
-              <button
-                @click="removeOwnIndex"
-                class="icon-button danger action-delete"
-                :title="removingOwnIndex ? 'Click again to remove' : 'Remove'"
-              >
-                <PhTrash />
-              </button>
-            </div>
-          </div>
-
-          <div class="indexer-details">
-            <div class="detail-row">
-              <PhLink />
-              <span class="detail-label">Server:</span>
-              <span class="detail-value">{{ ownIndex?.server.host }}</span>
-            </div>
-            <div class="detail-row">
-              <PhListMagnifyingGlass />
-              <span class="detail-label">Group:</span>
-              <span class="detail-value">{{ ownIndex?.server.group }}</span>
-            </div>
-            <div v-if="removingOwnIndex" class="detail-row error-row">
-              <PhWarning />
-              <span class="detail-value error">
-                Click the bin again to remove the server and stop reading. What has been read is
-                kept.
-              </span>
-            </div>
-            <OwnIndexPanel :key="ownIndexVersion" mode="card" @state="ownIndex = $event" />
+            <!-- The own index is a row like the rest; what it has that they do not is a
+                 group being read, and the controls for that are here. Switched off, it is
+                 not read at all, so there is nothing to show. -->
+            <OwnIndexPanel
+              v-if="indexer.implementation === 'UsenetIndex' && indexer.isEnabled"
+              :key="`${indexer.id}:${indexer.updatedAt}`"
+              mode="card"
+            />
           </div>
         </div>
       </div>
@@ -221,21 +179,14 @@
       <IndexerFormModal
         :visible="showIndexerForm"
         :editing-indexer="editingIndexer"
-        :editing-own-index="editingOwnIndex"
+        :has-own-index="indexers.some((indexer) => indexer.implementation === 'UsenetIndex')"
         @close="
           () => {
             showIndexerForm = false
             editingIndexer = null
-            editingOwnIndex = false
-            ownIndexVersion++
           }
         "
-        @saved="
-          () => {
-            loadIndexers()
-            ownIndexVersion++
-          }
-        "
+        @saved="loadIndexers()"
       />
 
       <Modal :visible="showProwlarrModal" size="md" @close="closeProwlarrModal">
@@ -355,7 +306,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, reactive, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, reactive, onMounted, onUnmounted, nextTick } from 'vue'
 import {
   PhListMagnifyingGlass,
   PhToggleRight,
@@ -383,10 +334,8 @@ import { useToast } from '@/services/toastService'
 import { errorTracking } from '@/services/errorTracking'
 import { Pill, LoadingState } from '@/components/base'
 import { Modal, ModalHeader, ModalFooter, ModalBody, ModalForm } from '@/components/feedback'
-import type { Indexer, UsenetIndexView } from '@/types'
-import { describeApiError } from '@/utils/apiError'
+import type { Indexer } from '@/types'
 import {
-  apiService,
   getIndexers,
   toggleIndexer as apiToggleIndexer,
   testIndexer as apiTestIndexer,
@@ -402,35 +351,6 @@ const indexers = ref<Indexer[]>([])
 const loading = ref(false)
 const showIndexerForm = ref(false)
 const editingIndexer = ref<Indexer | null>(null)
-
-// The own index is not in the list the server returns: its card reads its own state and
-// reports it here, and is read again (by a new key) whenever the form may have changed it.
-const ownIndex = ref<UsenetIndexView | null>(null)
-const ownIndexVersion = ref(0)
-const editingOwnIndex = ref(false)
-const removingOwnIndex = ref(false)
-const ownIndexSetUp = computed(() => Boolean(ownIndex.value?.server.host))
-
-const editOwnIndex = () => {
-  editingIndexer.value = null
-  editingOwnIndex.value = true
-  showIndexerForm.value = true
-}
-
-const removeOwnIndex = async () => {
-  if (!removingOwnIndex.value) {
-    removingOwnIndex.value = true
-    return
-  }
-  removingOwnIndex.value = false
-  try {
-    ownIndex.value = await apiService.saveNewsServer({ host: '' })
-    toast.success('Own index removed', 'The server was removed. What had been read is kept.')
-  } catch (error) {
-    toast.error('Remove failed', describeApiError(error, 'The own index could not be removed.'))
-  }
-  ownIndexVersion.value++
-}
 const indexerToDelete = ref<Indexer | null>(null)
 const testingIndexer = ref<number | null>(null)
 // Per-indexer ephemeral test results: 'success' | 'fail' | undefined
@@ -550,7 +470,6 @@ const testIndexerFunc = async (id: number) => {
 
 const editIndexer = (indexer: Indexer) => {
   editingIndexer.value = indexer
-  editingOwnIndex.value = false
   showIndexerForm.value = true
 }
 
@@ -717,7 +636,6 @@ onMounted(() => {
 
 const openAddIndexer = () => {
   editingIndexer.value = null
-  editingOwnIndex.value = false
   showIndexerForm.value = true
 }
 

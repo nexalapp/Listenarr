@@ -30,7 +30,15 @@ namespace Listenarr.Application.Search.Usenet
         long? GroupLow,
         long? GroupHigh,
         double? ArticlesPerSecond,
-        DateTime? LastReadUtc);
+        DateTime? LastReadUtc)
+    {
+        /// <summary>
+        /// Whether there is a server to fetch a release from: an indexer row, switched
+        /// on. Without one a release in the index can be found and cannot be sent, so
+        /// the index is not offered as somewhere to look.
+        /// </summary>
+        public bool HasServer { get; init; }
+    }
 
     /// <summary>
     /// The index's state as the worker last left it.
@@ -57,12 +65,13 @@ namespace Listenarr.Application.Search.Usenet
             }
         }
 
-        public void Off(UsenetIndexCursor? cursor) =>
+        public void Off(UsenetIndexCursor? cursor, bool hasServer) =>
             Set(current => current with
             {
                 State = "off",
                 Problem = null,
                 HasFiles = cursor is not null,
+                HasServer = hasServer,
                 ReadToTheStart = cursor?.ReadToTheStart ?? false,
                 ReadBackTo = cursor?.OldestPostedUtc,
                 ArticlesPerSecond = null,
@@ -77,6 +86,7 @@ namespace Listenarr.Application.Search.Usenet
                 State = step.NothingToRead ? "caught-up" : "reading",
                 Problem = null,
                 HasFiles = cursor is not null,
+                HasServer = true,
                 ReadToTheStart = cursor?.ReadToTheStart ?? false,
                 ReadBackTo = cursor?.OldestPostedUtc,
                 GroupLow = status.Low,

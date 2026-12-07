@@ -30,8 +30,15 @@ namespace Listenarr.Application.Search.Usenet
         {
             ArgumentNullException.ThrowIfNull(locator);
 
-            var release = (await search.FindAsync(locator.SearchString, ct))
-                .FirstOrDefault(found => string.Equals(found.Poster, locator.Poster, StringComparison.Ordinal))
+            // Found by title, it is one of possibly several posts by the same person
+            // that carry the words, and the article says which. Found by a search
+            // string, the string names the post and the poster is all that is needed.
+            var found = locator.Article is { } article
+                ? (await search.FindByWordsAsync(UsenetTitleQuery.Split(locator.SearchString), ct))
+                    .Where(post => post.Files.Any(file => file.FirstArticle <= article && article <= file.LastArticle))
+                : await search.FindAsync(locator.SearchString, ct);
+            var release = found
+                .FirstOrDefault(post => string.Equals(post.Poster, locator.Poster, StringComparison.Ordinal))
                 ?? throw new NewsServerException("The index no longer holds this release.");
 
             var settings = await settingsStore.ReadAsync(ct);

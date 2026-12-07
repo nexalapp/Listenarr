@@ -21,8 +21,6 @@ import type { UsenetIndexView } from '@/types'
 
 const api = vi.hoisted(() => ({
   getUsenetIndex: vi.fn(),
-  saveNewsServer: vi.fn(),
-  copyNewsServerFromDownloadClient: vi.fn(),
   probeUsenetIndex: vi.fn(),
   setUsenetIndexing: vi.fn(),
 }))
@@ -55,8 +53,8 @@ function view(overrides: Partial<UsenetIndexView['server']> = {}, status = {}): 
   }
 }
 
-async function opened(mode: 'card' | 'form' = 'card') {
-  const wrapper = mount(OwnIndexPanel, { props: { mode } })
+async function opened() {
+  const wrapper = mount(OwnIndexPanel)
   await flushPromises()
   return wrapper
 }
@@ -71,61 +69,6 @@ describe('OwnIndexPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     api.getUsenetIndex.mockResolvedValue(view())
-  })
-
-  it('never shows a saved password, and saving without typing one sends none', async () => {
-    api.saveNewsServer.mockResolvedValue(view())
-    const wrapper = await opened('form')
-
-    const password = wrapper.get('input[type="password"]')
-    expect((password.element as HTMLInputElement).value).toBe('')
-    expect(password.attributes('placeholder')).toContain('leave empty to keep')
-
-    await button(wrapper, 'Save the login').trigger('click')
-    await flushPromises()
-
-    expect(api.saveNewsServer).toHaveBeenCalledWith({
-      host: 'news.example.test',
-      port: 563,
-      useTls: true,
-      username: 'reader',
-      password: undefined,
-    })
-    expect(wrapper.emitted('saved')).toHaveLength(1)
-  })
-
-  it('has the login copied from NZBGet instead of typed, and still never shows the password', async () => {
-    api.getUsenetIndex.mockResolvedValue(view({ host: '', username: '', hasPassword: false }))
-    api.copyNewsServerFromDownloadClient.mockResolvedValue({
-      view: view(),
-      note: 'Copied from NZBGet: its news server.',
-    })
-    const wrapper = await opened('form')
-
-    await button(wrapper, 'Copy the login from NZBGet').trigger('click')
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('Copied from NZBGet: its news server.')
-    const inputs = wrapper.findAll('.own-index-fields input')
-    expect((inputs[0].element as HTMLInputElement).value).toBe('news.example.test')
-    expect((wrapper.get('input[type="password"]').element as HTMLInputElement).value).toBe('')
-    expect(wrapper.get('input[type="password"]').attributes('placeholder')).toContain('saved')
-    expect(wrapper.emitted('saved')).toHaveLength(1)
-    expect(api.setUsenetIndexing).not.toHaveBeenCalled()
-  })
-
-  it('says why when NZBGet has nothing to copy', async () => {
-    api.getUsenetIndex.mockResolvedValue(view({ host: '', username: '', hasPassword: false }))
-    api.copyNewsServerFromDownloadClient.mockRejectedValue({
-      status: 409,
-      body: JSON.stringify({ message: 'NZBGet has no news server in use.' }),
-    })
-    const wrapper = await opened('form')
-
-    await button(wrapper, 'Copy the login from NZBGet').trigger('click')
-    await flushPromises()
-
-    expect(wrapper.get('.own-index-error').text()).toBe('NZBGet has no news server in use.')
   })
 
   it('says what reading the group would take before it is started', async () => {
@@ -209,15 +152,17 @@ describe('OwnIndexPanel', () => {
 
     expect(wrapper.get('.own-index-head').text()).toContain('not reading')
     expect(wrapper.get('.to-settings').text()).toBe('Set it up under Settings, Indexers')
-    expect(wrapper.find('.own-index-fields').exists()).toBe(false)
     expect(wrapper.find('.own-index-actions').exists()).toBe(false)
   })
 
-  it('tells whoever shows it what it read, so a card is only drawn for an index that exists', async () => {
+  it('has nowhere to type a login: that is the indexer form, and this is only the reading', async () => {
     const wrapper = await opened()
 
-    const states = wrapper.emitted('state') as unknown as [UsenetIndexView][]
-    expect(states[0][0].server.host).toBe('news.example.test')
+    expect(wrapper.findAll('input')).toHaveLength(0)
+    expect(wrapper.findAll('.own-index-actions button').map((b) => b.text())).toEqual([
+      'Measure the group',
+      'Start reading',
+    ])
   })
 
   it('cannot be started before a server is entered', async () => {
@@ -226,6 +171,5 @@ describe('OwnIndexPanel', () => {
 
     expect(button(wrapper, 'Measure the group').attributes('disabled')).toBeDefined()
     expect(button(wrapper, 'Start reading').attributes('disabled')).toBeDefined()
-    expect(wrapper.find('.own-index-fields').exists()).toBe(false)
   })
 })

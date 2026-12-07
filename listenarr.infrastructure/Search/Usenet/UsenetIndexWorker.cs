@@ -59,7 +59,7 @@ namespace Listenarr.Infrastructure.Search.Usenet
                     var settings = await settingsStore.ReadAsync(stoppingToken);
                     if (!settings.Indexing || !settings.HasServer)
                     {
-                        activity.Off(await store.GetCursorAsync(stoppingToken));
+                        activity.Off(await store.GetCursorAsync(stoppingToken), settings.HasServer);
                         await Task.Delay(LookAtTheSwitchEvery, time, stoppingToken);
                         continue;
                     }

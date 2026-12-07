@@ -31,13 +31,20 @@ namespace Listenarr.Application.Search.Usenet
     /// URL is, which is protected, since it carries the post's search string.
     /// </para>
     /// </summary>
-    public sealed record UsenetIndexLocator(string Group, string SearchString, string Poster)
+    /// <remarks><c>Article</c>:
+    /// Set for a release found by title, where <c>SearchString</c> is the title's words
+    /// and one poster may have several posts that carry them: an article of the post
+    /// meant. Any article of it will do, so the address still finds its post after the
+    /// read has added files in front of the one it was taken from.
+    /// </remarks>
+    public sealed record UsenetIndexLocator(string Group, string SearchString, string Poster, long? Article = null)
     {
         public const string Scheme = "usenet-index";
 
         public string ToUrl() =>
             $"{Scheme}:release?g={Uri.EscapeDataString(Group)}"
-            + $"&q={Uri.EscapeDataString(SearchString)}&p={Uri.EscapeDataString(Poster)}";
+            + $"&q={Uri.EscapeDataString(SearchString)}&p={Uri.EscapeDataString(Poster)}"
+            + (Article is { } article ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"&a={article}") : string.Empty);
 
         public static bool TryParse(string? url, [NotNullWhen(true)] out UsenetIndexLocator? locator)
         {
@@ -49,6 +56,7 @@ namespace Listenarr.Application.Search.Usenet
             }
 
             string? group = null, search = null, poster = null;
+            long? article = null;
             foreach (var pair in url[prefix.Length..].Split('&', StringSplitOptions.RemoveEmptyEntries))
             {
                 var equals = pair.IndexOf('=', StringComparison.Ordinal);
@@ -63,6 +71,11 @@ namespace Listenarr.Application.Search.Usenet
                     case "g": group = value; break;
                     case "q": search = value; break;
                     case "p": poster = value; break;
+                    case "a":
+                        article = long.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number)
+                            ? number
+                            : null;
+                        break;
                     default: break;
                 }
             }
@@ -72,7 +85,7 @@ namespace Listenarr.Application.Search.Usenet
                 return false;
             }
 
-            locator = new UsenetIndexLocator(group, search, poster);
+            locator = new UsenetIndexLocator(group, search, poster, article);
             return true;
         }
     }

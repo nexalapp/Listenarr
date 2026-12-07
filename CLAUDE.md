@@ -511,28 +511,57 @@ for that run alone, when an NZB is written (`UsenetIndexSearch.WriteNzbAsync`). 
 in its own SQLite file (`database/usenet-index.db`): derivable, bulk-written, not worth a
 migration or a backup.
 
-**The news-server login is kept in a file of its own, and is taken from NZBGet only when a
-person presses for it.** It was first typed-only, on the reasoning that the download client's
-configuration is another program's secret; the operator's answer to that (2026-12-07) was to
-ask why they should retype what the server already holds. So the panel has "Copy the login
-from NZBGet": the app asks NZBGet's `config` call with the login it already sends downloads
-with (`NzbgetNewsServerSource`), picks the lowest-level server in use - the main account, not
-a fill account sold by the gigabyte - and saves it. Nothing does this unasked, and nothing
-logs or returns the password. SABnzbd stars its passwords out, so with it the login is typed.
-Not a column of the application settings: that row goes to the browser whole and comes back
-whole, and a login has no business on that round trip (`config/news-server.json`, password in
-protected form, mode 600).
+**The own index is a row of the indexer list, of implementation `UsenetIndex`.** It began
+beside the list - its login in `config/news-server.json`, its screen first in the Auto-grab
+panel, then in a section under Settings → Indexers, then as a hand-drawn card and a
+pseudo-type in Add Indexer - and at each move the operator asked why it was not simply an
+indexer ("Why isn't it stored as an indexer if it is going to act like an indexer?",
+2026-12-07). There was no good reason: a thing that is an indexer everywhere a person meets
+it and something else in storage has to be explained at every one of those places. So it is a
+row. What a row has no column for - host, port, TLS, username, password, group, and whether
+the group is being read - is in `AdditionalSettings` under `news_*` names (`UsenetIndexRow`),
+the way abook.link's login is; `news_password` is held protected and its name is one
+`ApiResponseRedactor` hides. `Url` is written from those settings on every save
+(`nntps://host:port`), so the list shows an address that cannot disagree with them. There is
+one own index: a second is refused, with the reason.
 
-**The own index is added through Add Indexer, as one of its types.** It went first into the
-Auto-grab panel on Suggested, then into a section of its own under Settings → Indexers, and
-the operator asked each time why it was not where indexers are added. So Add Indexer opens on
-a type picker - the type decides every field below it, which is why it comes first - and
-"Own index" is one type, with a form of its own (`OwnIndexPanel mode="form"`); once it has a
-server it has a card in the list like the rest (`mode="card"`: standing, Measure, Start/Stop).
-It is still not a row of the `Indexers` table: it has no address or key, nothing searches it
-by title yet, and its login stays in its own file. The card is therefore drawn by the page
-and not read from the list, and a listed indexer cannot be changed into it or back. When it
-gains a title search it should become a real row with a search provider, as abook.link is.
+**The form does not decide three things about that row** (`UsenetIndexRow.Seal`): an empty
+password field means the one already held; the group stays what it was unless named; and
+whether the group is being read is never taken from the form, because it would be the value
+from whenever the page loaded and saving a rename would switch a stopped read back on. A new
+row is never reading. Reading is switched on from the card, by a person, after measuring.
+
+**The parts that live for the whole process read the row through `INewsServerSettingsStore`**
+(`IndexerNewsServerSettingsStore`): the worker, the resolver and the NZB writer are
+singletons and the row is in a scoped database, so the store opens a scope, and keeps its
+answer for two seconds because the worker asks between every stretch it reads. A row switched
+off is no server at all to them - not read from, and what has been read not offered, since a
+release found could not be fetched (`UsenetIndexActivity.HasServer`). The old file is carried
+into a row the first time the row is looked for and then deleted, row or no row: a file left
+behind would bring back a server the operator had deleted.
+
+**The login is taken from NZBGet only when a person presses for it.** It was first typed-only,
+on the reasoning that the download client's configuration is another program's secret; the
+operator's answer (2026-12-07) was to ask why they should retype what the server already
+holds. So the indexer form has "Copy the login from NZBGet and save": the app asks NZBGet's
+`config` call with the login it already sends downloads with (`NzbgetNewsServerSource`),
+picks the lowest-level server in use - the main account, not a fill account sold by the
+gigabyte - and writes it to the row, making the row if there is none. It saves rather than
+fills the form because the password cannot pass through the browser. Nothing does this
+unasked, and nothing logs or returns the password. SABnzbd stars its passwords out, so with
+it the login is typed.
+
+**The own index is searched by title like any indexer, on subject lines alone.**
+`UsenetIndexSearchProvider` asks for the title's words (the author's surname too when the
+title is one word), and gathers the files that carry them into posts: by poster, split
+wherever the run of article numbers breaks, because one person posts every book of a series
+and a title's words are in all of them. Only whole releases are offered. A post under an
+obscured name is not found this way and is not guessed at - it is reached through the forum
+post that gives its search string, as before. A new row has automatic search **off**: the
+match is a subject line, the scorer rates quality and not identity, and nothing had been read
+from the real group when this was written, so how often a subject names the right book is
+unmeasured. Tick it once that has been seen. A title result's address carries an article of
+its post (`&a=`), any article of it, so the address survives the read adding files in front.
 
 **A half-read index says "not yet", never "no".** Until the walk back reaches the group's
 start, a release not found gets `Unavailable`, which the pipeline treats as worth asking again;
