@@ -25,11 +25,11 @@
           <input v-model="form.useTls" type="checkbox" />
           <span>TLS</span>
         </label>
-        <label class="wide">
+        <label class="full">
           <span>Username</span>
           <input v-model.trim="form.username" autocomplete="off" />
         </label>
-        <label class="wide">
+        <label class="full">
           <span>Password</span>
           <input
             v-model="form.password"
@@ -294,7 +294,7 @@ void refresh(true)
   padding-bottom: 0.3rem;
 }
 
-.own-index-fields label.wide + label.wide {
+.own-index-fields label.full {
   grid-column: 1 / -1;
 }
 
