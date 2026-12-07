@@ -388,7 +388,7 @@ describe('DiscoverTab', () => {
 
     expect(api.getDiscover).toHaveBeenCalledWith('usenet')
     expect(wrapper.text()).toContain('What your own index holds')
-    expect(wrapper.text()).toContain('the own index is not available')
+    expect(wrapper.text()).toContain('The own index is not available')
     expect(wrapper.text()).toContain('Press Start reading on its card.')
   })
 

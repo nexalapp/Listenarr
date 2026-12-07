@@ -82,7 +82,7 @@
 
     <EmptyState
       v-else-if="feed && !feed.available"
-      :title="`${sourceName} is not available`"
+      :title="unavailableTitle"
       :message="feed.unavailable ?? ''"
     />
 
@@ -272,6 +272,10 @@ const WORDING: Record<
 const wording = computed(() => WORDING[props.source])
 const sourceName = computed(() => wording.value.sourceName)
 const pickerLabel = computed(() => wording.value.pickerLabel)
+/** The name opens this sentence, and one of the three is not a proper noun. */
+const unavailableTitle = computed(
+  () => `${sourceName.value.charAt(0).toUpperCase()}${sourceName.value.slice(1)} is not available`,
+)
 const noun = computed(() => wording.value.noun)
 const nounSingular = computed(() => wording.value.nounSingular)
 const maxPages = computed(() => wording.value.maxPages)
