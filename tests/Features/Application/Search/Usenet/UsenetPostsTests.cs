@@ -131,6 +131,15 @@ namespace Listenarr.Tests.Features.Application.Search.Usenet
         [InlineData("Audiobooks", false)]
         [InlineData("4f9a 22b1 77c0 0d3e", false)]
         [InlineData("xkcd bnmp wrts qqzz", false)]
+        [InlineData("Jane Roe - Night Watch 03 - The Long Night (2019) 64k", true)]
+        [InlineData("Ann McRoe - The Long Night", true)]
+        // What the group is made of: the shapes of 99.8% of its posts, each a
+        // generated run such as a forum post gives out as its search string. Three
+        // letters in a row turn up in any of them, which is all the first rule asked.
+        [InlineData("[kR7mWqa2ZxoLp9TbeY4]", false)]
+        [InlineData("aBe3dEfo9GhIujK2LmiNo", false)]
+        [InlineData("TocXwaQbZerLimNopKud", false)]
+        [InlineData("abook.sfi-gHa1jKe2mNo3pQu", false)]
         public void ANameIsListedOnlyWhenItWasWrittenToBeRead(string name, bool expected) =>
             Assert.Equal(expected, UsenetPosts.ReadsAsWords(name));
 

@@ -173,6 +173,10 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Discover
                 options[0].Id,
                 reader.Shelve(new DiscoverBook { Genres = ["Horror"] }, lookedUp: true, [new DiscoverSelectedSection(options[0].Id, "Horror")]));
             Assert.Equal(20, ((IDiscoverSourceReader)reader).BooksAPage);
+
+            // A generated name let in by an earlier rule is not one it would list now.
+            Assert.True(reader.StillLists(new DiscoverItem { SourceNote = "Jane Roe - The Long Night (2019)" }));
+            Assert.False(reader.StillLists(new DiscoverItem { SourceNote = "[kR7mWqa2ZxoLp9TbeY4]" }));
         }
     }
 }

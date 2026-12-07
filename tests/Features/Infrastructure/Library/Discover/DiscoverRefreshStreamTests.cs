@@ -50,6 +50,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Discover
         private readonly List<(string SectionId, int Pages, string? Error, DateTime FetchedAt)> _saved = [];
         private readonly List<(string SectionId, List<string> ExternalIds)> _stored = [];
         private readonly List<(int ItemId, string Section)> _shelved = [];
+        private readonly List<Func<DiscoverItem, string?>> _tidies = [];
         private readonly StreamReader _reader = new();
 
         private DiscoverRefreshService BuildService()
@@ -81,9 +82,18 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Discover
                 .Setup(d => d.CountBySectionAsync(Source, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => _counts);
             _discover
-                .Setup(d => d.ShelveAsync(Source, It.IsAny<Func<DiscoverItem, string>>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
-                .Callback((string _, Func<DiscoverItem, string> shelf, int? id, CancellationToken _) =>
-                    _shelved.Add((id!.Value, shelf(_lookedUp[id.Value]))))
+                .Setup(d => d.ShelveAsync(Source, It.IsAny<Func<DiscoverItem, string?>>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+                .Callback((string _, Func<DiscoverItem, string?> shelf, int? id, CancellationToken _) =>
+                {
+                    if (id is { } one)
+                    {
+                        _shelved.Add((one, shelf(_lookedUp[one])!));
+                    }
+                    else
+                    {
+                        _tidies.Add(shelf);
+                    }
+                })
                 .ReturnsAsync(1);
             _discover
                 .Setup(d => d.UpsertItemsAsync(
@@ -212,6 +222,37 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Discover
         }
 
         [Fact]
+        public async Task OnceAfterAStart_WhatTheStreamHoldsIsPutWhereItBelongs_AndWhatIsNoLongerListedGoes()
+        {
+            // 1.43.196 kept every looked-up post under the stream and listed generated
+            // names as books. Neither would ever have been put right by reading on.
+            FollowTwoGenres();
+            StreamRead(pages: 1, Now.AddMinutes(-5));
+            _reader.Lists = item => item.SourceNote != "kR7mWq2ZxLp9TbY4";
+            var service = BuildService();
+
+            await service.FetchNextNeededAsync();
+            await service.FetchNextNeededAsync();
+
+            var tidy = Assert.Single(_tidies);
+            Assert.Equal(Horror, tidy(Held("Jane Roe - The Long Night", enriched: true, "Horror")));
+            Assert.Equal(Posts.Id, tidy(Held("Ann Lee - A Summer Affair", enriched: true, "Romance")));
+            Assert.Equal(Posts.Id, tidy(Held("Sam Poe - Not Yet Asked", enriched: false)));
+            Assert.Null(tidy(Held("kR7mWq2ZxLp9TbY4", enriched: true)));
+        }
+
+        private static DiscoverItem Held(string name, bool enriched, params string[] genres) =>
+            new()
+            {
+                Source = Source,
+                SectionId = Posts.Id,
+                ExternalId = name,
+                SourceNote = name,
+                Enriched = enriched,
+                Book = new DiscoverBook { Title = name, Genres = [.. genres] }
+            };
+
+        [Fact]
         public async Task TheStreamIsReadOnUntilEveryFollowedGenreHasItsPages_HoweverManyOfItsOwnThatTakes()
         {
             FollowTwoGenres(pages: 2);
@@ -267,6 +308,10 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Discover
 
             public string? Shelve(DiscoverBook book, bool lookedUp, IReadOnlyList<DiscoverSelectedSection> followed) =>
                 GenreSections.Shelve(book, lookedUp, followed);
+
+            public Func<DiscoverItem, bool> Lists { get; set; } = _ => true;
+
+            public bool StillLists(DiscoverItem item) => Lists(item);
 
             public string? NotYet { get; set; }
 

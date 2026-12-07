@@ -383,6 +383,22 @@ public sealed class EfDiscoverRepositoryTests : BaseTests
         Assert.Equal("43", Assert.Single(await repository.GetSourceItemsAsync(DiscoverSources.AbookLink)).SectionId);
     }
 
+    [Fact]
+    public async Task Shelve_RemovesAnItemNoSectionIsNamedFor()
+    {
+        var options = Options();
+        await using var db = new ListenArrDbContext(options);
+        var repository = new EfDiscoverRepository(db);
+        await repository.UpsertItemsAsync(
+            DiscoverSources.UsenetIndex, "posts", [Item("p1", 1, 1, title: "A book"), Item("p2", 2, 1, title: "kR7mWq2ZxLp9")]);
+
+        var changed = await repository.ShelveAsync(
+            DiscoverSources.UsenetIndex, item => item.Book.Title == "A book" ? "posts" : null, null);
+
+        Assert.Equal(1, changed);
+        Assert.Equal(["p1"], await repository.GetExternalIdsAsync(DiscoverSources.UsenetIndex));
+    }
+
     private static DiscoverItem Item(
         string externalId,
         int rank,

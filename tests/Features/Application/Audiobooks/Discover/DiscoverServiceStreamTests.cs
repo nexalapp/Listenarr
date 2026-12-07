@@ -40,7 +40,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Discover
         private readonly Mock<IDiscoverRefreshService> _refresh = new();
         private readonly ApplicationSettings _settings = new();
         private readonly List<DiscoverItem> _items = [];
-        private readonly List<Func<DiscoverItem, string>> _shelvings = [];
+        private readonly List<Func<DiscoverItem, string?>> _shelvings = [];
 
         private DiscoverService BuildService()
         {
@@ -71,8 +71,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Discover
                     _items.Where(item => item.Source == source && ids.Contains(item.SectionId)).ToList());
             _discover
                 .Setup(d => d.ShelveAsync(
-                    It.IsAny<string>(), It.IsAny<Func<DiscoverItem, string>>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
-                .Callback((string _, Func<DiscoverItem, string> shelf, int? _, CancellationToken _) => _shelvings.Add(shelf))
+                    It.IsAny<string>(), It.IsAny<Func<DiscoverItem, string?>>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+                .Callback((string _, Func<DiscoverItem, string?> shelf, int? _, CancellationToken _) => _shelvings.Add(shelf))
                 .ReturnsAsync(0);
             _refresh.Setup(r => r.StatusFor(It.IsAny<string>())).Returns(DiscoverRefreshStatus.Idle);
 

@@ -18,6 +18,7 @@
 
 using Listenarr.Application.Audiobooks.Discover;
 using Listenarr.Domain.Audiobooks.Discover;
+using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Infrastructure.Library.Discover
 {
@@ -133,6 +134,46 @@ namespace Listenarr.Infrastructure.Library.Discover
                 row => context.Reader.Shelve(row.Book, row.Enriched, selection.Sections) ?? stream.Id,
                 item.Id,
                 cancellationToken);
+        }
+
+        private readonly HashSet<string> _tidied = new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// Once after each start, puts everything a stream holds where it now belongs
+        /// and drops what its reader would no longer list. A row can be left standing
+        /// in the wrong place by a stop between its lookup and its shelving, or by a
+        /// build that shelved differently; and a name rule found too loose has let in
+        /// rows nothing would otherwise ever take out again.
+        /// </summary>
+        private async Task TidyStreamOnceAsync(string source, CancellationToken cancellationToken)
+        {
+            lock (_tidied)
+            {
+                if (!_tidied.Add(source))
+                {
+                    return;
+                }
+            }
+
+            using var scope = scopeFactory.CreateScope();
+            var context = Resolve(scope, source);
+            if (context.Reader.Stream is not { } stream)
+            {
+                return;
+            }
+
+            var selection = await context.SelectionAsync(cancellationToken);
+            var changed = await context.Discover.ShelveAsync(
+                source,
+                row => context.Reader.StillLists(row)
+                    ? context.Reader.Shelve(row.Book, row.Enriched, selection.Sections) ?? stream.Id
+                    : null,
+                null,
+                cancellationToken);
+            if (changed > 0)
+            {
+                logger.LogInformation("Discovery: {Source} had {Count} item(s) moved to where they belong or dropped", source, changed);
+            }
         }
 
         /// <summary>The rest of a background cycle's lookups for a stream, after the first.</summary>

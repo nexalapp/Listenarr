@@ -122,11 +122,12 @@ namespace Listenarr.Application.Audiobooks.Contracts.Repositories
 
         /// <summary>
         /// Puts each item of a source in the section <paramref name="shelf"/> names for
-        /// it: every item, or the one named. Returns how many moved.
+        /// it: every item, or the one named. An item it names no section for is
+        /// removed. Returns how many moved or went.
         /// </summary>
         Task<int> ShelveAsync(
             string source,
-            Func<DiscoverItem, string> shelf,
+            Func<DiscoverItem, string?> shelf,
             int? onlyItemId,
             CancellationToken cancellationToken = default);
     }

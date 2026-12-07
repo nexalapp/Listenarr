@@ -346,7 +346,7 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
 
         public async Task<int> ShelveAsync(
             string source,
-            Func<DiscoverItem, string> shelf,
+            Func<DiscoverItem, string?> shelf,
             int? onlyItemId,
             CancellationToken cancellationToken = default)
         {
@@ -359,7 +359,12 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
             foreach (var row in rows)
             {
                 var section = shelf(row);
-                if (!string.IsNullOrEmpty(section) && !string.Equals(section, row.SectionId, StringComparison.Ordinal))
+                if (string.IsNullOrEmpty(section))
+                {
+                    db.DiscoverItems.Remove(row);
+                    moved++;
+                }
+                else if (!string.Equals(section, row.SectionId, StringComparison.Ordinal))
                 {
                     row.SectionId = section;
                     moved++;

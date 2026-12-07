@@ -94,6 +94,7 @@ namespace Listenarr.Infrastructure.Library.Discover
                     continue;
                 }
 
+                await TidyStreamOnceAsync(source, cancellationToken);
                 var work = await NextWorkAsync(source, cancellationToken);
                 if (work is null)
                 {

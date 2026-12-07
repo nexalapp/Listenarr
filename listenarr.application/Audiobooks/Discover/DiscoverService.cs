@@ -293,7 +293,9 @@ namespace Listenarr.Application.Audiobooks.Discover
                 // stream with the rest.
                 await discover.ShelveAsync(
                     source,
-                    item => reader.Shelve(item.Book, item.Enriched, selection.Sections) ?? stream.Id,
+                    item => reader.StillLists(item)
+                        ? reader.Shelve(item.Book, item.Enriched, selection.Sections) ?? stream.Id
+                        : null,
                     null,
                     cancellationToken);
                 return selection;

@@ -591,6 +591,21 @@ left the stream's section, a page read again is filtered against every id the so
 (`GetExternalIdsAsync`) before it is stored - otherwise each re-read of the first page adds
 the same posts again and spends their lookups again.
 
+**Almost nothing posted to the group lately names itself, so the own index's tab is nearly
+empty and its worth is as a resolver.** Measured on the first real read (2026-12-07, the
+newest seven weeks, 11,320 posts of 20 MB or more): eighteen carry a name written to be read.
+The rest are a generated run of letters and digits - the search string a forum post gives out -
+so the names live on the forum and only there. The 77% measured beforehand came from NZBs kept
+over the years and did not describe what is posted now; whether older stretches name
+themselves is known only once the read reaches them. `UsenetPosts.ReadsAsWords` was first
+"two runs of three letters", which any generated name satisfies: it listed 54% of those posts
+as books and spent a catalogue lookup on each. It now takes a name apart at its punctuation
+and counts only pieces that are letters alone and cased as a word is. What the loose rule let
+in is cleared by the tidy the refresher runs once after each start
+(`TidyStreamOnceAsync`, `IDiscoverSourceReader.StillLists`), which also puts back any row
+left standing under the wrong section. Do not judge a name rule by a round trip through
+fixtures written to look like names; print the shapes of real ones (`group-names-shape.py`).
+
 **A listing tells one post from the next by its wording, not by its poster alone.** A search
 knows which files it wants; a listing does not, and 290 of 7,008 posters account for two
 fifths of the releases, their next book following the last within ten minutes more often

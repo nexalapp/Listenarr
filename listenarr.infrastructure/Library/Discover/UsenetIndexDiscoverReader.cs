@@ -71,6 +71,8 @@ namespace Listenarr.Infrastructure.Library.Discover
         public string? Shelve(DiscoverBook book, bool lookedUp, IReadOnlyList<DiscoverSelectedSection> followed) =>
             GenreSections.Shelve(book, lookedUp, followed);
 
+        public bool StillLists(DiscoverItem item) => UsenetPosts.ReadsAsWords(item.SourceNote);
+
         public async Task<string?> UnavailableReasonAsync(CancellationToken cancellationToken = default)
         {
             if (!(await servers.ReadAsync(cancellationToken)).HasServer)

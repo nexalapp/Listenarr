@@ -132,6 +132,13 @@ namespace Listenarr.Application.Audiobooks.Discover
         int BooksAPage => 20;
 
         /// <summary>
+        /// Whether the source would still list an item it holds. A rule for what is
+        /// worth listing can be found wrong after things were listed by it, and what
+        /// it let in is then cleared out rather than left on the tab for good.
+        /// </summary>
+        bool StillLists(DiscoverItem item) => true;
+
+        /// <summary>
         /// For a source with a <see cref="Stream"/>: which of the followed sections a
         /// book read from it is shown under, or null for none of them.
         /// </summary>
