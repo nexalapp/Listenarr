@@ -9,6 +9,8 @@
  */
 
 
+using Listenarr.Application.Search.Usenet;
+
 namespace Listenarr.Api.Features.Indexers
 {
     internal sealed class IndexerResponseRedactor
@@ -20,14 +22,16 @@ namespace Listenarr.Api.Features.Indexers
 
         public Indexer RedactIndexerForCaller(Indexer indexer, HttpContext httpContext)
         {
-            return ShouldRedact(httpContext) ? ApiResponseRedactor.RedactIndexer(indexer) : indexer;
+            // The own index's password is taken out for every caller, not only the ones
+            // secrets are hidden from: see UsenetIndexRow.Shown.
+            return ShouldRedact(httpContext) ? ApiResponseRedactor.RedactIndexer(indexer) : UsenetIndexRow.Shown(indexer);
         }
 
         public List<Indexer> RedactIndexersForCaller(IEnumerable<Indexer> indexers, HttpContext httpContext)
         {
             return ShouldRedact(httpContext)
                 ? indexers.Select(ApiResponseRedactor.RedactIndexer).ToList()
-                : indexers.ToList();
+                : indexers.Select(UsenetIndexRow.Shown).ToList();
         }
 
         public string? RedactMamIdForCaller(string? mamId, HttpContext httpContext)

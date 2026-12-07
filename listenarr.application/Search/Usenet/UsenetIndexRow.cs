@@ -45,8 +45,9 @@ namespace Listenarr.Application.Search.Usenet
         public const string UsernameProperty = "news_username";
 
         /// <summary>
-        /// Named so that <c>ApiResponseRedactor.IsSensitiveKey</c> matches it: it is held
-        /// in its protected form and is never sent to a browser in any form.
+        /// Held in its protected form, and sent to nobody in any form - see
+        /// <see cref="Shown"/>. The name is also one <c>ApiResponseRedactor.IsSensitiveKey</c>
+        /// matches, so the general redaction hides it too.
         /// </summary>
         public const string PasswordProperty = "news_password";
         public const string GroupProperty = "news_group";
@@ -151,6 +152,38 @@ namespace Listenarr.Application.Search.Usenet
             indexer.Url = settings.HasServer
                 ? $"{(settings.UseTls ? "nntps" : "nntp")}://{settings.Host}:{settings.Port}"
                 : string.Empty;
+        }
+
+        /// <summary>
+        /// The row as any caller may be given it: the placeholder where the password is.
+        ///
+        /// <para>
+        /// Indexer settings are redacted only for a caller who is neither on the local
+        /// network nor an administrator, because the others are the ones who entered
+        /// the keys and may need to read them back. That is not so of this password: it
+        /// is only ever replaced, never read, and while the index had an endpoint of its
+        /// own nothing returned it to anyone. Making it a row must not be what starts
+        /// handing it out, even encrypted - so it is taken out here whoever asks, and a
+        /// save that sends the placeholder back keeps the password held.
+        /// </para>
+        /// </summary>
+        public static Indexer Shown(Indexer indexer)
+        {
+            ArgumentNullException.ThrowIfNull(indexer);
+            if (!Is(indexer)
+                || Parse(indexer.AdditionalSettings) is not { } root
+                || root[PasswordProperty] is not JsonValue value
+                || !value.TryGetValue<string>(out var held)
+                || string.IsNullOrEmpty(held))
+            {
+                return indexer;
+            }
+
+            // A copy: the row handed in may be the one the database is tracking.
+            var shown = JsonSerializer.Deserialize<Indexer>(JsonSerializer.Serialize(indexer))!;
+            root[PasswordProperty] = ApiResponseRedactor.RedactedValue;
+            shown.AdditionalSettings = root.ToJsonString();
+            return shown;
         }
 
         /// <summary>Why these cannot be a news server to read, or null when they can.</summary>

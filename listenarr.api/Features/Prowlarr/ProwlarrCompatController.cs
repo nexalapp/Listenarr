@@ -240,10 +240,11 @@ namespace Listenarr.Api.Features.Prowlarr
                 .ThenBy(i => i.Name)
                 .ToList();
 
-            if (HttpSecurityRequestUtils.ShouldRedactSecretsForCaller(HttpContext))
-            {
-                indexers = indexers.Select(ApiResponseRedactor.RedactIndexer).ToList();
-            }
+            // The own index's password goes to nobody, whoever they are; the rest is
+            // hidden from the callers secrets are hidden from.
+            indexers = HttpSecurityRequestUtils.ShouldRedactSecretsForCaller(HttpContext)
+                ? indexers.Select(ApiResponseRedactor.RedactIndexer).ToList()
+                : indexers.Select(Listenarr.Application.Search.Usenet.UsenetIndexRow.Shown).ToList();
 
             return Ok(indexers);
         }

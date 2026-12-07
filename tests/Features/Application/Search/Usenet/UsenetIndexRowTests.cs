@@ -76,6 +76,32 @@ namespace Listenarr.Tests.Features.Application.Search.Usenet
         }
 
         [Fact]
+        public void ThePasswordIsShownToNobody_NotEvenInItsProtectedForm_AndTheRowItselfIsLeftAlone()
+        {
+            var row = Stored();
+            row.Id = 4;
+
+            var shown = UsenetIndexRow.Shown(row);
+
+            Assert.DoesNotContain("hunter2", shown.AdditionalSettings);
+            Assert.Equal("REDACTED", UsenetIndexRow.Read(shown).ProtectedPassword);
+            Assert.Equal((4, "news.example.test"), (shown.Id, UsenetIndexRow.Read(shown).Host));
+            Assert.Equal("protected:hunter2", UsenetIndexRow.Read(row).ProtectedPassword);
+
+            // Sent back as it was shown, the placeholder keeps the password held.
+            UsenetIndexRow.Seal(shown, row.AdditionalSettings, Secrets.Protect, Secrets.Unprotect);
+            Assert.Equal("protected:hunter2", UsenetIndexRow.Read(shown).ProtectedPassword);
+        }
+
+        [Fact]
+        public void AnotherIndexersSettingsAreNotTouched()
+        {
+            var other = new Indexer { Implementation = "Newznab", AdditionalSettings = """{"news_password":"theirs to name"}""" };
+
+            Assert.Same(other, UsenetIndexRow.Shown(other));
+        }
+
+        [Fact]
         public void APasswordTypedIntoTheFormIsProtectedBeforeItIsKept()
         {
             var row = Sent("""{"news_host":"news.example.test","news_port":"563","news_tls":"true","news_username":"reader","news_password":"hunter2"}""");

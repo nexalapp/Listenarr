@@ -520,8 +520,11 @@ indexer ("Why isn't it stored as an indexer if it is going to act like an indexe
 it and something else in storage has to be explained at every one of those places. So it is a
 row. What a row has no column for - host, port, TLS, username, password, group, and whether
 the group is being read - is in `AdditionalSettings` under `news_*` names (`UsenetIndexRow`),
-the way abook.link's login is; `news_password` is held protected and its name is one
-`ApiResponseRedactor` hides. `Url` is written from those settings on every save
+the way abook.link's login is. `news_password` is held protected, and
+`UsenetIndexRow.Shown` takes it out of every response whoever asks: the general redaction
+only hides secrets from callers who are neither on the LAN nor administrators, which on this
+server is nobody, and the first deploy of the row handed the encrypted password to the
+browser until that was noticed. `Url` is written from those settings on every save
 (`nntps://host:port`), so the list shows an address that cannot disagree with them. There is
 one own index: a second is refused, with the reason.
 

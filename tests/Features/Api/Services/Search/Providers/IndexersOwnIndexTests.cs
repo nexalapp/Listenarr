@@ -19,6 +19,7 @@ using System.Text.Json;
 using Listenarr.Application.Search.Usenet;
 using Listenarr.Tests.Common;
 using Listenarr.Tests.Features.Infrastructure.Search.Usenet;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Listenarr.Tests.Features.Api.Services.Search.Providers
@@ -74,6 +75,25 @@ namespace Listenarr.Tests.Features.Api.Services.Search.Providers
             Assert.False(kept.Indexing); // reading is switched on by a person, from the card, after measuring
             Assert.Equal(("Usenet", "nntps://news.example.test:563"), (row.Type, row.Url));
             Assert.DoesNotContain("\"hunter2\"", row.AdditionalSettings);
+        }
+
+        [Fact]
+        public async Task ListedForSomebodyOnTheLocalNetwork_WhoIsShownEveryOtherSecret_ItsPasswordStillIsNot()
+        {
+            var controller = Controller();
+            controller.ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext { Connection = { RemoteIpAddress = System.Net.IPAddress.Loopback } },
+            };
+            await controller.Create(Form());
+            await _indexerRepository.AddAsync(new Indexer { Name = "Theirs", Implementation = "Newznab", Url = "https://indexer.example.test", ApiKey = "shown-to-its-owner" });
+
+            var listed = JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(await controller.GetAll()).Value);
+
+            Assert.Contains("shown-to-its-owner", listed); // this caller is not one secrets are hidden from
+            Assert.DoesNotContain("hunter2", listed);
+            Assert.Contains("REDACTED", listed);
+            Assert.Equal("protected:hunter2", UsenetIndexRow.Read(await TheRowAsync()).ProtectedPassword);
         }
 
         [Fact]
