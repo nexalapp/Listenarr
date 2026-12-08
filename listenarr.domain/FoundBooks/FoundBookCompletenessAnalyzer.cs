@@ -240,7 +240,7 @@ namespace Listenarr.Domain.FoundBooks
             List<string> positives,
             List<string> neutrals)
         {
-            var numbered = files.Select(Number).ToList();
+            var numbered = Numbers(files);
             var fileTotals = files.Select(FileNameTotal).Where(t => t.HasValue).Select(t => t!.Value).Distinct().ToList();
             var tagTotals = files.Select(f => f.TrackTotal).Where(t => t is > 1).Select(t => t!.Value).Distinct().ToList();
 
@@ -250,7 +250,12 @@ namespace Listenarr.Domain.FoundBooks
                 ? fileTotals[0]
                 : tagTotals.Count == 1 ? tagTotals[0] : null;
 
-            if (numbered.Any(n => n == null))
+            // A file that carries no number may be any part of the run - "Ending" beside
+            // "Chapter 01" to "Chapter 18" - so a part is only called missing when more
+            // numbers are absent than there are such files to be them.
+            var unnumbered = numbered.Count(n => n == null);
+            var numbers = numbered.Where(n => n.HasValue).Select(n => n!.Value).Distinct().OrderBy(n => n).ToList();
+            if (numbers.Count == 0)
             {
                 if (total.HasValue && files.Count < total.Value)
                 {
@@ -260,18 +265,17 @@ namespace Listenarr.Domain.FoundBooks
                 return;
             }
 
-            var numbers = numbered.Select(n => n!.Value).Distinct().OrderBy(n => n).ToList();
             var min = numbers[0];
             var max = numbers[^1];
 
             if (total.HasValue)
             {
                 var missing = Enumerable.Range(1, total.Value).Except(numbers).ToList();
-                if (missing.Count > 0)
+                if (missing.Count > unnumbered)
                 {
                     negatives.Add($"Parts {min}–{max} of {total.Value}; missing {Ranges(missing)}.");
                 }
-                else
+                else if (missing.Count == 0)
                 {
                     positives.Add($"Parts 1–{total.Value} of {total.Value}.");
                 }
@@ -285,32 +289,14 @@ namespace Listenarr.Domain.FoundBooks
                 gaps.InsertRange(0, Enumerable.Range(1, min - 1));
             }
 
-            if (gaps.Count > 0)
+            if (gaps.Count > unnumbered)
             {
                 negatives.Add($"Numbered {min}–{max}; missing {Ranges(gaps)}.");
             }
-            else if (files.Count > 1)
+            else if (gaps.Count == 0)
             {
                 neutrals.Add($"Numbered 1–{max} with no total declared.");
             }
-        }
-
-        private static int? Number(FoundBookAudioObservation file)
-        {
-            var name = Path.GetFileNameWithoutExtension(file.FileName);
-            var of = OfPattern().Match(name);
-            if (of.Success)
-            {
-                return Int(of.Groups[1]);
-            }
-
-            var dash = DashPattern().Match(name);
-            if (dash.Success && Int(dash.Groups[2]) >= Int(dash.Groups[1]) && Int(dash.Groups[2]) >= 2)
-            {
-                return Int(dash.Groups[1]);
-            }
-
-            return file.TrackNumber ?? file.SequenceHint;
         }
 
         private static int? FileNameTotal(FoundBookAudioObservation file)

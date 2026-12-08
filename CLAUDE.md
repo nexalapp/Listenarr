@@ -670,6 +670,35 @@ every move the import made, source and destination, so it can be put back exactl
 downloaded (rename on the file's own disk), then rescan the record, clear its not-found rows and
 unmonitor it - an empty monitored record is wanted again and the queue fetches the pack twice.
 
+**One book in one folder is one Found on disk row, and three rules were splitting it.**
+Measured on the watch folder on 2026-12-08: 97 of its 559 rows were pieces of 13 books. The
+grouping it inherits from Library Import groups by album *and* artist, then by file-name stem,
+folding in front and back matter only from a list of words and only while every other name is on
+the list. So (1) an anthology, credited story by story, was one row per writer - "Again, Dangerous
+Visions" 44 rows, and a foreword by someone else split off two Le Guin collections; (2) a rip cut
+into chapters lost every file the list did not know - "The End", "End Credits", "Outro", the
+title read aloud - and one unknown word un-folded the known ones too, which is how "Marker" was
+five rows. `FoundBookScanner.OneBook` reads the shape instead of the words: one album in one
+directory with every track numbered once is one book whoever each track is credited to (two books
+sharing an album name each have a track 1); and beside the *one* run of parts in a directory, a
+lone untagged file no longer than the run's longest part, taking its name from the folder, is a
+piece of it. A file that could not be read is deliberately left as its own corrupt row - folded
+in, it would mark the good book beside it corrupt. Never in the watch folder itself, where loose
+files are separate downloads. Do not extend the word list.
+
+**A set of files is numbered one way, and the check has to find which.** Merging those rows
+exposed that the completeness check read each name on its own: "03 - Chapter 01" as part 1 and
+"28 - Epilogue" as part 28 in one folder, so a complete book was "missing 26-27". It also took
+"Castle Town 4 - 01" for part 4 of 1, of 2, of 45 - the book's number, a dash, the track - which
+had 25 complete books marked incomplete, and that verdict refuses a download's import. Now a dash
+is part-of-total only when every file names the same total; a name holding no digit has no number
+(its hint is only where it sorts) and may be any one missing part; and when two files claim one
+number, the track each name opens on - past whatever all the names share - is taken instead, but
+only if those count up from the start without a break. That last limit is measured: a book cut
+from a series pack keeps the pack's numbering (063-162) and reading it called 62 parts missing.
+Check a change here against every live row, not only the case in hand - `FilesJson` holds what
+the check sees, and the first version of this regressed nine rows that no test covered.
+
 **A release check asks the own index first, and "automatic search" does not keep an indexer
 out of it.** The check that marks a suggested book Found asks every indexer with
 *interactive* search on (`GetEnabledAsync(isAutomaticSearch: false)`); the automatic switch

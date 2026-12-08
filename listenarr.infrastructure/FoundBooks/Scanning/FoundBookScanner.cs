@@ -110,6 +110,8 @@ namespace Listenarr.Infrastructure.FoundBooks.Scanning
             }
 
             MergeUntagged(clusters, semantics);
+            MergeOneAlbum(clusters, semantics);
+            AttachLoosePieces(clusters, root, semantics);
             Merge(clusters, semantics);
             AttachCompanions(clusters, files, semantics);
 
