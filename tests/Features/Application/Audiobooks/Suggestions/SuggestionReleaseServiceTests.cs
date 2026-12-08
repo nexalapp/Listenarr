@@ -883,6 +883,40 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
         }
 
         [Fact]
+        public async Task ABooksOwnPostIsStillHeldToTheQualityProfile()
+        {
+            // "Ursula K. Le Guin Audio Book Collection [mp3]": 28 GB, 1,675 files, listed
+            // on the page as a book and sent as one. A size ceiling on the profile is how
+            // an operator says no to that, and it has to be asked here too.
+            Returns(Abook);
+            var service = Build(Abook);
+            var profile = new QualityProfile { Name = "Standard", MaximumSize = 3000 };
+            _profiles.Setup(p => p.GetDefaultAsync()).ReturnsAsync(profile);
+            _profiles.Setup(p => p.ScoreSearchResult(It.IsAny<SearchResult>(), profile))
+                .ReturnsAsync((SearchResult result, QualityProfile _) => new QualityScore
+                {
+                    SearchResult = result,
+                    TotalScore = 100,
+                    RejectionReasons = result.Size > 3000L * 1024 * 1024 ? ["File too large (> 3000 MB)"] : []
+                });
+            Topic(107230, new AbookPost { Format = "MP3", SizeBytes = 28_478_000_000 });
+            Topic(107231, new AbookPost { Format = "M4B", SizeBytes = 300_000_000 });
+
+            var collection = await service.CheckAsync(
+                "link:abc123def4567890", "An Audio Book Collection [mp3]", [],
+                listedAt: "https://old.abook.link/book/index.php?topic=107230");
+            var book = await service.CheckAsync(
+                "link:0000000000000001", "One Book [m4b]", [],
+                listedAt: "https://old.abook.link/book/index.php?topic=107231");
+
+            Assert.Equal(SuggestionReleaseStatus.NotFound, collection.Status);
+            Assert.EndsWith(
+                SuggestionReleaseService.ListedPostTried + "the quality profile turns it away (File too large (> 3000 MB)).",
+                collection.Detail);
+            Assert.Equal(SuggestionReleaseStatus.Found, book.Status);
+        }
+
+        [Fact]
         public async Task AVerdictOfNothingFoundSaysWhenTheBooksOwnPostWasReadFirst()
         {
             // The mark is what stops the queue asking again for ever: a verdict without

@@ -39,9 +39,10 @@ namespace Listenarr.Application.Audiobooks.Suggestions
     ///
     /// <para>
     /// So the post is read by its number. That is one request where the search made up
-    /// to four, and it cannot miss. Three things still send the check on to the ordinary
+    /// to four, and it cannot miss. Four things still send the check on to the ordinary
     /// search: a post this book has already failed on, one whose size could not be the
-    /// recording, and one that names a different book. Which of them it was is written
+    /// recording, one that names a different book, and one the quality profile turns
+    /// away as it would a search hit. Which of them it was is written
     /// into the verdict, because the first version of this did not say and telling them
     /// apart took reading seven posts again.
     /// </para>
@@ -93,6 +94,7 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             string? listedAt,
             IReadOnlyList<Indexer> enabled,
             ReleaseBlocklist blocked,
+            QualityProfile? profile,
             int? runtimeMinutes,
             CancellationToken cancellationToken)
         {
@@ -142,6 +144,17 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             if (NamesAnotherBook(topic.Candidates[0].Post, key, title, authors, seriesNumber))
             {
                 return (null, "it names another book.");
+            }
+
+            // Knowing which post a book came from settles what the release is, not
+            // whether it is wanted. The quality profile's rules are the operator's and
+            // hold for a search hit; they hold here. The first day without this sent a
+            // 28 GB collection of 1,675 files to be imported as one book, because a
+            // profile's size ceiling is asked of search hits and this was not one.
+            if (profile is not null
+                && await qualityProfiles.ScoreSearchResult(SearchResultConverters.ToSearchResult(result), profile) is { IsRejected: true } score)
+            {
+                return (null, $"the quality profile turns it away ({string.Join("; ", score.RejectionReasons)}).");
             }
 
             return (new SuggestionRelease

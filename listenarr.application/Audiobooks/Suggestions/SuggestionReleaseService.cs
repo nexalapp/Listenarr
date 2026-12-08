@@ -153,7 +153,7 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             // A book listed from a forum post has its release already: that post. It
             // is read, not searched for.
             var (listed, notUsed) = await FromThePostItWasListedAtAsync(
-                asin, title, authors, seriesNumber, listedAt, enabled, blocked, runtimeMinutes, cancellationToken);
+                asin, title, authors, seriesNumber, listedAt, enabled, blocked, profile, runtimeMinutes, cancellationToken);
             if (listed is not null)
             {
                 progress?.Step(asin, CheckSteps.Saving, listed.IndexerName);
