@@ -41,18 +41,25 @@ namespace Listenarr.Application.Audiobooks.Suggestions
     /// So the post is read by its number. That is one request where the search made up
     /// to four, and it cannot miss. Three things still send the check on to the ordinary
     /// search: a post this book has already failed on, one whose size could not be the
-    /// recording, and one that names a different book.
+    /// recording, and one that names a different book. Which of them it was is written
+    /// into the verdict, because the first version of this did not say and telling them
+    /// apart took reading seven posts again.
     /// </para>
     ///
     /// <para>
-    /// The last is narrower than the search's rule, on purpose. A book the catalogue did
-    /// not know is the post - its title is the poster's own subject line - and there is
-    /// nothing for the post to contradict. A book the catalogue did know was matched to
-    /// it from that subject line alone, and that match can be wrong; the post's own
-    /// title and author are the only second opinion there is, and a grab does not check
-    /// identity afterwards. The ASIN a post declares is not held against the book here:
-    /// the catalogue's is one store's number for one edition, a poster's is another, and
-    /// holding a derived key to it is what turned 379 books away.
+    /// The last is far narrower than the search's rule, on purpose. A book the catalogue
+    /// did not know is the post - its title is the poster's own subject line - and there
+    /// is nothing for the post to contradict. A book the catalogue did know was matched
+    /// to it from that subject line alone, and that match can be wrong; the post's own
+    /// fields are the only second opinion there is, and a grab does not check identity
+    /// afterwards. But a second opinion may only object on evidence. Held to the
+    /// search's rule on its first day live, it turned away seven books of the first
+    /// nineteen and every one was the right book: a subtitle the poster left off, the
+    /// series in brackets after the catalogue's title, a co-author the catalogue lists
+    /// first, an author's name misspelt in the post, an omnibus titled after its series.
+    /// <see cref="SuggestionReleaseMatch.PostNamesAnotherBook"/> is the rule that
+    /// replaced it. The ASIN a post declares is not held against the book either: the
+    /// catalogue's is one store's number for one edition and a poster's is another.
     /// </para>
     /// </summary>
     public sealed partial class SuggestionReleaseService
@@ -63,11 +70,22 @@ namespace Listenarr.Application.Audiobooks.Suggestions
         /// Written on a verdict of "nothing found" when the book's own post was looked
         /// at first. It is how the queue tells such a verdict from one given before the
         /// post was ever consulted - those are asked again, once, and without this they
-        /// would be asked again for ever.
+        /// would be asked again for ever. The reason follows it.
+        ///
+        /// <para>
+        /// The wording is the version of the rule. Verdicts carrying the first wording
+        /// ("The post it was listed from was read first...") were given under the
+        /// over-strict rule described above, so they do not carry this one and are asked
+        /// again, once, under the rule that replaced it.
+        /// </para>
         /// </summary>
-        public const string ListedPostTried = " The post it was listed from was read first and could not be used.";
+        public const string ListedPostTried = " Its own post was looked at first and not used: ";
 
-        private async Task<SuggestionRelease?> FromThePostItWasListedAtAsync(
+        /// <returns>
+        /// The release, or why the post was not used. Both null when the book was not
+        /// listed from a post at all.
+        /// </returns>
+        private async Task<(SuggestionRelease? Release, string? NotUsed)> FromThePostItWasListedAtAsync(
             string key,
             string title,
             IReadOnlyList<string> authors,
@@ -78,11 +96,15 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             int? runtimeMinutes,
             CancellationToken cancellationToken)
         {
-            if (AbookTopicRef.FromUrl(listedAt) is not { } reference
-                || enabled.FirstOrDefault(IsAbookLink) is not { } indexer
+            if (AbookTopicRef.FromUrl(listedAt) is not { } reference)
+            {
+                return (null, null);
+            }
+
+            if (enabled.FirstOrDefault(IsAbookLink) is not { } indexer
                 || (reference.Site == AbookSite.Old ? abook : forums?.For(reference.Site)) is not { } forum)
             {
-                return null;
+                return (null, "abook.link is not connected.");
             }
 
             progress?.Step(key, CheckSteps.Matching, indexer.Name);
@@ -94,20 +116,35 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
                 logger.LogWarning(ex, "Suggestion release check: could not read the post {Reference} a book was listed from", reference.Reference);
-                return null;
+                return (null, "the forum could not be read.");
             }
 
-            if (!topic.Succeeded
-                || topic.Candidates.Count == 0
-                || AbookSearchResults.From(indexer, reference.Site, topic.Candidates[0], mustNameItsBook: false) is not { } result
-                || blocked.IsBlocked(result.Title, result.Id, result.Size)
-                || !SuggestionReleaseMatch.CouldBeTheRecording(result.Size, runtimeMinutes)
-                || NamesAnotherBook(topic.Candidates[0].Post, key, title, authors, seriesNumber))
+            if (!topic.Succeeded || topic.Candidates.Count == 0)
             {
-                return null;
+                return (null, "the forum would not show it.");
             }
 
-            return new SuggestionRelease
+            if (AbookSearchResults.From(indexer, reference.Site, topic.Candidates[0], mustNameItsBook: false) is not { } result)
+            {
+                return (null, "it is not a release.");
+            }
+
+            if (blocked.IsBlocked(result.Title, result.Id, result.Size))
+            {
+                return (null, "this book has already failed on it.");
+            }
+
+            if (!SuggestionReleaseMatch.CouldBeTheRecording(result.Size, runtimeMinutes))
+            {
+                return (null, "it is too small to be this recording.");
+            }
+
+            if (NamesAnotherBook(topic.Candidates[0].Post, key, title, authors, seriesNumber))
+            {
+                return (null, "it names another book.");
+            }
+
+            return (new SuggestionRelease
             {
                 Asin = key,
                 Status = SuggestionReleaseStatus.Found,
@@ -117,7 +154,7 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                 ProtectedResult = secrets.Protect(JsonSerializer.Serialize(result)),
                 Detail = ListedPostDetail,
                 CheckedAt = DateTime.UtcNow
-            };
+            }, null);
         }
 
         /// <summary>
@@ -133,8 +170,7 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             string? seriesNumber) =>
             !SuggestionKey.IsDerived(key)
             && !SuggestionReleaseMatch.AsinMatches(post.Asin, key)
-            && post.HasIdentity
-            && !SuggestionReleaseMatch.AbookPostMatchesAllowingBranding(
-                null, post.Title, post.Author, post.SeriesName, post.SeriesPosition, key, title, authors, seriesNumber);
+            && SuggestionReleaseMatch.PostNamesAnotherBook(
+                post.Title, post.Author, post.SeriesName, post.SeriesPosition, title, authors, seriesNumber);
     }
 }

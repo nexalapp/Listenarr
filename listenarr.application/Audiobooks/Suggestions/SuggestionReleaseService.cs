@@ -152,8 +152,9 @@ namespace Listenarr.Application.Audiobooks.Suggestions
 
             // A book listed from a forum post has its release already: that post. It
             // is read, not searched for.
-            if (await FromThePostItWasListedAtAsync(
-                    asin, title, authors, seriesNumber, listedAt, enabled, blocked, runtimeMinutes, cancellationToken) is { } listed)
+            var (listed, notUsed) = await FromThePostItWasListedAtAsync(
+                asin, title, authors, seriesNumber, listedAt, enabled, blocked, runtimeMinutes, cancellationToken);
+            if (listed is not null)
             {
                 progress?.Step(asin, CheckSteps.Saving, listed.IndexerName);
                 return await SaveCheckedAsync(listed, [listed.IndexerName!], [listed.IndexerName!], query, cancellationToken);
@@ -236,7 +237,7 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                     : learnedNothing
                         ? $"No indexer could be reached: {string.Join(", ", asked)} all failed."
                         : $"No confident match from {string.Join(", ", answered)} for \"{query}\".")
-                    + (AbookTopicRef.FromUrl(listedAt) is null ? string.Empty : ListedPostTried),
+                    + (notUsed is null ? string.Empty : ListedPostTried + notUsed),
                 CheckedAt = DateTime.UtcNow
             }, asked, answered, query, cancellationToken);
         }

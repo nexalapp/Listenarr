@@ -150,6 +150,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
             {
                 ["OLD_VERDICT"] = "https://old.abook.link/book/index.php?topic=107230",
                 ["NEW_VERDICT"] = "https://old.abook.link/book/index.php?topic=107231",
+                ["FIRST_RULE"] = "https://old.abook.link/book/index.php?topic=107232",
                 ["A_CHART_BOOK"] = "https://www.audible.com/pd/B000000001"
             };
             var checks = Checks(
@@ -164,18 +165,29 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
                 {
                     Asin = "NEW_VERDICT",
                     Status = SuggestionReleaseStatus.NotFound,
-                    Detail = "No confident match from Abook.link for \"a title\"." + SuggestionReleaseService.ListedPostTried,
+                    Detail = "No confident match from Abook.link for \"a title\"." + SuggestionReleaseService.ListedPostTried + "it names another book.",
                     CheckedAt = Now.AddDays(-1)
                 },
-                new SuggestionRelease { Asin = "A_CHART_BOOK", Status = SuggestionReleaseStatus.NotFound, CheckedAt = Now.AddDays(-1) });
+                new SuggestionRelease { Asin = "A_CHART_BOOK", Status = SuggestionReleaseStatus.NotFound, CheckedAt = Now.AddDays(-1) },
+                // Turned away under the first, over-strict rule: asked again under this one.
+                new SuggestionRelease
+                {
+                    Asin = "FIRST_RULE",
+                    Status = SuggestionReleaseStatus.NotFound,
+                    Detail = "No confident match from Abook.link for \"a title\". The post it was listed from was read first and could not be used.",
+                    CheckedAt = Now.AddDays(-1)
+                });
 
-            var target = Assert.Single(SuggestionReleaseCheckProcessor.DueInDiscover(
-                [(Book("OLD_VERDICT"), "abook:9"), (Book("NEW_VERDICT"), "abook:9"), (Book("A_CHART_BOOK"), "discover:1")],
-                checks, Now, NoOrder, Week, listedAt: listed));
+            var targets = SuggestionReleaseCheckProcessor.DueInDiscover(
+                [
+                    (Book("OLD_VERDICT"), "abook:9"), (Book("NEW_VERDICT"), "abook:9"),
+                    (Book("A_CHART_BOOK"), "discover:1"), (Book("FIRST_RULE"), "abook:9")
+                ],
+                checks, Now, NoOrder, Week, listedAt: listed).ToList();
 
-            Assert.Equal("OLD_VERDICT", target.Asin);
-            Assert.True(target.NeedsCheck);
-            Assert.Equal("https://old.abook.link/book/index.php?topic=107230", target.ListedAt);
+            Assert.Equal(["OLD_VERDICT", "FIRST_RULE"], targets.Select(target => target.Asin));
+            Assert.All(targets, target => Assert.True(target.NeedsCheck));
+            Assert.Equal("https://old.abook.link/book/index.php?topic=107230", targets[0].ListedAt);
         }
 
         [Fact]

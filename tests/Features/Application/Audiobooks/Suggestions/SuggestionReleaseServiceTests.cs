@@ -803,8 +803,41 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
                 listedAt: "https://old.abook.link/book/index.php?topic=107230");
 
             Assert.Equal(SuggestionReleaseStatus.NotFound, release.Status);
-            Assert.EndsWith(SuggestionReleaseService.ListedPostTried, release.Detail);
+            Assert.EndsWith(SuggestionReleaseService.ListedPostTried + "it names another book.", release.Detail);
         }
+
+        [Theory]
+        // Each of these was turned away on the first day, and each was the right book.
+        [InlineData("Buff of Madness (Warp World Book 1)", "Ross Buzzell", "01", "Buff of Madness", "Ross Buzzell, Jonathan Yanez", "Warp World", "01")]
+        [InlineData("Unlikely Animals", "Annie Hartnett", null, "Unlikely Animals", "Annie Harnett", null, null)]
+        [InlineData("Empaths and Operators: A Cyberpunk Adventure", "MC Gallup|Plum Parrot", "02", "Empaths and Operators", "Plum Parrot", "Neon Dust", "02")]
+        [InlineData("Neon Nights: The Complete Series", "Anna Mocikat", "1-3", "Neon Nights", "Anna Mocikat", "Neon Nights", "3")]
+        [InlineData("The Voidborne", "Håkon Wessex", "01", "The Voidborne", "Håkon Harðradr", "The War For The Adamite Throne: The Third Age", "01")]
+        [InlineData("Veho: A Backstory", "Shamon Harper", "0.5", "Veho", "Shamon Harper", "Humanity Shattered", "0.5")]
+        [InlineData("The Alorian Wars: Volume 1: Books 1-3", "Drew Avera", "1-3", "The Alorian Wars", "Drew Avera", "The Alorian Wars", "3")]
+        [InlineData("Tom Clancy Red Winter", "Marc Cameron", null, "Red Winter [with Marc Cameron]", "Tom Clancy", "Jack Ryan", "22")]
+        public void APostThatSaysTheSameBookInOtherWordsDoesNotNameAnother(
+            string bookTitle, string bookAuthors, string? bookNumber,
+            string postTitle, string postAuthor, string? postSeries, string? postPosition) =>
+            Assert.False(SuggestionReleaseMatch.PostNamesAnotherBook(
+                postTitle, postAuthor, postSeries, postPosition, bookTitle, bookAuthors.Split('|'), bookNumber));
+
+        [Theory]
+        // Another title by the same author.
+        [InlineData("Solaris", "Stanislaw Lem", null, "The Invincible", "Stanislaw Lem", null, null)]
+        // A longer title that only starts the same way.
+        [InlineData("Dune Messiah", "Frank Herbert", "2", "Dune", "Frank Herbert", null, null)]
+        // Two books of one franchise, alike up to the colon.
+        [InlineData("Star Wars: Thrawn", "Timothy Zahn", null, "Star Wars: Kenobi", "John Jackson Miller", null, null)]
+        // The same title by somebody else.
+        [InlineData("The Stand", "Stephen King", null, "The Stand", "Jane Somebody", null, null)]
+        // A series-named post that is another volume of it.
+        [InlineData("Gauntlet Wars", "Aer-ki Jyr", "1", "Gauntlet Wars", "Aer-ki Jyr", "Gauntlet Wars", "04")]
+        public void APostThatIsADifferentTitleAuthorOrVolumeNamesAnotherBook(
+            string bookTitle, string bookAuthors, string? bookNumber,
+            string postTitle, string postAuthor, string? postSeries, string? postPosition) =>
+            Assert.True(SuggestionReleaseMatch.PostNamesAnotherBook(
+                postTitle, postAuthor, postSeries, postPosition, bookTitle, bookAuthors.Split('|'), bookNumber));
 
         [Fact]
         public async Task ABookTheCatalogueDidNotKnowIsItsPost_WhateverAsinThePostDeclares()
@@ -860,11 +893,11 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
 
             var listed = await service.CheckAsync(
                 "link:abc123def4567890", "Wanted: anything by Lem", [],
-                listedAt: "https://abook.link/d/107230-wanted");
+                listedAt: "https://old.abook.link/book/index.php?topic=107230.0");
             var unlisted = await service.CheckAsync("B0053ZT602", "Solaris", ["Stanislaw Lem"]);
 
             Assert.Equal(SuggestionReleaseStatus.NotFound, listed.Status);
-            Assert.EndsWith(SuggestionReleaseService.ListedPostTried, listed.Detail);
+            Assert.EndsWith(SuggestionReleaseService.ListedPostTried + "it is not a release.", listed.Detail);
             Assert.DoesNotContain(SuggestionReleaseService.ListedPostTried, unlisted.Detail);
         }
     }

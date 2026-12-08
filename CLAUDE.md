@@ -637,10 +637,18 @@ the post's address: 379 of the 423 such books failed on that alone. So the addre
 queue item (`AvailabilityCheckTarget.ListedAt`, from the feed entry's `SourceUrl`, never the book's
 own link, which is the catalogue's page once the catalogue has been asked) and
 `FromThePostItWasListedAtAsync` reads the topic by number. The one check kept is
-`NamesAnotherBook`: a catalogue-matched book whose post names a different title and author is not
-taken, because that match was made from a subject line and a grab checks no identity afterwards.
-A "nothing found" written before this is asked again once - a verdict given after the post was
-read carries `ListedPostTried` in its detail, which is how the two are told apart.
+`SuggestionReleaseMatch.PostNamesAnotherBook`, because the catalogue match was made from a subject
+line and a grab checks no identity afterwards - and it may only object on evidence: a different
+title, an author with no name in common, or a series-named post whose number is another volume's.
+It is not the search's matcher asked the other way round. Held to that matcher on its first day
+live it turned away seven of the first nineteen catalogue-matched books and all seven were the
+right book: a subtitle the poster left off ("Veho: A Backstory"), the series bracketed after the
+catalogue's title, a co-author the catalogue lists first, a surname misspelt in the post, an
+omnibus the catalogue numbers "1-3". Why a post was not used is written into the verdict after
+`ListedPostTried`; finding out the first time took reading the seven posts again. That marker is
+also how the queue knows not to ask again, and its wording is the rule's version: a "nothing
+found" without the current wording - given before the post was consulted, or under the strict
+rule - is asked again once.
 
 **A release check asks the own index first, and "automatic search" does not keep an indexer
 out of it.** The check that marks a suggested book Found asks every indexer with
