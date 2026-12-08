@@ -231,6 +231,34 @@ namespace Listenarr.Tests.Features.Domain.FoundBooks
             Assert.Contains("more than one book", verdict.Reason);
         }
 
+        [Fact]
+        public void WithNoDeclaredLength_MoreAudioThanAnyOneBookRuns_IsOverrun()
+        {
+            // "Ursula K. Le Guin Audio Book Collection": 1,675 files, 806 hours, and a
+            // record the catalogue does not know, so there is no runtime to exceed.
+            var files = Enumerable.Range(1, 1675)
+                .Select(i => File($"Ursula K. Le Guin Audio Book Collection - {i:0000}.mp3", seconds: 1733))
+                .ToList();
+
+            var verdict = FoundBookCompletenessAnalyzer.Analyze(files, null);
+
+            Assert.Equal(FoundBookCompleteness.Overrun, verdict.Completeness);
+            Assert.Contains("more than one book", verdict.Reason);
+        }
+
+        [Fact]
+        public void WithNoDeclaredLength_ALongBookAndALoneLongFileAreNotOverrun()
+        {
+            // Seventy-seven hours in ten files is the longest multi-file record with no
+            // runtime in the library, and it is one book.
+            var longBook = Enumerable.Range(1, 10).Select(i => File($"Part {i:00} of 10.mp3", seconds: 77 * 360.0)).ToList();
+            // One file cannot be more than one book in any way that could be acted on.
+            var loneFile = new[] { File("everything.m4b", seconds: 106 * 3600.0, chapters: 400) };
+
+            Assert.NotEqual(FoundBookCompleteness.Overrun, FoundBookCompletenessAnalyzer.Analyze(longBook, null).Completeness);
+            Assert.NotEqual(FoundBookCompleteness.Overrun, FoundBookCompletenessAnalyzer.Analyze(loneFile, null).Completeness);
+        }
+
         [Theory]
         // Two books' worth, both measured on the live library: Clone Wars: Stories of
         // Light and Dark (851 min against a declared 425) and Trojan Odyssey (862/375).

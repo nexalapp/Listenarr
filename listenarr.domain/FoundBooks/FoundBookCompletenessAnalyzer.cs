@@ -97,6 +97,26 @@ namespace Listenarr.Domain.FoundBooks
         /// </summary>
         private const double OverrunMultiple = 1.8;
 
+        /// <summary>
+        /// The most audio a set of files is taken to be one book's when nothing says
+        /// how long the book runs.
+        ///
+        /// A record the catalogue does not know has no runtime, so the multiple above
+        /// has nothing to multiply and a pack sails through as one book. That is how
+        /// "Ursula K. Le Guin Audio Book Collection" came to be imported whole on
+        /// 2026-12-08: 1,675 files from 82 folders, 806 hours, flattened into one
+        /// directory and renamed after the collection - out of reach of the found-books
+        /// scan, which exists to take such a pack apart and reads the download folder.
+        ///
+        /// Measured on this library the same day: of 15,316 catalogue runtimes the
+        /// 99.9th percentile is 66 hours and five exceed 100, each a "complete works";
+        /// of the 534 records holding files with no runtime, one other passed 100 and
+        /// it was a single file. So this catches only what cannot be one book. A
+        /// trilogy posted with no catalogue entry still passes, and nothing here can
+        /// tell it from a long novel.
+        /// </summary>
+        private const double UndeclaredCeilingSeconds = 100 * 3600.0;
+
         public static FoundBookCompletenessVerdict Analyze(
             IReadOnlyList<FoundBookAudioObservation> files,
             double? declaredDurationSeconds)
@@ -153,6 +173,15 @@ namespace Listenarr.Domain.FoundBooks
                 {
                     neutrals.Add($"{Clock(total)} against a declared {Clock(declaredDurationSeconds.Value)}.");
                 }
+            }
+            else if (files.Count > 1 && total > UndeclaredCeilingSeconds && files.All(Believable))
+            {
+                // One file is left alone whatever its length: it cannot be taken apart,
+                // so refusing it would strand it rather than route it anywhere.
+                return new(
+                    FoundBookCompleteness.Overrun,
+                    $"{Clock(total)} of audio in {files.Count} files and no declared length — "
+                    + "longer than any one book runs, so these files are more than one book.");
             }
 
             // Part numbering is a question about a set of files, and one file is not a

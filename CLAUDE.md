@@ -650,6 +650,26 @@ also how the queue knows not to ask again, and its wording is the rule's version
 found" without the current wording - given before the post was consulted, or under the strict
 rule - is asked again once.
 
+**A pack is taken apart in Found on disk, so an import must leave it in the download folder.**
+The operator's model, in their words on 2026-12-08: a pack usually holds the book that was asked
+for and many more, and Found on disk is there to sort out the others. That only works while the
+pack is still in a watch folder and in its own folders. Imported whole, every file is moved into
+one record's directory and renamed after that record, where the found-books scan never looks:
+"Ursula K. Le Guin Audio Book Collection" went in that way - 1,675 files from 82 folders, 806
+hours - the first day a book listed from a post could be grabbed without a search. What stops it
+is the completeness gate's `Overrun` verdict, which the import refuses on and which leaves the
+download `ImportBlocked`, exactly the leftover Found on disk offers. That verdict compared the
+audio with a declared length, and a record the catalogue does not know declares none, so with
+nothing declared more than 100 hours across more than one file is now an over-run too
+(`UndeclaredCeilingSeconds`: the library's 99.9th-percentile catalogue runtime is 66 hours). It
+catches only what cannot be one book; a trilogy with no catalogue entry still passes. Do not
+reach for a size ceiling on the quality profile to stop packs - that refuses the download the
+operator wants. A listed post is nonetheless held to the profile like any search hit, because
+those rules are the operator's to set. If a pack does get in: `FileMutationJournals` records
+every move the import made, source and destination, so it can be put back exactly as it was
+downloaded (rename on the file's own disk), then rescan the record, clear its not-found rows and
+unmonitor it - an empty monitored record is wanted again and the queue fetches the pack twice.
+
 **A release check asks the own index first, and "automatic search" does not keep an indexer
 out of it.** The check that marks a suggested book Found asks every indexer with
 *interactive* search on (`GetEnabledAsync(isAutomaticSearch: false)`); the automatic switch
