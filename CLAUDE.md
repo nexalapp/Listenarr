@@ -625,6 +625,23 @@ for once, so it is not given out half full while the read is still walking back
 tab would call "Last fetch failed", and not the time of the last read, which is what brings
 the first page round again.
 
+**A book listed from a forum post has that post for its release; the check reads it and
+searches for nothing.** The Newly posted tab knows which post each book came from, and the
+check did not use it: it searched the forum for the book's title and author and wanted a hit it
+could be confident of. Measured 2026-12-08 on the 1,001 books the tab held, 586 were written down
+as "No confident match from Abook.link" - books whose only reason for being on the page was a post
+at abook.link - and the queue stood empty beside them. Two causes. The search returns fifty topics
+at most for a title the catalogue may have rewritten since. And a post that declares an ASIN was
+held to it, which no book the catalogue did not know can ever satisfy, its key being derived from
+the post's address: 379 of the 423 such books failed on that alone. So the address travels with the
+queue item (`AvailabilityCheckTarget.ListedAt`, from the feed entry's `SourceUrl`, never the book's
+own link, which is the catalogue's page once the catalogue has been asked) and
+`FromThePostItWasListedAtAsync` reads the topic by number. The one check kept is
+`NamesAnotherBook`: a catalogue-matched book whose post names a different title and author is not
+taken, because that match was made from a subject line and a grab checks no identity afterwards.
+A "nothing found" written before this is asked again once - a verdict given after the post was
+read carries `ListedPostTried` in its detail, which is how the two are told apart.
+
 **A release check asks the own index first, and "automatic search" does not keep an indexer
 out of it.** The check that marks a suggested book Found asks every indexer with
 *interactive* search on (`GetEnabledAsync(isAutomaticSearch: false)`); the automatic switch

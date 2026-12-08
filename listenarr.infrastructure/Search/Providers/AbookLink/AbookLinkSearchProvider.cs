@@ -76,56 +76,10 @@ namespace Listenarr.Infrastructure.Search.Providers.AbookLink
 
             foreach (var candidate in browse.Candidates)
             {
-                var post = candidate.Post;
-
-                // Requests and archive imports are not grabbable. Offering one wastes a
-                // public "thanks" and resolves to nothing.
-                if (post.Outcome is AbookParseOutcome.NotARelease or AbookParseOutcome.ArchiveSpot)
+                if (AbookSearchResults.From(indexer, forum.Site, candidate) is { } result)
                 {
-                    continue;
+                    results.Add(result);
                 }
-
-                if (!post.HasIdentity)
-                {
-                    continue;
-                }
-
-                results.Add(new IndexerSearchResult
-                {
-                    Id = AbookSites.ResultId(forum.Site, candidate.TopicId),
-                    Title = BuildTitle(post, candidate.TopicTitle),
-                    Artist = post.Author ?? "Unknown",
-                    Album = post.Title ?? candidate.TopicTitle,
-                    Category = "Audiobook",
-                    Size = post.SizeBytes ?? 0,
-                    Files = post.FileCount ?? 0,
-                    Seeders = 0,
-                    Leechers = 0,
-
-                    // Deliberately no NZB link. The payload that yields one is behind a
-                    // public "thanks", so it is fetched when a grab is asked for and not
-                    // before - the topic reference is what a grab needs.
-                    NzbUrl = string.Empty,
-                    DownloadReference = AbookSites.Reference(forum.Site, candidate.TopicId),
-                    ResultUrl = AbookSites.TopicUrl(forum.Site, candidate.TopicId),
-                    SourceLink = AbookSites.TopicUrl(forum.Site, candidate.TopicId),
-
-                    DownloadType = "Usenet",
-                    Format = post.Format,
-                    Quality = post.Format,
-                    Narrator = post.Narrator,
-                    Publisher = post.Publisher,
-                    Asin = post.Asin,
-                    SeriesName = post.SeriesName,
-                    SeriesPosition = post.SeriesPosition,
-                    Description = post.SeriesName is { Length: > 0 }
-                        ? $"{post.SeriesName} {post.SeriesPosition}".Trim()
-                        : null,
-                    PublishedDate = post.Year?.ToString() ?? string.Empty,
-                    Source = indexer.Name,
-                    IndexerId = indexer.Id,
-                    IndexerImplementation = indexer.Implementation
-                });
             }
 
             _logger.LogInformation(
@@ -133,36 +87,6 @@ namespace Listenarr.Infrastructure.Search.Providers.AbookLink
                 results.Count, browse.Candidates.Count, query);
 
             return results;
-        }
-
-        /// <summary>
-        /// A title that reads the way the other sources' do, built from the parsed NFO
-        /// rather than the obfuscated subject the release actually carries.
-        /// </summary>
-        private static string BuildTitle(AbookPost post, string fallback)
-        {
-            var parts = new List<string>();
-            if (post.Author is { Length: > 0 }) parts.Add(post.Author);
-
-            if (post.SeriesName is { Length: > 0 })
-            {
-                parts.Add(post.SeriesPosition is { Length: > 0 }
-                    ? $"{post.SeriesName} {post.SeriesPosition}"
-                    : post.SeriesName);
-            }
-
-            if (post.Title is { Length: > 0 }) parts.Add(post.Title);
-
-            var title = string.Join(" - ", parts);
-            if (title.Length == 0)
-            {
-                return fallback;
-            }
-
-            if (post.Year is { } year) title += $" ({year})";
-            if (post.Format is { Length: > 0 }) title += $" [{post.Format}]";
-
-            return title;
         }
     }
 }

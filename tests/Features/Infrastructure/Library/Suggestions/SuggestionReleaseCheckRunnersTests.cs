@@ -155,9 +155,9 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
             var checks = new Mock<ISuggestionReleaseService>();
             checks.Setup(c => c.CheckAsync(
                     It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(),
-                    It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<int?>()))
+                    It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<string?>()))
                 .Returns(async (string asin, string _, IReadOnlyList<string> _,
-                    CancellationToken _, string? _, int? _, int? _) =>
+                    CancellationToken _, string? _, int? _, int? _, string? _) =>
                 {
                     _started.Enqueue(asin);
                     if (asin == Slow)

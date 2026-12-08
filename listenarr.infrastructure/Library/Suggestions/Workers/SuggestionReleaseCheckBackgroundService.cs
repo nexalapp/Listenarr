@@ -82,6 +82,10 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
     /// When the post went up, for a book from a board that says. A post too new to have
     /// been indexed is asked about again sooner, and is not given up on.
     /// </param>
+    /// <param name="ListedAt">
+    /// The address of the forum post the book was listed from, when it was. That post is
+    /// the book's release, so the check reads it and searches for nothing.
+    /// </param>
     internal sealed record AvailabilityCheckTarget(
         string Asin,
         string Title,
@@ -92,7 +96,8 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
         string? SourceKey = null,
         SuggestedBook? Book = null,
         bool NeedsCheck = true,
-        DateTime? PostedAt = null);
+        DateTime? PostedAt = null,
+        string? ListedAt = null);
 
     /// <param name="Asin">The book being checked.</param>
     /// <param name="Title">Its title, so a page need not look it up.</param>

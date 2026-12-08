@@ -82,6 +82,41 @@ namespace Listenarr.Application.Search.AbookLink
 
             return int.TryParse(text, out var oldId) && oldId > 0 ? Old(oldId) : null;
         }
+
+        /// <summary>
+        /// The topic an address is for, or null when it is not a topic's address. Both
+        /// of the old forum's roots are read - a book listed before the move still
+        /// carries the address it had then - and anything else, a catalogue's page
+        /// included, names no topic.
+        /// </summary>
+        public static AbookTopicRef? FromUrl(string? url)
+        {
+            var text = AbookSites.Current(url?.Trim());
+            if (string.IsNullOrEmpty(text))
+            {
+                return null;
+            }
+
+            const string oldTopic = AbookSites.OldRoot + "index.php?topic=";
+            const string newTopic = AbookSites.NewRoot + "d/";
+            if (text.StartsWith(oldTopic, StringComparison.OrdinalIgnoreCase))
+            {
+                return Number(text[oldTopic.Length..]) is { } oldId ? Old(oldId) : null;
+            }
+
+            return text.StartsWith(newTopic, StringComparison.OrdinalIgnoreCase) && Number(text[newTopic.Length..]) is { } newId
+                ? New(newId)
+                : null;
+        }
+
+        /// <summary>The digits an address's topic number starts with; a forum appends ".0", "-a-title" or "#msg".</summary>
+        private static int? Number(string rest)
+        {
+            var digits = new string([.. rest.TakeWhile(char.IsAsciiDigit)]);
+            return int.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) && id > 0
+                ? id
+                : null;
+        }
     }
 
     /// <summary>

@@ -743,5 +743,129 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Suggestions
             Assert.False(await service.GrabStoredAsync(book, CancellationToken.None, automatic: true));
         }
 
+        [Fact]
+        public async Task ABookListedFromAForumPostHasThatPostForItsRelease_AndNothingIsSearchedFor()
+        {
+            // The catalogue has since renamed the book, so a search for its title and
+            // author would not turn its own post up - which is what was happening to
+            // 586 of the 1,001 books on the Newly posted tab.
+            var service = Build(Abook, Geek);
+            Topic(107230, new AbookPost { Format = "M4B", SizeBytes = 300_000_000 });
+
+            var release = await service.CheckAsync(
+                "B0053ZT602", "Solaris: The Definitive Edition", ["Stanislaw Lem"],
+                listedAt: "https://old.abook.link/book/index.php?topic=107230.0");
+
+            Assert.Equal(SuggestionReleaseStatus.Found, release.Status);
+            Assert.Equal("Abook.link", release.IndexerName);
+            Assert.Equal(SuggestionReleaseService.ListedPostDetail, release.Detail);
+            Assert.Contains("abook:107230", release.ProtectedResult);
+            Assert.Contains("\"DownloadReference\":\"107230\"", release.ProtectedResult);
+            _search.Verify(
+                s => s.SearchIndexerResultsAsync(It.IsAny<string>(), It.IsAny<string>(), null, It.IsAny<SearchRequest?>()),
+                Times.Never);
+        }
+
+        [Fact]
+        public async Task APostTheBookAlreadyFailedOn_OrTooSmallToBeIt_SendsTheCheckOnToTheSearch()
+        {
+            Returns(Abook);
+            Returns(Geek, new IndexerSearchResult { Id = "geek:1", Title = "Stanislaw Lem - Solaris", Size = 300_000_000 });
+            var service = Build(Abook, Geek);
+            // Twenty megabytes against a nine-hour runtime: not this recording.
+            Topic(107230, new AbookPost { Format = "MP3", SizeBytes = 20_000_000 });
+
+            var release = await service.CheckAsync(
+                "B0053ZT602", "Solaris", ["Stanislaw Lem"], runtimeMinutes: 540,
+                listedAt: "https://old.abook.link/book/index.php?topic=107230");
+
+            Assert.Equal(SuggestionReleaseStatus.Found, release.Status);
+            Assert.Equal("NZBgeek", release.IndexerName);
+        }
+
+        [Fact]
+        public async Task APostThatNamesAnotherBookThanTheCatalogueMatchedItTo_IsNotTakenForIt()
+        {
+            // The catalogue was asked about the subject line and answered with a
+            // look-alike. The post's own fields are the only second opinion.
+            Returns(Abook);
+            var service = Build(Abook);
+            Topic(107230, new AbookPost
+            {
+                Title = "The Invincible",
+                Author = "Stanislaw Lem",
+                Format = "M4B",
+                SizeBytes = 300_000_000
+            });
+
+            var release = await service.CheckAsync(
+                "B0053ZT602", "Solaris", ["Stanislaw Lem"],
+                listedAt: "https://old.abook.link/book/index.php?topic=107230");
+
+            Assert.Equal(SuggestionReleaseStatus.NotFound, release.Status);
+            Assert.EndsWith(SuggestionReleaseService.ListedPostTried, release.Detail);
+        }
+
+        [Fact]
+        public async Task ABookTheCatalogueDidNotKnowIsItsPost_WhateverAsinThePostDeclares()
+        {
+            // Its key is derived from the post's address, so no ASIN a post declares can
+            // equal it - the rule that turned 379 of these away.
+            var service = Build(Abook);
+            Topic(107230, new AbookPost
+            {
+                Title = "Boston Jackie",
+                Author = "Someone Else Entirely",
+                Asin = "B000POSTER",
+                Format = "MP3",
+                SizeBytes = 300_000_000
+            });
+
+            var release = await service.CheckAsync(
+                "link:abc123def4567890", "Boston Jackie [MP3]", [],
+                listedAt: "https://old.abook.link/book/index.php?topic=107230");
+
+            Assert.Equal(SuggestionReleaseStatus.Found, release.Status);
+            Assert.Equal(SuggestionReleaseService.ListedPostDetail, release.Detail);
+        }
+
+        [Fact]
+        public async Task AnotherEditionsAsinOnThePostIsNotHeldAgainstTheBook_WhenTheTitleAndAuthorAgree()
+        {
+            var service = Build(Abook);
+            Topic(107230, new AbookPost
+            {
+                Title = "Solaris",
+                Author = "Stanislaw Lem",
+                Asin = "B000OTHER0",
+                Format = "M4B",
+                SizeBytes = 300_000_000
+            });
+
+            var release = await service.CheckAsync(
+                "B0053ZT602", "Solaris", ["Stanislaw Lem"],
+                listedAt: "https://old.abook.link/book/index.php?topic=107230");
+
+            Assert.Equal(SuggestionReleaseStatus.Found, release.Status);
+        }
+
+        [Fact]
+        public async Task AVerdictOfNothingFoundSaysWhenTheBooksOwnPostWasReadFirst()
+        {
+            // The mark is what stops the queue asking again for ever: a verdict without
+            // it was given before the post was consulted and is asked again once.
+            Returns(Abook);
+            var service = Build(Abook);
+            Topic(107230, new AbookPost { Outcome = AbookParseOutcome.NotARelease });
+
+            var listed = await service.CheckAsync(
+                "link:abc123def4567890", "Wanted: anything by Lem", [],
+                listedAt: "https://abook.link/d/107230-wanted");
+            var unlisted = await service.CheckAsync("B0053ZT602", "Solaris", ["Stanislaw Lem"]);
+
+            Assert.Equal(SuggestionReleaseStatus.NotFound, listed.Status);
+            Assert.EndsWith(SuggestionReleaseService.ListedPostTried, listed.Detail);
+            Assert.DoesNotContain(SuggestionReleaseService.ListedPostTried, unlisted.Detail);
+        }
     }
 }

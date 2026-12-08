@@ -44,7 +44,8 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             CancellationToken cancellationToken = default,
             string? seriesNumber = null,
             int? runtimeMinutes = null,
-            int? audiobookId = null);
+            int? audiobookId = null,
+            string? listedAt = null);
 
         /// <summary>
         /// Sends the release stored for the book's ASIN to a download client. Returns false,
@@ -113,7 +114,8 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             CancellationToken cancellationToken = default,
             string? seriesNumber = null,
             int? runtimeMinutes = null,
-            int? audiobookId = null)
+            int? audiobookId = null,
+            string? listedAt = null)
         {
             if (string.IsNullOrWhiteSpace(asin))
             {
@@ -147,6 +149,15 @@ namespace Listenarr.Application.Audiobooks.Suggestions
                 .OrderBy(indexer => Listenarr.Application.Search.Usenet.UsenetIndexRow.Is(indexer) ? 0 : IsAbookLink(indexer) ? 1 : 2)
                 .ThenBy(indexer => indexer.Priority)
                 .ToList();
+
+            // A book listed from a forum post has its release already: that post. It
+            // is read, not searched for.
+            if (await FromThePostItWasListedAtAsync(
+                    asin, title, authors, seriesNumber, listedAt, enabled, blocked, runtimeMinutes, cancellationToken) is { } listed)
+            {
+                progress?.Step(asin, CheckSteps.Saving, listed.IndexerName);
+                return await SaveCheckedAsync(listed, [listed.IndexerName!], [listed.IndexerName!], query, cancellationToken);
+            }
 
             var asked = new List<string>();
             var answered = new List<string>();
@@ -220,11 +231,12 @@ namespace Listenarr.Application.Audiobooks.Suggestions
             {
                 Asin = asin,
                 Status = learnedNothing ? SuggestionReleaseStatus.Unknown : SuggestionReleaseStatus.NotFound,
-                Detail = asked.Count == 0
+                Detail = (asked.Count == 0
                     ? "No indexer is enabled."
                     : learnedNothing
                         ? $"No indexer could be reached: {string.Join(", ", asked)} all failed."
-                        : $"No confident match from {string.Join(", ", answered)} for \"{query}\".",
+                        : $"No confident match from {string.Join(", ", answered)} for \"{query}\".")
+                    + (AbookTopicRef.FromUrl(listedAt) is null ? string.Empty : ListedPostTried),
                 CheckedAt = DateTime.UtcNow
             }, asked, answered, query, cancellationToken);
         }

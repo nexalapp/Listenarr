@@ -168,7 +168,7 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 var library = await scope.ServiceProvider
                     .GetRequiredService<ILibraryListService>()
                     .GetAllAsync();
-                var (discovered, postedAt) = await DiscoveredAsync(scope.ServiceProvider, cancellationToken);
+                var (discovered, postedAt, listedAt) = await DiscoveredAsync(scope.ServiceProvider, cancellationToken);
 
                 _work.Clear();
                 // The library's own missing books lead: there are far fewer of them than
@@ -195,11 +195,15 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                     Due(snapshot, checks, now, order, notFoundRecheck, mayUseMetered, thanksOpen: thanksOpen)
                         .Concat(DueInDiscover(
                             discovered, checks, now, order, notFoundRecheck, mayUseMetered,
-                            thanksOpen: thanksOpen, postedAt: postedAt)),
+                            thanksOpen: thanksOpen, postedAt: postedAt, listedAt: listedAt)),
                     order,
                     checks))
                 {
-                    _work.Enqueue(target);
+                    // A book in two lists is one target, and the list that won it may not
+                    // be the one that knows its post.
+                    _work.Enqueue(target.ListedAt is null && listedAt.TryGetValue(target.Asin, out var address)
+                        ? target with { ListedAt = address }
+                        : target);
                 }
 
                 _workBuiltAt = now;
@@ -390,7 +394,7 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                         .GetRequiredService<ISuggestionReleaseService>()
                         .CheckAsync(
                             next.Asin, next.Title, next.Authors, cancellationToken,
-                            next.SeriesNumber, next.RuntimeMinutes, next.AudiobookId)
+                            next.SeriesNumber, next.RuntimeMinutes, next.AudiobookId, next.ListedAt)
                     : await scope.ServiceProvider
                         .GetRequiredService<ISuggestionReleaseRepository>()
                         .GetAsync(next.Asin, cancellationToken);

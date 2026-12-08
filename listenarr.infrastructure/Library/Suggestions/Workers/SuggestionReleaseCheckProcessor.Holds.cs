@@ -79,12 +79,19 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
         /// What the discovery tabs offer, each book with the list it belongs to, and
         /// when each forum post went up.
         /// </summary>
-        private static async Task<(List<(SuggestedBook Book, string SourceKey)> Books, Dictionary<string, DateTime> PostedAt)>
+        private static async Task<(
+            List<(SuggestedBook Book, string SourceKey)> Books,
+            Dictionary<string, DateTime> PostedAt,
+            Dictionary<string, string> ListedAt)>
             DiscoveredAsync(IServiceProvider services, CancellationToken cancellationToken)
         {
             var discover = services.GetRequiredService<IDiscoverService>();
             var discovered = new List<(SuggestedBook Book, string SourceKey)>();
             var postedAt = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+
+            // Where each book was listed. Kept beside the book and not read off it: once
+            // the catalogue has been asked, the book's own link is the catalogue's page.
+            var listedAt = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var source in DiscoverSources.All)
             {
                 // The section is kept, not flattened away: it is what ties a
@@ -96,6 +103,14 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                     foreach (var entry in section.Books)
                     {
                         discovered.Add((entry.Book, $"{kind}:{section.SectionId}"));
+                        // Only a post's address: a chart that lists the same book says
+                        // where the chart is, and must not write over the post.
+                        if (Listenarr.Application.Search.AbookLink.AbookTopicRef.FromUrl(entry.SourceUrl) is not null
+                            && SuggestionKey.For(entry.Book) is { Length: > 0 } listed)
+                        {
+                            listedAt[listed] = entry.SourceUrl!;
+                        }
+
                         if (entry.PostedAt is { } posted && SuggestionKey.For(entry.Book) is { Length: > 0 } key)
                         {
                             // The newest, where a book is listed twice: a repost is what
@@ -106,7 +121,7 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 }
             }
 
-            return (discovered, postedAt);
+            return (discovered, postedAt, listedAt);
         }
 
         /// <summary>

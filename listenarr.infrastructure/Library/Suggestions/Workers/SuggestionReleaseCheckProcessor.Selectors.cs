@@ -111,7 +111,8 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
             bool mayUseMeteredIndex = false,
             bool dueOnly = true,
             bool thanksOpen = true,
-            IReadOnlyDictionary<string, DateTime>? postedAt = null)
+            IReadOnlyDictionary<string, DateTime>? postedAt = null,
+            IReadOnlyDictionary<string, string>? listedAt = null)
         {
             // Deliberately not deduplicated here. Sections are what the grab order ranks,
             // so a book offered by two of them must reach InGrabOrder with both of its
@@ -130,14 +131,36 @@ namespace Listenarr.Infrastructure.Library.Suggestions.Workers
                 .Select(pair => (pair.Book, pair.SourceKey, pair.Key, PostedAt: PostedAtOf(pair.Key, postedAt)))
                 .Where(pair => !dueOnly
                     || IsDue(pair.Key, pair.SourceKey, checks, now, order, notFoundRecheck)
+                    || ItsOwnPostWasNeverRead(pair.Key, checks, listedAt)
                     || NeedsGrab(pair.Key, checks, mayUseMeteredIndex, now, thanksOpen, pair.PostedAt))
                 .Select(pair => new AvailabilityCheckTarget(
                     pair.Key, pair.Book.Title, pair.Book.Authors,
                     pair.Book.SeriesNumber, pair.Book.Runtime, SourceKey: pair.SourceKey,
                     Book: pair.Book,
-                    NeedsCheck: IsDue(pair.Key, pair.SourceKey, checks, now, order, notFoundRecheck),
-                    PostedAt: pair.PostedAt));
+                    NeedsCheck: IsDue(pair.Key, pair.SourceKey, checks, now, order, notFoundRecheck)
+                        || ItsOwnPostWasNeverRead(pair.Key, checks, listedAt),
+                    PostedAt: pair.PostedAt,
+                    ListedAt: listedAt is not null && listedAt.TryGetValue(pair.Key, out var address) ? address : null));
         }
+
+        /// <summary>
+        /// A book listed from a forum post, written down as held by nobody before the
+        /// check knew to read that post. Its verdict answers a question nobody needed to
+        /// ask - "does a search for this title turn up a post?" - and waiting out the
+        /// weeks until it lapses would leave the book on the page as unobtainable with
+        /// its release one request away. Asked again once: a verdict given after the
+        /// post was read says so, and stands.
+        /// </summary>
+        internal static bool ItsOwnPostWasNeverRead(
+            string key,
+            IReadOnlyDictionary<string, SuggestionRelease> checks,
+            IReadOnlyDictionary<string, string>? listedAt) =>
+            listedAt is not null
+            && listedAt.TryGetValue(key, out var address)
+            && Listenarr.Application.Search.AbookLink.AbookTopicRef.FromUrl(address) is not null
+            && checks.TryGetValue(key, out var check)
+            && check.Status == SuggestionReleaseStatus.NotFound
+            && check.Detail?.Contains(SuggestionReleaseService.ListedPostTried, StringComparison.Ordinal) != true;
 
         private static DateTime? PostedAtOf(string key, IReadOnlyDictionary<string, DateTime>? postedAt) =>
             postedAt is not null && postedAt.TryGetValue(key, out var posted) ? posted : null;

@@ -306,7 +306,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
             var checks = new Mock<ISuggestionReleaseService>();
             checks.Setup(c => c.CheckAsync(
                     It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(),
-                    It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<int?>()))
+                    It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<string?>()))
                 .ReturnsAsync(new SuggestionRelease
                 {
                     Asin = Asin,

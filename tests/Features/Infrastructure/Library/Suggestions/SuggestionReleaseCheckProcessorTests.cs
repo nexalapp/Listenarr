@@ -142,6 +142,43 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Suggestions
         }
 
         [Fact]
+        public void ABookWrittenOffBeforeItsOwnPostWasEverRead_IsAskedAgainOnce_AndCarriesThePostsAddress()
+        {
+            // Checked yesterday, found nowhere, and not due again for a week. But it was
+            // listed from a post, and that post was never looked at.
+            var listed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["OLD_VERDICT"] = "https://old.abook.link/book/index.php?topic=107230",
+                ["NEW_VERDICT"] = "https://old.abook.link/book/index.php?topic=107231",
+                ["A_CHART_BOOK"] = "https://www.audible.com/pd/B000000001"
+            };
+            var checks = Checks(
+                new SuggestionRelease
+                {
+                    Asin = "OLD_VERDICT",
+                    Status = SuggestionReleaseStatus.NotFound,
+                    Detail = "No confident match from Abook.link for \"a title\".",
+                    CheckedAt = Now.AddDays(-1)
+                },
+                new SuggestionRelease
+                {
+                    Asin = "NEW_VERDICT",
+                    Status = SuggestionReleaseStatus.NotFound,
+                    Detail = "No confident match from Abook.link for \"a title\"." + SuggestionReleaseService.ListedPostTried,
+                    CheckedAt = Now.AddDays(-1)
+                },
+                new SuggestionRelease { Asin = "A_CHART_BOOK", Status = SuggestionReleaseStatus.NotFound, CheckedAt = Now.AddDays(-1) });
+
+            var target = Assert.Single(SuggestionReleaseCheckProcessor.DueInDiscover(
+                [(Book("OLD_VERDICT"), "abook:9"), (Book("NEW_VERDICT"), "abook:9"), (Book("A_CHART_BOOK"), "discover:1")],
+                checks, Now, NoOrder, Week, listedAt: listed));
+
+            Assert.Equal("OLD_VERDICT", target.Asin);
+            Assert.True(target.NeedsCheck);
+            Assert.Equal("https://old.abook.link/book/index.php?topic=107230", target.ListedAt);
+        }
+
+        [Fact]
         public void ABookWithNoIdentifierAtAllIsStillNamedByItsTitle()
         {
             // No ASIN, no ISBN, no link. It is still a book with a title and an author,
