@@ -61,21 +61,36 @@ function emptyMatchState(): FoundBookMatchState {
   }
 }
 
-// From a list of search results, prefer the one whose author best matches what the
-// files say. Same rule Library Import uses; a wrong author is the commonest bad match.
-function pickBestMatch(
+/** How far a file may sit from an edition's published runtime and still be it; the server's figure. */
+const EDITION_TOLERANCE = 0.08
+
+// From a list of search results, prefer those whose author matches what the files
+// say - a wrong author is the commonest bad match - and among those, the edition the
+// files actually run to. A title and an author name a book, not a recording of it:
+// taking the first that agreed matched an abridgement to the unabridged entry.
+export function pickBestMatch(
   results: SearchResult[],
   detectedAuthor?: string | null,
+  fileSeconds?: number | null,
 ): SearchResult | null {
   if (!results.length) return null
-  if (!detectedAuthor) return results[0] ?? null
-  const needle = detectedAuthor.toLowerCase()
-  const scored = results.map((r) => {
-    const resultAuthor = (r.authors?.[0]?.name ?? '').toLowerCase()
-    const match = resultAuthor && (resultAuthor.includes(needle) || needle.includes(resultAuthor))
-    return { r, match }
-  })
-  return scored.find((s) => s.match)?.r ?? results[0] ?? null
+  const needle = (detectedAuthor ?? '').toLowerCase()
+  const byAuthor = needle
+    ? results.filter((r) => {
+        const resultAuthor = (r.authors?.[0]?.name ?? '').toLowerCase()
+        return !!resultAuthor && (resultAuthor.includes(needle) || needle.includes(resultAuthor))
+      })
+    : results
+  const pool = byAuthor.length > 0 ? byAuthor : results
+  if (fileSeconds && fileSeconds > 0 && pool.length > 1) {
+    const fitting = pool.filter((r) => {
+      const runtime = matchRuntimeSeconds(r)
+      return runtime != null && Math.abs(fileSeconds - runtime) / runtime <= EDITION_TOLERANCE
+    })
+    // Only when exactly one fits: two that run alike cannot be told apart by length.
+    if (fitting.length === 1) return fitting[0] ?? null
+  }
+  return pool[0] ?? null
 }
 
 /** The remembered match as the search result shape the rest of the store works with. */
@@ -334,7 +349,9 @@ export const useFoundBooksStore = defineStore('foundBooks', () => {
       )
       const results = await apiService.advancedSearch(params)
       // ASIN results are authoritative; otherwise prefer the author the files name.
-      const best = params.asin ? (results[0] ?? null) : pickBestMatch(results, author)
+      const best = params.asin
+        ? (results[0] ?? null)
+        : pickBestMatch(results, author, item.totalDurationSeconds)
       const confidence = best ? matchConfidence(best, item) : null
       setMatchState(item.id, {
         isSearching: false,

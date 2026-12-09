@@ -18,6 +18,7 @@
 using Listenarr.Application.FoundBooks.Contracts;
 using Listenarr.Application.Search.Strategies;
 using Listenarr.Domain.Common;
+using Listenarr.Domain.Audiobooks.Audit;
 using Listenarr.Domain.FoundBooks;
 using Microsoft.Extensions.Logging;
 
@@ -58,13 +59,13 @@ namespace Listenarr.Application.FoundBooks.Services
 
             // The tags first; what the narrator said second. A heard title is a fallback
             // because whisper mishears names, but it beats a folder called by a hash.
-            var fromTags = await MatchByNameAsync(row.DetectedTitle, row.DetectedAuthor, sources, region, cancellationToken);
+            var fromTags = await MatchByNameAsync(row.DetectedTitle, row.DetectedAuthor, row, sources, region, cancellationToken);
             if (fromTags is { HighConfidence: true } || string.IsNullOrWhiteSpace(row.HeardTitle))
             {
                 return fromTags;
             }
 
-            var fromEar = await MatchByNameAsync(row.HeardTitle, row.HeardAuthor ?? row.DetectedAuthor, sources, region, cancellationToken);
+            var fromEar = await MatchByNameAsync(row.HeardTitle, row.HeardAuthor ?? row.DetectedAuthor, row, sources, region, cancellationToken);
             if (fromEar == null)
             {
                 return fromTags;
@@ -73,6 +74,47 @@ namespace Listenarr.Application.FoundBooks.Services
             return fromEar.HighConfidence || fromTags == null
                 ? fromEar with { Reason = fromEar.Reason + " (from the spoken credits)" }
                 : fromTags;
+        }
+
+        /// <summary>
+        /// Of several catalogue entries that all agree on title and author, the one the
+        /// files are: the edition whose published runtime they run to, and where two run
+        /// alike, the one read by the narrator heard. Null when that cannot be said -
+        /// nothing near the files' length, a tie the voice does not break, or length and
+        /// voice pointing at different editions - and the first is taken as before.
+        ///
+        /// <para>
+        /// A title and an author name a book, not a recording of it. Taking the first
+        /// that agreed matched an abridgement to the unabridged entry and one reader's
+        /// Earthsea to another's, which the row then showed as a length that disagreed
+        /// with its own match. The rule is the audit's (<see cref="EditionMatch"/>), which
+        /// refuses far more often than it chooses.
+        /// </para>
+        /// </summary>
+        internal static MetadataSearchResult? ChooseEdition(
+            IReadOnlyList<MetadataSearchResult> editions,
+            double fileSeconds,
+            string? heardNarrator)
+        {
+            if (editions.Count < 2 || fileSeconds <= 0)
+            {
+                return null;
+            }
+
+            var candidates = editions
+                .Where(edition => !string.IsNullOrWhiteSpace(edition.Asin))
+                .Select(edition => new EditionCandidate(
+                    edition.Asin!,
+                    edition.Title,
+                    [.. (edition.Narrator ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)],
+                    edition.Publisher,
+                    edition.Runtime))
+                .ToList();
+            var heard = string.IsNullOrWhiteSpace(heardNarrator) ? null : new[] { heardNarrator };
+            var judged = EditionMatch.Judge(fileSeconds / 60.0, null, candidates, heard);
+            return judged is { Outcome: EditionMatchOutcome.OtherEdition, Best: { } best }
+                ? editions.First(edition => string.Equals(edition.Asin, best.Id, StringComparison.OrdinalIgnoreCase))
+                : null;
         }
 
         public async Task<AudibleBookMetadata?> FetchAsync(string asin, CancellationToken cancellationToken = default)
@@ -93,6 +135,7 @@ namespace Listenarr.Application.FoundBooks.Services
         private async Task<FoundBookCatalogueMatch?> MatchByNameAsync(
             string? title,
             string? author,
+            FoundBook row,
             List<ApiConfiguration> sources,
             string region,
             CancellationToken cancellationToken)
@@ -114,10 +157,12 @@ namespace Listenarr.Application.FoundBooks.Services
                 ct: cancellationToken);
 
             var authorKey = FileUtils.NormalizeComparisonValue(author);
-            var exact = results.FirstOrDefault(r =>
+            var editions = results.Where(r =>
                 string.Equals(FoundBookLibraryMatcher.TitleKey(r.Title), titleKey, StringComparison.Ordinal)
                 && (authorKey.Length == 0
-                    || FoundBookLibraryMatcher.AuthorsAgree(FileUtils.NormalizeComparisonValue(r.Author), authorKey)));
+                    || FoundBookLibraryMatcher.AuthorsAgree(FileUtils.NormalizeComparisonValue(r.Author), authorKey)))
+                .ToList();
+            var exact = ChooseEdition(editions, row.TotalDurationSeconds, row.HeardNarrator) ?? editions.FirstOrDefault();
             var candidate = exact ?? results.FirstOrDefault();
             if (candidate == null || string.IsNullOrWhiteSpace(candidate.Asin))
             {

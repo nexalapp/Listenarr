@@ -17,6 +17,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { confidenceLabel, describeRuntimeDelta, matchConfidence } from '@/utils/foundBookMatch'
+import { pickBestMatch } from '@/stores/foundBooks'
 import type { FoundBook, SearchResult } from '@/types'
 
 function book(overrides: Partial<FoundBook> = {}): FoundBook {
@@ -90,5 +91,40 @@ describe('found book match confidence', () => {
       'Runtime differs by 1h 15m',
     )
     expect(describeRuntimeDelta(result({ runtime: undefined }), book())).toBeNull()
+  })
+})
+
+describe('choosing among editions of one book', () => {
+  // The catalogue's lengths for Ender's Shadow; the files run 386 minutes.
+  const unabridged = {
+    id: 'B002V5CVQW',
+    title: "Ender's Shadow",
+    asin: 'B002V5CVQW',
+    authors: [{ name: 'Orson Scott Card' }],
+    lengthMinutes: 942,
+  } as SearchResult
+  const abridged = { ...unabridged, id: 'B0000547HR', asin: 'B0000547HR', lengthMinutes: 374 }
+
+  it('takes the edition the files run to, not the first that agrees on the author', () => {
+    expect(pickBestMatch([unabridged, abridged], 'Orson Scott Card', 386 * 60)).toBe(abridged)
+  })
+
+  it('keeps the first when the length cannot say: none fits, or two do', () => {
+    const alike = { ...abridged, id: 'B00ANOTHER1', asin: 'B00ANOTHER1', lengthMinutes: 380 }
+    expect(pickBestMatch([unabridged, abridged], 'Orson Scott Card', 610 * 60)).toBe(unabridged)
+    expect(pickBestMatch([unabridged, abridged, alike], 'Orson Scott Card', 386 * 60)).toBe(
+      unabridged,
+    )
+    expect(pickBestMatch([unabridged, abridged], 'Orson Scott Card')).toBe(unabridged)
+  })
+
+  it('still prefers the author the files name over a nearer length by someone else', () => {
+    const stranger = {
+      ...abridged,
+      id: 'B00STRANGER',
+      asin: 'B00STRANGER',
+      authors: [{ name: 'Someone Else' }],
+    }
+    expect(pickBestMatch([stranger, unabridged], 'Orson Scott Card', 386 * 60)).toBe(unabridged)
   })
 })
