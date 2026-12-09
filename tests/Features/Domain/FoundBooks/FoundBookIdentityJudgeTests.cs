@@ -124,6 +124,65 @@ namespace Listenarr.Tests.Features.Domain.FoundBooks
             Assert.Equal(FoundBookCheckOutcome.Disagrees, Check(verdict, FoundBookCheckKeys.Length).Outcome);
         }
 
+        [Fact]
+        public void MostOfATitleReadAloud_DoesNotConfirmAnotherWritersBook()
+        {
+            // Row 5397, verbatim: a cassette side of Christie's "Ten Little Indians", for
+            // which the catalogue's nearest guess was "Five Little Indians" by Michelle
+            // Good. Two words of three were heard, and the row read "Confirmed".
+            const string heard =
+                "Side Eight. Ten Little Indians.\nThe hall was dim in the dying light. Ferer, the little Indian clasped in her hand began\n"
+                + "to mount the stairs. Slowly, because her legs were suddenly very tired, one little Indian\nboy left all alone. How did it end?";
+
+            var verdict = FoundBookIdentityJudge.Judge(
+                Files("Ten Little Indians", "Agatha Christie", 2725, heard),
+                new FoundBookClaim("1443462446", "Five Little Indians", ["Michelle Good"], ["Kyla Garcia"], 38040));
+
+            Assert.Equal(FoundBookStanding.Unconfirmed, verdict.Standing);
+            Assert.True(verdict.Confidence < 0.3, $"confidence {verdict.Confidence}");
+            Assert.Equal(FoundBookCheckOutcome.Disagrees, Check(verdict, FoundBookCheckKeys.Names).Outcome);
+            Assert.NotEqual(FoundBookCheckOutcome.Agrees, Check(verdict, FoundBookCheckKeys.Heard).Outcome);
+        }
+
+        [Fact]
+        public void ARecordingThatCreditsSomeoneElse_CountsAgainstTheMatch()
+        {
+            var verdict = FoundBookIdentityJudge.Judge(
+                Files("Fire Season", "David Weber", 34065, "Fire Season, by Sara Driscoll. Read by Meghan Kelly."),
+                new FoundBookClaim("B009K8SEHO", "Fire Season at Dawn", ["Jane Lindskold"], [], 34020));
+
+            var heard = Check(verdict, FoundBookCheckKeys.Heard);
+            Assert.Equal(FoundBookCheckOutcome.Disagrees, heard.Outcome);
+            Assert.Contains("Sara Driscoll", heard.Detail);
+            Assert.NotEqual(FoundBookStanding.Confirmed, verdict.Standing);
+        }
+
+        [Fact]
+        public void ABookByTwoPeople_AgreesWithFilesTaggedWithEitherOfThem()
+        {
+            // Row 5461: "Star Kingdom 2 - Fire Season" by David Weber; the catalogue lists Jane Lindskold first.
+            var verdict = FoundBookIdentityJudge.Judge(
+                Files("Star Kingdom 2 - Fire Season", "David Weber", 34065),
+                new FoundBookClaim("B009K8SEHO", "Fire Season", ["Jane Lindskold", "David Weber"], ["Khristine Hvam"], 34020));
+
+            Assert.Equal(FoundBookCheckOutcome.Agrees, Check(verdict, FoundBookCheckKeys.Names).Outcome);
+            Assert.Equal(FoundBookStanding.Likely, verdict.Standing);
+        }
+
+        [Theory]
+        // Rows whose names are the edition's once what is not the title is set aside.
+        [InlineData("Gate Lord 03", "Gate Lord 3: Reborn Elemental God", "Dante King")]
+        [InlineData("BBC Radio Drama Collection {Alex Jennings, Anton Lesser, Full Cast}", "Terry Pratchett: BBC Radio Drama Collection", "Terry Pratchett")]
+        [InlineData("The Lost Power [MP3]", "VanOps: The Lost Power", "Avanti Centrae")]
+        [InlineData("Hells Faire", "Hell's Faire", "John Ringo")]
+        [InlineData("DW07 - Pyramids", "Pyramids", "Terry Pratchett")]
+        public void TheSameTitleWrittenAnotherWay_Agrees(string filed, string catalogued, string author)
+        {
+            var verdict = FoundBookIdentityJudge.Judge(Files(filed, author, 36000), new FoundBookClaim("B000000000", catalogued, [author], [], null));
+
+            Assert.Equal(FoundBookCheckOutcome.Agrees, Check(verdict, FoundBookCheckKeys.Names).Outcome);
+        }
+
         [Theory]
         // Whisper's marks for a window with no speech in it.
         [InlineData("[BLANK_AUDIO]")]

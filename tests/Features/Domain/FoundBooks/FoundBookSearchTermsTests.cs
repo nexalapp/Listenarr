@@ -55,6 +55,7 @@ namespace Listenarr.Tests.Features.Domain.FoundBooks
         [Theory]
         [InlineData("The Lost Power [MP3]", "The Lost Power")]
         [InlineData("Marker (Unabridged)", "Marker")]
+        [InlineData("A Hymn Before Battle {Marc Vietor}", "A Hymn Before Battle")]
         [InlineData("Robert.Crais.-.The.Sentry", "Robert Crais - The Sentry")]
         public void ARippersNotes_AreNeverAskedFor(string tag, string first) =>
             Assert.Equal(first, Titles(tag, "Robert Crais").First());

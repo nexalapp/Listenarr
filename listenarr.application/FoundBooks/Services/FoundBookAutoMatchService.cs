@@ -204,7 +204,7 @@ namespace Listenarr.Application.FoundBooks.Services
             await matches.SetMatchAsync(row.Id, new FoundBookMatchChoice(
                 match.Metadata.Asin,
                 match.Metadata.Title,
-                match.Metadata.Authors?.FirstOrDefault(),
+                FoundBookIdentityService.JoinAuthors(match.Metadata.Authors),
                 match.Source ?? match.Metadata.Source,
                 match.Metadata.ImageUrl,
                 match.HighConfidence ? SureConfidence : NearConfidence,

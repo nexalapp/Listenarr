@@ -402,7 +402,12 @@ export const useFoundBooksStore = defineStore('foundBooks', () => {
       const book = await apiService.setFoundBookMatch(id, {
         asin: result.asin ?? null,
         title: result.title ?? null,
-        author: result.authors?.[0]?.name ?? null,
+        // Every author, not the first: a book by two people is tagged with either.
+        author:
+          (result.authors ?? [])
+            .map((a) => a.name?.trim() ?? '')
+            .filter(Boolean)
+            .join(', ') || null,
         source: result.metadataSource ?? null,
         imageUrl: result.imageUrl ?? null,
         confidence,

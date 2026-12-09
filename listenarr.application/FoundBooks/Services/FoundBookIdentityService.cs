@@ -192,7 +192,7 @@ namespace Listenarr.Application.FoundBooks.Services
             var sameEdition = library != null
                 && (string.IsNullOrWhiteSpace(row.MatchAsin)
                     || string.Equals(library.Asin, row.MatchAsin, StringComparison.OrdinalIgnoreCase));
-            var authors = SplitNames(row.MatchAuthor);
+            var authors = SplitAuthors(row.MatchAuthor);
             var narrators = SplitNames(row.MatchNarrators);
             return new FoundBookClaim(
                 row.MatchAsin,
@@ -288,6 +288,23 @@ namespace Listenarr.Application.FoundBooks.Services
             FoundBookCheckOutcome.Disagrees => "disagrees",
             _ => "unknown"
         };
+
+        /// <summary>
+        /// An edition's authors as the row keeps and shows them: "Jane Lindskold, David
+        /// Weber". The first alone made a book by two people disagree with files tagged
+        /// with the other one.
+        /// </summary>
+        public static string? JoinAuthors(IReadOnlyList<string>? authors)
+        {
+            var kept = (authors ?? []).Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name.Trim()).ToList();
+            return kept.Count == 0 ? null : string.Join(", ", kept);
+        }
+
+        /// <summary>The authors in a row's match, however many were kept.</summary>
+        public static IReadOnlyList<string> SplitAuthors(string? stored) =>
+            string.IsNullOrWhiteSpace(stored)
+                ? []
+                : stored.Split([", ", "; ", " & "], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
         /// <summary>Names as one stored value; null when there are none.</summary>
         public static string? JoinNames(IReadOnlyList<string>? names)

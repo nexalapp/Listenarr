@@ -189,6 +189,16 @@ namespace Listenarr.Tests.Features.Application.FoundBooks
         }
 
         [Fact]
+        public void EveryAuthorOfTheEditionIsKept_AndRead()
+        {
+            var stored = FoundBookIdentityService.JoinAuthors(["Jane Lindskold", "David Weber"]);
+            var row = new FoundBook { MatchAsin = "B009K8SEHO", MatchTitle = "Fire Season", MatchAuthor = stored };
+
+            Assert.Equal("Jane Lindskold, David Weber", stored);
+            Assert.Equal(["Jane Lindskold", "David Weber"], FoundBookIdentityService.ClaimFor(row, null)!.Authors);
+        }
+
+        [Fact]
         public void NamesAreKeptWholeThroughTheRow()
         {
             var stored = FoundBookIdentityService.JoinNames(["Ray Porter", " Jr., Scott Brick ", ""]);

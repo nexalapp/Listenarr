@@ -170,7 +170,12 @@ namespace Listenarr.Application.FoundBooks.Services
                 && (authorKey.Length == 0
                     || FoundBookLibraryMatcher.AuthorsAgree(FileUtils.NormalizeComparisonValue(r.Author), authorKey)))
                 .ToList();
-            var candidate = editions.FirstOrDefault() ?? results.FirstOrDefault();
+            // A search result lists one author. A book by two is listed under either, so
+            // an exact title under another name is read before it is passed over.
+            var titled = results.FirstOrDefault(r =>
+                !string.IsNullOrWhiteSpace(r.Asin)
+                && string.Equals(FoundBookLibraryMatcher.TitleKey(r.Title), titleKey, StringComparison.Ordinal));
+            var candidate = editions.FirstOrDefault() ?? titled ?? results.FirstOrDefault();
             if (candidate == null || string.IsNullOrWhiteSpace(candidate.Asin))
             {
                 return null;
@@ -217,7 +222,10 @@ namespace Listenarr.Application.FoundBooks.Services
 
             // A title-only exact match with no author on either side is not beyond doubt:
             // there is more than one "Us".
-            var high = editions.Count > 0 && authorKey.Length > 0;
+            var byThisAuthor = editions.Count > 0
+                || (ReferenceEquals(candidate, titled)
+                    && (metadata.Authors ?? []).Any(name => FoundBookLibraryMatcher.AuthorsAgree(FileUtils.NormalizeComparisonValue(name), authorKey)));
+            var high = byThisAuthor && authorKey.Length > 0;
             return new FoundBookCatalogueMatch(
                 metadata,
                 high,

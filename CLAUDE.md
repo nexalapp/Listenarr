@@ -713,7 +713,13 @@ another book whatever the tags say (the veto). Hearing nothing is not a strike -
 the row short of confirmed. And **confirmed needs the title heard**: the author alone is every
 other book they wrote, and the commonest wrong match here is a piece matched to the collection
 it appears in ("Second Son" to the three-novella volume, "Planet of Exile" to the omnibus), each
-announcing its own title in its first breath. A length gap or another narrator means another
+announcing its own title in its first breath. And heard means heard properly: every word of the
+title, or most of it together with the author. The audit's own threshold (most of the title) is
+right for a record there is reason to trust and wrong for a match the catalogue offered as its
+nearest guess - "Ten Little Indians", read aloud, confirmed a match to "Five Little Indians" by
+Michelle Good on two words of three. Titles are compared whole for the same reason, with what is
+not the title set aside first (braced narrators, bracketed notes, the author's name a catalogue
+puts in front, the nought in "Gate Lord 03"). A length gap or another narrator means another
 edition, not a failed book: it takes a fifth off and says so. `MatchConfidence` is a different
 thing and must stay: it is how the automatic match recognises its own sure answers (1.0), so
 writing the judge's number there would make every scan ask the catalogue again.

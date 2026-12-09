@@ -50,8 +50,9 @@ namespace Listenarr.Domain.FoundBooks
         /// <summary>The most questions asked about one book. Each is a catalogue search, and some take half a minute to say no.</summary>
         public const int Most = 5;
 
-        // "[MP3]", "[Unabridged]", "(2014)", "(Unabridged)"
-        [GeneratedRegex(@"\s*\[[^\]]*\]|\s*\((?:19|20)\d\d\)|\s*\((?:un)?abridged\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+        // "[MP3]", "[Unabridged]", "(2014)", "(Unabridged)", and "{Marc Vietor}" - the
+        // narrators this library's own naming writes into a name in braces.
+        [GeneratedRegex(@"\s*\[[^\]]*\]|\s*\{[^}]*\}|\s*\((?:19|20)\d\d\)|\s*\((?:un)?abridged\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
         private static partial Regex Notes();
 
         // "DW07 - ", "SF-06: ", "Jack Reacher #18.5 - ", "Empire of Man 3 - ", "Evan Smoak 02 - ", "Mercer 2 - "
