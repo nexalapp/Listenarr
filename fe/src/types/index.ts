@@ -2528,6 +2528,20 @@ export interface FoundBookFile {
   error?: string | null
 }
 
+export type FoundBookStanding =
+  | 'unmatched'
+  | 'unconfirmed'
+  | 'likely'
+  | 'confirmed'
+  | 'different-book'
+
+/** One check behind a found book's match: what was compared and what came of it. */
+export interface FoundBookCheck {
+  key: 'names' | 'length' | 'heard' | 'narrator' | string
+  outcome: 'agrees' | 'disagrees' | 'unknown'
+  detail: string
+}
+
 export interface FoundBook {
   id: number
   watchFolder: string
@@ -2563,6 +2577,16 @@ export interface FoundBook {
   matchSource?: string | null
   matchImageUrl?: string | null
   matchConfidence?: number | null
+  /** What the matched edition says it runs to and who reads it. */
+  matchRuntimeSeconds?: number | null
+  matchNarrators?: string[]
+  /**
+   * The server's verdict on the match, every check counted: how sure, the word for
+   * it, and the checks behind it. Absent until a match has been judged.
+   */
+  identityConfidence?: number | null
+  identityStanding?: FoundBookStanding | null
+  identityChecks?: FoundBookCheck[]
   /** What the narrator said in the opening credits, once someone asked to listen. */
   heardTitle?: string | null
   heardAuthor?: string | null

@@ -699,6 +699,25 @@ from a series pack keeps the pack's numbering (063-162) and reading it called 62
 Check a change here against every live row, not only the case in hand - `FilesJson` holds what
 the check sees, and the first version of this regressed nine rows that no test covered.
 
+**A found row carries two verdicts, and the server decides both.** Agreed with the operator on
+2026-12-09: "is it this book?" and "is it all there?" are different questions - a perfect match
+can be half a book - so the row keeps a match verdict (a percentage, a standing, and the checks
+behind it) beside its completeness chip. Before, the percentage was worked out in the browser
+from title, author and runtime, nothing heard counted, and a one-minute intro file read "85%
+confidence". `FoundBookIdentityJudge` is now the one place it is decided, and it asks the
+audit's own `AudioIdentityMatcher` what was heard, so a book cannot pass on the Found tab and
+fail the audit after import. Each agreeing check is independent evidence and they are combined
+as such (wrong only if all mislead at once); the strengths are judgements, their order is what
+was measured. Three rules sit outside the weighing. A recording that names another book is
+another book whatever the tags say (the veto). Hearing nothing is not a strike - it only keeps
+the row short of confirmed. And **confirmed needs the title heard**: the author alone is every
+other book they wrote, and the commonest wrong match here is a piece matched to the collection
+it appears in ("Second Son" to the three-novella volume, "Planet of Exile" to the omnibus), each
+announcing its own title in its first breath. A length gap or another narrator means another
+edition, not a failed book: it takes a fifth off and says so. `MatchConfidence` is a different
+thing and must stay: it is how the automatic match recognises its own sure answers (1.0), so
+writing the judge's number there would make every scan ask the catalogue again.
+
 **A release check asks the own index first, and "automatic search" does not keep an indexer
 out of it.** The check that marks a suggested book Found asks every indexer with
 *interactive* search on (`GetEnabledAsync(isAutomaticSearch: false)`); the automatic switch

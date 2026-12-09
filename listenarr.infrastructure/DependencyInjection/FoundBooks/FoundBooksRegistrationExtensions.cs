@@ -35,6 +35,7 @@ internal static class FoundBooksRegistrationExtensions
         services.AddScoped<IFoundBookScanService, FoundBookScanService>();
         services.AddScoped<FoundBookCleanup>();
         services.AddScoped<IFoundBookDecisionService, FoundBookDecisionService>();
+        services.AddScoped<IFoundBookIdentityService, FoundBookIdentityService>();
         services.AddScoped<IFoundBookMatchService, FoundBookMatchService>();
         services.AddScoped<IFoundBookCatalogueMatcher, FoundBookCatalogueMatcher>();
         services.AddScoped<IFoundBookAutoMatchService, FoundBookAutoMatchService>();

@@ -47,10 +47,19 @@ namespace Listenarr.Application.FoundBooks.Services
         /// <summary>The confidence written for the matcher's nearest-but-not-exact answer.</summary>
         public const double NearConfidence = 0.5;
 
+        /// <summary>
+        /// How many matches made before the edition's facts were kept are asked about in
+        /// one pass. A few hundred rows were matched that way; asked forty at a time they
+        /// are done in a day of hourly scans without a burst at the catalogue.
+        /// </summary>
+        public const int FactsPerPass = 40;
+
         public async Task<FoundBookAutoMatchSummary> RunAsync(CancellationToken cancellationToken = default)
         {
             var notes = new List<string>();
-            var rows = (await repository.GetAllAsync(cancellationToken))
+            var all = await repository.GetAllAsync(cancellationToken);
+            await FillMatchFactsAsync(all, cancellationToken);
+            var rows = all
                 .Where(r => r.State == FoundBookState.Pending
                     && r.Completeness == FoundBookCompleteness.Complete
                     && r.LibraryStatus == FoundBookLibraryStatus.New
@@ -83,6 +92,43 @@ namespace Listenarr.Application.FoundBooks.Services
             }
 
             return new FoundBookAutoMatchSummary(rows.Count, matched, listened, notes);
+        }
+
+        /// <summary>
+        /// A match chosen before the edition's runtime and narrators were kept has nothing
+        /// for the files to be held against. The catalogue is asked once for each; an
+        /// answer with no runtime is recorded as such, and no answer at all is asked again.
+        /// </summary>
+        private async Task FillMatchFactsAsync(IReadOnlyList<FoundBook> rows, CancellationToken cancellationToken)
+        {
+            var wanting = rows
+                .Where(r => r.State is FoundBookState.Pending or FoundBookState.Blocked
+                    && !string.IsNullOrWhiteSpace(r.MatchAsin)
+                    && r.MatchRuntimeSeconds == null)
+                .Take(FactsPerPass)
+                .ToList();
+            foreach (var row in wanting)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    var metadata = await matcher.FetchAsync(row.MatchAsin!, cancellationToken);
+                    if (metadata == null)
+                    {
+                        continue;
+                    }
+
+                    await repository.UpdateAsync(row.Id, stored =>
+                    {
+                        stored.MatchRuntimeSeconds = metadata.Runtime is > 0 ? metadata.Runtime.Value * 60 : 0;
+                        stored.MatchNarrators ??= FoundBookIdentityService.JoinNames(metadata.Narrators);
+                    }, cancellationToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException && WorkerExceptionClassifier.IsNonFatal(ex))
+                {
+                    logger.LogDebug(ex, "Could not read the edition matched to found book {Id}", row.Id);
+                }
+            }
         }
 
         private async Task<(bool Matched, bool Listened)> IdentifyAsync(FoundBook row, List<string> notes, CancellationToken cancellationToken)
@@ -133,7 +179,9 @@ namespace Listenarr.Application.FoundBooks.Services
                 match.Metadata.Authors?.FirstOrDefault(),
                 match.Source ?? match.Metadata.Source,
                 match.Metadata.ImageUrl,
-                match.HighConfidence ? SureConfidence : NearConfidence), cancellationToken);
+                match.HighConfidence ? SureConfidence : NearConfidence,
+                match.Metadata.Runtime is > 0 ? match.Metadata.Runtime.Value * 60 : null,
+                match.Metadata.Narrators), cancellationToken);
             logger.LogInformation(
                 "Found book {Id} matched to {Asin}: {Reason}",
                 row.Id,

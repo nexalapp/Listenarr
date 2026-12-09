@@ -3379,6 +3379,10 @@ namespace Listenarr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("HeardIdentity")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("HeardNarrator")
                         .HasMaxLength(500)
                         .HasColumnType("TEXT");
@@ -3388,6 +3392,16 @@ namespace Listenarr.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("HeardTranscript")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("IdentityChecksJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<double?>("IdentityConfidence")
+                        .HasColumnType("REAL");
+
+                    b.Property<string>("IdentityStanding")
+                        .HasMaxLength(24)
                         .HasColumnType("TEXT");
 
                     b.Property<int>("ImportAttempts")
@@ -3430,6 +3444,13 @@ namespace Listenarr.Infrastructure.Persistence.Migrations
                     b.Property<string>("MatchImageUrl")
                         .HasMaxLength(2000)
                         .HasColumnType("TEXT");
+
+                    b.Property<string>("MatchNarrators")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("MatchRuntimeSeconds")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("MatchSource")
                         .HasMaxLength(64)

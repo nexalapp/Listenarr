@@ -75,6 +75,21 @@ namespace Listenarr.Application.FoundBooks.Services
                 : fromTags;
         }
 
+        public async Task<AudibleBookMetadata?> FetchAsync(string asin, CancellationToken cancellationToken = default)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(asin);
+            var sources = await searchService.GetEnabledMetadataSourcesAsync();
+            if (sources.Count == 0)
+            {
+                return null;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var settings = await configurationService.GetApplicationSettingsAsync();
+            var (metadata, _) = await metadataCoordinator.FetchMetadataAsync(asin, sources, null, settings.DefaultSearchRegion);
+            return metadata;
+        }
+
         private async Task<FoundBookCatalogueMatch?> MatchByNameAsync(
             string? title,
             string? author,

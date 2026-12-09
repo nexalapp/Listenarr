@@ -31,7 +31,9 @@ namespace Listenarr.Application.FoundBooks.Services
         string? Author,
         string? Source,
         string? ImageUrl,
-        double? Confidence);
+        double? Confidence,
+        int? RuntimeSeconds = null,
+        IReadOnlyList<string>? Narrators = null);
 
     public sealed record FoundBookListenResult(AudioCredits Credits, string Transcript);
 
@@ -60,7 +62,8 @@ namespace Listenarr.Application.FoundBooks.Services
         TimeProvider timeProvider,
         ILogger<FoundBookMatchService> logger,
         ITranscriber? transcriber = null,
-        TranscriptCache? transcripts = null) : IFoundBookMatchService
+        TranscriptCache? transcripts = null,
+        IFoundBookIdentityService? identity = null) : IFoundBookMatchService
     {
         public async Task<FoundBook?> SetMatchAsync(int id, FoundBookMatchChoice? choice, CancellationToken cancellationToken = default)
         {
@@ -72,8 +75,17 @@ namespace Listenarr.Application.FoundBooks.Services
                 row.MatchSource = Clip(choice?.Source, 64);
                 row.MatchImageUrl = Clip(choice?.ImageUrl, 2000);
                 row.MatchConfidence = choice?.Confidence is { } c ? Math.Clamp(c, 0, 1) : null;
+                row.MatchRuntimeSeconds = choice?.RuntimeSeconds is > 0 ? choice.RuntimeSeconds : null;
+                row.MatchNarrators = Clip(FoundBookIdentityService.JoinNames(choice?.Narrators), 500);
             }, cancellationToken);
-            return updated ? await repository.GetAsync(id, cancellationToken) : null;
+            if (!updated)
+            {
+                return null;
+            }
+
+            return identity != null
+                ? await identity.RejudgeAsync(id, cancellationToken)
+                : await repository.GetAsync(id, cancellationToken);
         }
 
         public async Task<FoundBookListenResult?> ListenAsync(int id, CancellationToken cancellationToken = default)
@@ -118,6 +130,11 @@ namespace Listenarr.Application.FoundBooks.Services
                 credits.Title ?? "-",
                 credits.Author ?? "-",
                 credits.Narrator ?? "-");
+
+            if (identity != null)
+            {
+                await identity.RejudgeAsync(id, cancellationToken);
+            }
 
             return new FoundBookListenResult(credits, text);
         }

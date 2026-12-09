@@ -179,6 +179,36 @@ namespace Listenarr.Tests.Features.Infrastructure.FoundBooks
         }
 
         [Fact]
+        public async Task AlbumsThatDifferOnlyByTheirDisc_AreOneBook_UnderTheNameTheyShare()
+        {
+            // "The Light Fantastic": six rows of twelve tracks, each offered as the book.
+            const string folder = "Terry Pratchett - BBC Radio Drama Collection (2018)";
+            for (var track = 1; track <= 3; track++)
+            {
+                await Audio($"{folder}/Pratchett - {track:000}.mp3", 290, "The Light Fantastic", "Terry Pratchett", track);
+                for (var disc = 2; disc <= 4; disc++)
+                {
+                    await Audio($"{folder}/Pratchett - {disc * 100 + track}.mp3", 290, $"The Light Fantastic disc {disc}", "Terry Pratchett", track);
+                }
+            }
+
+            // Another book in the same folder, and two copies of one disc of a third.
+            for (var track = 1; track <= 3; track++)
+            {
+                await Audio($"{folder}/Pratchett - {900 + track}.mp3", 290, "Mort", "Terry Pratchett", track);
+                await Audio($"{folder}/A/Sourcery {track:00}.mp3", 290, "Sourcery [Disc 1]", "Terry Pratchett", track);
+            }
+
+            var books = await Scan();
+
+            var whole = Assert.Single(books, book => book.Title == "The Light Fantastic");
+            Assert.Equal(12, whole.AudioFileCount);
+            Assert.Contains(books, book => book.Title == "Mort" && book.AudioFileCount == 3);
+            Assert.Contains(books, book => book.Title == "Sourcery [Disc 1]" && book.AudioFileCount == 3);
+            Assert.Equal(3, books.Count);
+        }
+
+        [Fact]
         public async Task TwoBooksThatShareAnAlbumName_EachCountingFromOne_StayTwo()
         {
             for (var track = 1; track <= 3; track++)

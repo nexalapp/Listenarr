@@ -46,6 +46,9 @@ namespace Listenarr.Infrastructure.FoundBooks.Scanning
             public List<ScannedFile> Companions { get; } = [];
             public IReadOnlyDictionary<string, FoundBookProbeSnapshot> Probes { get; } = probes;
 
+            /// <summary>What the book is called when no one file's album tag says it: discs joined under the name they share.</summary>
+            public string? Title { get; set; }
+
             public string TitleKey => FileUtils.NormalizeComparisonValue(First(p => p.Album));
             public string AuthorKey => FileUtils.NormalizeComparisonValue(First(p => p.AlbumArtist ?? p.Artist));
 
@@ -207,7 +210,7 @@ namespace Listenarr.Infrastructure.FoundBooks.Scanning
                 .ToList();
 
             var hint = FolderHint(bookFolder, root, semantics, ordered.FirstOrDefault().File?.Path);
-            var title = TidyTitle(cluster.First(p => p.Album)) ?? hint.Title;
+            var title = cluster.Title ?? TidyTitle(cluster.First(p => p.Album)) ?? hint.Title;
             var author = cluster.First(p => p.AlbumArtist) ?? cluster.First(p => p.Artist) ?? hint.Author;
             var series = cluster.First(p => p.Series) ?? hint.Series;
             var position = cluster.First(p => p.SeriesPosition) ?? hint.Position;

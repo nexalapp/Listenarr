@@ -160,7 +160,9 @@ namespace Listenarr.Api.Features.FoundBooks
 
             var row = await matches.SetMatchAsync(
                 id,
-                new FoundBookMatchChoice(request.Asin, request.Title, request.Author, request.Source, request.ImageUrl, request.Confidence),
+                new FoundBookMatchChoice(
+                    request.Asin, request.Title, request.Author, request.Source, request.ImageUrl, request.Confidence,
+                    request.RuntimeSeconds, request.Narrators),
                 cancellationToken);
             return row == null ? NotFound() : Ok(FoundBookDto.From(row));
         }
@@ -261,7 +263,9 @@ namespace Listenarr.Api.Features.FoundBooks
         string? Author,
         string? Source,
         string? ImageUrl,
-        double? Confidence);
+        double? Confidence,
+        int? RuntimeSeconds = null,
+        IReadOnlyList<string>? Narrators = null);
 
     public sealed record FoundBookListenResponse(
         string? Title,
@@ -314,6 +318,11 @@ namespace Listenarr.Api.Features.FoundBooks
         string? MatchSource,
         string? MatchImageUrl,
         double? MatchConfidence,
+        int? MatchRuntimeSeconds,
+        IReadOnlyList<string> MatchNarrators,
+        double? IdentityConfidence,
+        string? IdentityStanding,
+        IReadOnlyList<FoundBookCheckDto> IdentityChecks,
         string? HeardTitle,
         string? HeardAuthor,
         string? HeardNarrator,
@@ -361,6 +370,11 @@ namespace Listenarr.Api.Features.FoundBooks
             row.MatchSource,
             row.MatchImageUrl,
             row.MatchConfidence,
+            row.MatchRuntimeSeconds,
+            FoundBookIdentityService.SplitNames(row.MatchNarrators),
+            row.IdentityConfidence,
+            row.IdentityStanding,
+            FoundBookIdentityService.Checks(row.IdentityChecksJson),
             row.HeardTitle,
             row.HeardAuthor,
             row.HeardNarrator,

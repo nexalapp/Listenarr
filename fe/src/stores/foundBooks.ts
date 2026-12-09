@@ -90,6 +90,22 @@ export function persistedMatch(item: FoundBook): SearchResult {
   } as SearchResult
 }
 
+/** The edition's published length in seconds, or null when the catalogue gives none. */
+export function matchRuntimeSeconds(result: SearchResult): number | null {
+  const seconds = result.runtime ?? (result.lengthMinutes ? result.lengthMinutes * 60 : null)
+  return seconds && seconds > 0 ? Math.round(seconds) : null
+}
+
+/** Who the edition says reads it. */
+export function matchNarrators(result: SearchResult): string[] {
+  const named = (result.narrators ?? []).map((n) => n.name?.trim() ?? '').filter(Boolean)
+  if (named.length > 0) return named
+  return (result.narrator ?? '')
+    .split(',')
+    .map((name) => name.trim())
+    .filter(Boolean)
+}
+
 export function folderName(path: string): string {
   const parts = path.replace(/\\/g, '/').split('/').filter(Boolean)
   return parts[parts.length - 1] ?? path
@@ -197,6 +213,11 @@ export const useFoundBooksStore = defineStore('foundBooks', () => {
             matchSource: book.matchSource,
             matchImageUrl: book.matchImageUrl,
             matchConfidence: book.matchConfidence,
+            matchRuntimeSeconds: book.matchRuntimeSeconds,
+            matchNarrators: book.matchNarrators,
+            identityConfidence: book.identityConfidence,
+            identityStanding: book.identityStanding,
+            identityChecks: book.identityChecks,
           }
         : item,
     )
@@ -362,6 +383,9 @@ export const useFoundBooksStore = defineStore('foundBooks', () => {
         source: result.metadataSource ?? null,
         imageUrl: result.imageUrl ?? null,
         confidence,
+        // What the edition claims, so the server can hold the files against it.
+        runtimeSeconds: matchRuntimeSeconds(result),
+        narrators: matchNarrators(result),
       })
       mergeMatchFields(book)
     } catch (e) {

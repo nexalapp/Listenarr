@@ -150,6 +150,8 @@ public class SqliteMigrationSchemaTests : BaseTests
         "20261206184427_AddReleaseIndexAsks";
     private const string NzbKingSwitchAndLastAskedAtMigrationId =
         "20261206202027_AddNzbKingSwitchAndLastAskedAt";
+    private const string FoundBookIdentityMigrationId =
+        "20261209165544_AddFoundBookIdentity";
 
     private static (SqliteConnection Connection, ListenArrDbContext Context)
         CreateMigratedSqliteContext()
@@ -324,7 +326,8 @@ public class SqliteMigrationSchemaTests : BaseTests
                 NzbKingRefusingSinceMigrationId,
                 GateImportOnCompletenessMigrationId,
                 ReleaseIndexAsksMigrationId,
-                NzbKingSwitchAndLastAskedAtMigrationId
+                NzbKingSwitchAndLastAskedAtMigrationId,
+                FoundBookIdentityMigrationId
             ],
             postCanary);
         Assert.Contains("20251124102000_AddMoveJobSourcePath", applied);

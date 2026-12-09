@@ -47,6 +47,9 @@ namespace Listenarr.Application.FoundBooks.Contracts
     public interface IFoundBookCatalogueMatcher
     {
         Task<FoundBookCatalogueMatch?> MatchAsync(FoundBook row, CancellationToken cancellationToken = default);
+
+        /// <summary>What the catalogue holds for one edition, or null when it did not answer.</summary>
+        Task<AudibleBookMetadata?> FetchAsync(string asin, CancellationToken cancellationToken = default);
     }
 
     public sealed record FoundBookImportOutcome(bool Success, int ImportedCount, int TotalCount, string? Error);

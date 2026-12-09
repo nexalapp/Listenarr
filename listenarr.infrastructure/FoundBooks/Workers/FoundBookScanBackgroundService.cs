@@ -192,6 +192,17 @@ namespace Listenarr.Infrastructure.FoundBooks.Workers
                             identified.Considered);
                     }
 
+                    // After the match and before the add: every row is held against its
+                    // match again, so a file set that changed, a match the pass above just
+                    // made and a judge that has learned something all show at once.
+                    var rejudged = await scope.ServiceProvider
+                        .GetRequiredService<IFoundBookIdentityService>()
+                        .RejudgeAllAsync(cancellationToken);
+                    if (rejudged > 0)
+                    {
+                        logger.LogInformation("Found-book identity: {Changed} row(s) judged differently", rejudged);
+                    }
+
                     var auto = await scope.ServiceProvider
                         .GetRequiredService<IFoundBookAutoAddService>()
                         .RunAsync(cancellationToken);

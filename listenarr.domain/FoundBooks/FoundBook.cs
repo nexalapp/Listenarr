@@ -214,6 +214,32 @@ namespace Listenarr.Domain.FoundBooks
         /// <summary>How sure the match is, 0–1, as judged by whoever chose it.</summary>
         public double? MatchConfidence { get; set; }
 
+        /// <summary>
+        /// What the matched edition says it runs to, kept so the files' length can be held
+        /// against it without asking the catalogue again. Null is not yet asked; zero is
+        /// asked and the catalogue gives none, so the question is not put on every scan.
+        /// </summary>
+        public int? MatchRuntimeSeconds { get; set; }
+
+        /// <summary>Who the matched edition says reads it, "; " between names.</summary>
+        [MaxLength(500)]
+        public string? MatchNarrators { get; set; }
+
+        /// <summary>
+        /// How sure the match is once every check has been counted, 0–1; null without a
+        /// match. Decided by <see cref="FoundBookIdentityJudge"/> and nowhere else.
+        /// <see cref="MatchConfidence"/> is a different thing: how the match was arrived
+        /// at, which the automatic match reads to know its own work.
+        /// </summary>
+        public double? IdentityConfidence { get; set; }
+
+        /// <summary>The word for it, as <see cref="FoundBookStandingNames"/> spells it. Text, not an enum mapping, so a renamed member cannot orphan a row.</summary>
+        [MaxLength(24)]
+        public string? IdentityStanding { get; set; }
+
+        /// <summary>The checks behind the confidence, as JSON: key, outcome, a sentence.</summary>
+        public string? IdentityChecksJson { get; set; }
+
         /// <summary>What the narrator said in the opening credits, when someone asked to listen.</summary>
         [MaxLength(500)]
         public string? HeardTitle { get; set; }
@@ -227,6 +253,14 @@ namespace Listenarr.Domain.FoundBooks
         public string? HeardTranscript { get; set; }
 
         public DateTime? HeardAt { get; set; }
+
+        /// <summary>
+        /// What was listened to and with which ears: the lengths of the files heard, the
+        /// model, the listening version. A row whose files or model have changed since is
+        /// listened to again; one that has not is never asked twice.
+        /// </summary>
+        [MaxLength(200)]
+        public string? HeardIdentity { get; set; }
 
         /// <summary>
         /// When the row entered <see cref="FoundBookState.Importing"/>. Null in every

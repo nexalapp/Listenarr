@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using System.Text.RegularExpressions;
 using Listenarr.Domain.Common;
 
 namespace Listenarr.Infrastructure.FoundBooks.Scanning
@@ -69,6 +70,63 @@ namespace Listenarr.Infrastructure.FoundBooks.Scanning
                 {
                     whole.Audio.AddRange(part.Audio);
                     clusters.Remove(part);
+                }
+            }
+        }
+
+        // "The Light Fantastic disc 5", "Gone Tomorrow [Disc 1]", "Dune - CD 12"
+        private static readonly Regex DiscMarker = new(
+            @"[\s\-_,:(\[]*\b(?:disc|disk|cd)\s*\.?\s*(?<disc>\d{1,3})\s*[)\]]?\s*$",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        /// <summary>
+        /// Albums in one directory that differ only by the disc they name are the discs
+        /// of one book. "The Light Fantastic" sat in the watch folder as six rows of
+        /// twelve tracks, "disc 2" to "disc 7", each offered as the whole book at an
+        /// hour against the catalogue's seven and three quarters.
+        ///
+        /// Only a disc marker counts. "Part 2" and "Book 2" name other books as often as
+        /// they name a half, and a volume number is how a series is told apart. Two
+        /// clusters claiming the same disc are left alone: that is two copies, or two
+        /// books, and either way not a run of discs. An album with no marker beside its
+        /// own discs is taken for the first of them, which is how a first disc is
+        /// commonly tagged.
+        /// </summary>
+        private static void MergeDiscs(List<Cluster> clusters, FileSystemPathSemantics semantics)
+        {
+            var sets = clusters
+                .Where(cluster => cluster.TitleKey.Length > 0)
+                .Select(cluster => (Cluster: cluster, Album: cluster.First(p => p.Album) ?? string.Empty))
+                .Select(pair => (pair.Cluster, pair.Album, Marker: DiscMarker.Match(pair.Album)))
+                .GroupBy(entry => entry.Cluster.Audio[0].Directory, semantics.Comparer)
+                .SelectMany(directory => directory
+                    .GroupBy(
+                        entry => FileUtils.NormalizeComparisonValue(entry.Marker.Success ? entry.Album[..entry.Marker.Index] : entry.Album),
+                        StringComparer.Ordinal)
+                    .Select(set => set.ToList()))
+                .Where(set => set.Count > 1 && set[0].Cluster.TitleKey.Length > 0)
+                .ToList();
+
+            foreach (var set in sets)
+            {
+                var discs = set.Select(entry => entry.Marker.Success ? int.Parse(entry.Marker.Groups["disc"].Value) : (int?)null).ToList();
+                var marked = discs.Where(disc => disc.HasValue).ToList();
+                if (marked.Count == 0
+                    || marked.Distinct().Count() != marked.Count
+                    || discs.Count(disc => disc is null) > 1
+                    || set.Any(entry => !AuthorsCompatible(set[0].Cluster.AuthorKey, entry.Cluster.AuthorKey)))
+                {
+                    continue;
+                }
+
+                var ordered = set.OrderBy(entry => entry.Marker.Success ? int.Parse(entry.Marker.Groups["disc"].Value) : 0).ToList();
+                var whole = ordered[0].Cluster;
+                var named = ordered.First(entry => entry.Marker.Success);
+                whole.Title = TidyTitle(named.Album[..named.Marker.Index].Trim());
+                foreach (var disc in ordered.Skip(1))
+                {
+                    whole.Audio.AddRange(disc.Cluster.Audio);
+                    clusters.Remove(disc.Cluster);
                 }
             }
         }

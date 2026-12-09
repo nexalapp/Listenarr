@@ -90,14 +90,12 @@
           <PhSpinner class="ph-spin" :size="13" /> Searching…
         </div>
         <template v-else-if="match.selectedMatch">
-          <div class="fr-status" :class="label === 'matched' ? 'good' : 'warn'">
-            <span class="fr-badge" :class="label === 'matched' ? 'good' : 'warn'">{{
-              label === 'matched' ? '✓' : '?'
-            }}</span>
-            {{ label === 'matched' ? 'Matched' : 'Low confidence' }}
+          <div class="fr-status" :class="standing.tone">
+            <span class="fr-badge" :class="standing.tone">{{ standing.mark }}</span>
+            {{ standing.word }}
           </div>
           <div class="fr-status-sub">
-            <template v-if="label === 'matched'"
+            <template v-if="standing.tone === 'good'"
               >{{ sourceLabel }}{{ pct }} confidence</template
             >
             <template v-else
@@ -107,6 +105,24 @@
               · {{ pct }}</template
             >
           </div>
+          <ul
+            v-if="checks.length"
+            class="fr-checks"
+            aria-label="What the match was checked against"
+          >
+            <li
+              v-for="check in checks"
+              :key="check.key"
+              :class="check.outcome"
+              :title="check.detail"
+            >
+              <span aria-hidden="true">{{
+                check.outcome === 'agrees' ? '✓' : check.outcome === 'disagrees' ? '✗' : '–'
+              }}</span>
+              {{ checkLabel(check.key) }}
+            </li>
+          </ul>
+          <div v-if="concern" class="fr-status-sub fr-concern">{{ concern }}</div>
         </template>
         <template v-else>
           <div class="fr-status bad">
@@ -177,7 +193,7 @@
           type="button"
           class="fr-btn"
           :class="
-            label === 'matched' && ready
+            standing.tone === 'good' && ready
               ? 'primary'
               : ready && match.selectedMatch
                 ? 'outline-blue'
@@ -193,7 +209,13 @@
         <button
           type="button"
           class="fr-btn"
-          :class="!match.selectedMatch && ready ? 'primary' : label === 'low' ? 'amber' : 'outline'"
+          :class="
+            !match.selectedMatch && ready
+              ? 'primary'
+              : match.selectedMatch && standing.tone !== 'good'
+                ? 'amber'
+                : 'outline'
+          "
           :disabled="match.busy"
           @click="emit('fix', item.id)"
         >
@@ -301,7 +323,7 @@ import { useToast } from '@/services/toastService'
 import { getPlaceholderUrl } from '@/utils/placeholder'
 import { clock, confidenceLabel } from '@/utils/foundBookMatch'
 import { folderName, isReady, useFoundBooksStore } from '@/stores/foundBooks'
-import type { FoundBook } from '@/types'
+import type { FoundBook, FoundBookCheck } from '@/types'
 
 const props = defineProps<{ item: FoundBook; canImportInto: boolean }>()
 const emit = defineEmits<{ add: [id: number]; fix: [id: number]; discard: [id: number] }>()
@@ -334,7 +356,57 @@ const ready = computed(() => isReady(props.item))
 const label = computed(() =>
   confidenceLabel(match.value.selectedMatch ? match.value.confidence : null),
 )
-const pct = computed(() => `${Math.round((match.value.confidence ?? 0) * 100)}%`)
+/**
+ * The server's verdict on the match once it has one: every check counted, not only
+ * the names. Until the row has been judged - the moment after a match is picked
+ * here - the browser's own estimate from the names stands in.
+ */
+const judged = computed(
+  () => !!props.item.identityStanding && props.item.identityStanding !== 'unmatched',
+)
+const pct = computed(() => {
+  const confidence = judged.value ? props.item.identityConfidence : match.value.confidence
+  return `${Math.round((confidence ?? 0) * 100)}%`
+})
+const standing = computed<{ tone: 'good' | 'warn' | 'bad'; mark: string; word: string }>(() => {
+  if (!judged.value) {
+    return label.value === 'matched'
+      ? { tone: 'good', mark: '✓', word: 'Matched' }
+      : { tone: 'warn', mark: '?', word: 'Low confidence' }
+  }
+  switch (props.item.identityStanding) {
+    case 'confirmed':
+      return { tone: 'good', mark: '✓', word: 'Confirmed' }
+    case 'likely':
+      return { tone: 'good', mark: '✓', word: 'Matched' }
+    case 'different-book':
+      return { tone: 'bad', mark: '!', word: 'Different book' }
+    default:
+      return { tone: 'warn', mark: '?', word: 'Unconfirmed' }
+  }
+})
+const checks = computed<FoundBookCheck[]>(() =>
+  judged.value ? (props.item.identityChecks ?? []) : [],
+)
+/** The first thing that disagrees, said in full: what was heard before anything else. */
+const concern = computed(() => {
+  const disagreeing = checks.value.filter((check) => check.outcome === 'disagrees')
+  return (disagreeing.find((check) => check.key === 'heard') ?? disagreeing[0])?.detail ?? null
+})
+function checkLabel(key: string): string {
+  switch (key) {
+    case 'names':
+      return 'Names'
+    case 'length':
+      return 'Length'
+    case 'heard':
+      return 'Heard'
+    case 'narrator':
+      return 'Narrator'
+    default:
+      return key
+  }
+}
 
 /**
  * Which catalogue this match came from, when that is known.
@@ -644,6 +716,33 @@ onBeforeUnmount(() => document.removeEventListener('click', closeMenu))
 .fr-status-sub {
   font-size: 12px;
   color: #79828c;
+}
+
+.fr-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 11.5px;
+  color: #69727c;
+}
+
+.fr-checks li {
+  cursor: help;
+}
+
+.fr-checks li.agrees {
+  color: #8fd39f;
+}
+
+.fr-checks li.disagrees {
+  color: #e08c6a;
+}
+
+.fr-concern {
+  color: #e08c6a;
 }
 
 .fr-status-sub.mono {

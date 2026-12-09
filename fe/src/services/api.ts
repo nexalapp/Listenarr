@@ -1385,6 +1385,8 @@ class ApiService {
       source?: string | null
       imageUrl?: string | null
       confidence?: number | null
+      runtimeSeconds?: number | null
+      narrators?: string[]
     },
   ): Promise<FoundBook> {
     return this.request<FoundBook>(`/found/${id}/match`, {
