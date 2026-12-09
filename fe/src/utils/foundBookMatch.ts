@@ -86,11 +86,16 @@ export function confidenceLabel(confidence: number | null): 'matched' | 'low' | 
 }
 
 function normalize(value?: string | null): string {
-  return (value ?? '')
-    .toLowerCase()
-    .replace(/[([{].*?(unabridged|abridged).*?[)\]}]/g, ' ')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim()
+  return (
+    (value ?? '')
+      .toLowerCase()
+      .replace(/[([{].*?(unabridged|abridged).*?[)\]}]/g, ' ')
+      // An apostrophe is part of its word: "Hells Faire" on the files and "Hell's
+      // Faire" in the catalogue are one title, and splitting on it made them two.
+      .replace(/['’`]/g, '')
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim()
+  )
 }
 
 function tokenOverlap(a: string, b: string): number {

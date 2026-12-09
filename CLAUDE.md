@@ -737,6 +737,27 @@ which numbering alone never could, and prose that stops mid-clause makes the row
 That last has no way round it on the page yet - a wrong "cut off" needs an accept, as the audit
 has.
 
+**The catalogue is asked for a found book several ways, because a tag is not a title.** On
+2026-12-09 the automatic match considered 122 rows and matched none, and had been matching none
+or one of sixty for days. Three causes, all measured. The tag was asked for word for word:
+"DW07 - Pyramids" finds nothing and "Pyramids" finds the book, and the same goes for "Jack Reacher
+#18.5 - Not a Drill (2014)", "The Lost Power [MP3]" and a subtitle the catalogue files elsewhere.
+The author tag was trusted: "Read by Dick Hill" is the reader, and "David Weber & John Ringo" as
+one name is an author the catalogue has never heard of. And only rows the scan called complete
+were matched at all, which left every "unverified" row - most of a watch folder - to whoever
+opened the page. `FoundBookSearchTerms` asks the tag as it stands, then with its notes, its shelf
+label and its subtitle taken off a piece at a time, then what the recording said; a shorter
+question only finds more candidates, and whether one is the book is still settled by title,
+author, length and what was heard - which is why "Fahrenheit 451 - A Novel" is safe. A code with
+no separator comes off only when zero-padded ("SF-06 The Doomsday Key", not "MI5 and Me"). Rows
+are remembered by what they were asked by (`FoundBookMatchMemory`), twenty new ones a pass, so a
+row the catalogue cannot place costs one question rather than one an hour - that pass runs
+inside the scan and was holding it for twenty-four minutes. A match somebody chose is never
+asked about again: only this matcher's own nearest guess is. Search results carry no runtime, so
+editions are told apart by reading the first four full records. Do not rewrite `DetectedTitle`
+to strip labels - the row should show what the files say, and the label is how a person
+recognises the rip.
+
 **A release check asks the own index first, and "automatic search" does not keep an indexer
 out of it.** The check that marks a suggested book Found asks every indexer with
 *interactive* search on (`GetEnabledAsync(isAutomaticSearch: false)`); the automatic switch

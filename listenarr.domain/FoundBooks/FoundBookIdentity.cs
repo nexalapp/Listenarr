@@ -239,7 +239,10 @@ namespace Listenarr.Domain.FoundBooks
 
             var titleAgrees = AudioIdentityMatcher.SameTitle(claim.Title, evidence.Title)
                 || AudioIdentityMatcher.SameTitle(evidence.Title, claim.Title);
-            var authorNamed = !string.IsNullOrWhiteSpace(evidence.Author);
+            // "Read by Dick Hill" in the author tag names the reader. It is not an author
+            // to hold against the edition's, and saying the files are "by Read by Dick
+            // Hill" is not a sentence.
+            var authorNamed = !string.IsNullOrWhiteSpace(evidence.Author) && !FoundBookSearchTerms.IsReaderCredit(evidence.Author);
             var authorAgrees = authorNamed && claim.Authors.Any(author => FileUtils.ValuesOverlap(author, evidence.Author));
             var called = authorNamed ? $"\"{evidence.Title}\" by {evidence.Author}" : $"\"{evidence.Title}\"";
 

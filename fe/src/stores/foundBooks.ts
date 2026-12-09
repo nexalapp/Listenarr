@@ -348,6 +348,12 @@ export const useFoundBooksStore = defineStore('foundBooks', () => {
         LOOKUP_CAP,
       )
       const results = await apiService.advancedSearch(params)
+      // The tags led nowhere - "DW07 - Pyramids" is nobody's title - but the row has
+      // been listened to, and what the recording calls itself is worth asking by.
+      if (!fromCredits && results.length === 0 && item.heardTitle) {
+        await lookup(item, true)
+        return
+      }
       // ASIN results are authoritative; otherwise prefer the author the files name.
       const best = params.asin
         ? (results[0] ?? null)

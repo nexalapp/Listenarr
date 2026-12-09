@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using Listenarr.Application.FoundBooks.Services;
+using Listenarr.Domain.Audiobooks.Audit;
 using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Application.FoundBooks
@@ -29,24 +30,18 @@ namespace Listenarr.Tests.Features.Application.FoundBooks
     [Trait("Category", "FoundBooks")]
     public sealed class FoundBookEditionChoiceTests : BaseTests
     {
-        private static MetadataSearchResult Edition(string asin, int minutes, string narrator) => new()
-        {
-            Asin = asin,
-            Title = "Ender's Shadow",
-            Author = "Orson Scott Card",
-            Runtime = minutes,
-            Narrator = narrator
-        };
+        private static EditionCandidate Edition(string asin, int minutes, params string[] narrators) =>
+            new(asin, "Ender's Shadow", narrators, null, minutes);
 
-        private static readonly MetadataSearchResult Unabridged = Edition("B002V5CVQW", 942, "Scott Brick, Gabrielle de Cuir");
-        private static readonly MetadataSearchResult Abridged = Edition("B0000547HR", 374, "Michael Gross");
+        private static readonly EditionCandidate Unabridged = Edition("B002V5CVQW", 942, "Scott Brick", "Gabrielle de Cuir");
+        private static readonly EditionCandidate Abridged = Edition("B0000547HR", 374, "Michael Gross");
 
         [Fact]
         public void TheEditionTheFilesRunTo_IsChosen_NotTheFirstThatAgreesOnTheTitle()
         {
             var chosen = FoundBookCatalogueMatcher.ChooseEdition([Unabridged, Abridged], 386 * 60, null);
 
-            Assert.Same(Abridged, chosen);
+            Assert.Equal(Abridged.Id, chosen);
         }
 
         [Fact]
@@ -54,7 +49,7 @@ namespace Listenarr.Tests.Features.Application.FoundBooks
         {
             var another = Edition("B00ANOTHER1", 380, "Stefan Rudnicki");
 
-            Assert.Same(another, FoundBookCatalogueMatcher.ChooseEdition([Unabridged, Abridged, another], 386 * 60, "Stefan Rudnicki"));
+            Assert.Equal(another.Id, FoundBookCatalogueMatcher.ChooseEdition([Unabridged, Abridged, another], 386 * 60, "Stefan Rudnicki"));
             Assert.Null(FoundBookCatalogueMatcher.ChooseEdition([Unabridged, Abridged, another], 386 * 60, null));
         }
 

@@ -94,6 +94,24 @@ describe('found book match confidence', () => {
   })
 })
 
+describe('a title spelled a little differently', () => {
+  it('treats an apostrophe as part of its word', () => {
+    // "Hells Faire" on the files, "Hell's Faire" in the catalogue: 53% before, with
+    // the author right and the runtime within a minute.
+    const files = book({
+      title: 'Hells Faire',
+      author: 'John Ringo',
+      totalDurationSeconds: 10 * 3600 + 52 * 60,
+    })
+    const edition = result({
+      title: "Hell's Faire",
+      authors: [{ name: 'John Ringo' }],
+      runtime: 10 * 3600 + 52 * 60,
+    })
+    expect(matchConfidence(edition, files)).toBe(1)
+  })
+})
+
 describe('choosing among editions of one book', () => {
   // The catalogue's lengths for Ender's Shadow; the files run 386 minutes.
   const unabridged = {

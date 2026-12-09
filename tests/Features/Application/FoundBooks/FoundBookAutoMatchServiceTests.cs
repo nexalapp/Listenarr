@@ -154,6 +154,54 @@ namespace Listenarr.Tests.Features.Application.FoundBooks
         }
 
         [Fact]
+        public async Task ARowNotYetCalledComplete_IsMatchedAllTheSame()
+        {
+            // What a book is and whether it is whole are separate questions. Matching only
+            // complete rows left every "unverified" one - most of a watch folder - unmatched.
+            var row = await GivenRow(title: "Fearless");
+            await _repository.UpdateAsync(row.Id, r => r.Completeness = FoundBookCompleteness.Unknown);
+            _matcher.Setup(m => m.MatchAsync(It.IsAny<FoundBook>(), It.IsAny<CancellationToken>())).ReturnsAsync(Match("B00ABCDEF1", high: true));
+
+            var summary = await BuildService().RunAsync();
+
+            Assert.Equal(1, summary.Matched);
+            Assert.Equal("B00ABCDEF1", (await _repository.GetAsync(row.Id))!.MatchAsin);
+        }
+
+        [Fact]
+        public async Task ARowTheCatalogueCouldNotPlace_IsNotAskedAboutAgain_UntilThereIsSomethingNewToAskBy()
+        {
+            var row = await GivenRow();
+            _matcher.Setup(m => m.MatchAsync(It.IsAny<FoundBook>(), It.IsAny<CancellationToken>())).ReturnsAsync((FoundBookCatalogueMatch?)null);
+            var memory = new FoundBookMatchMemory();
+            FoundBookAutoMatchService Service() => new(_repository, _matcher.Object, _matches.Object, NullLogger<FoundBookAutoMatchService>.Instance, memory);
+
+            await Service().RunAsync();
+            await Service().RunAsync();
+            await Service().RunAsync();
+
+            _matcher.Verify(m => m.MatchAsync(It.IsAny<FoundBook>(), It.IsAny<CancellationToken>()), Times.Once);
+
+            // The listener has been: the next pass has credits to ask by.
+            await _repository.UpdateAsync(row.Id, r => r.HeardTitle = "Fearless");
+            await Service().RunAsync();
+
+            _matcher.Verify(m => m.MatchAsync(It.IsAny<FoundBook>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+        }
+
+        [Fact]
+        public async Task AMatchSomebodyChose_IsNotAskedAbout()
+        {
+            // Neither this matcher's sure answer nor its nearest guess: the page's, or a person's.
+            await GivenRow(matchAsin: "B00CHOSEN01", matchConfidence: 0.53);
+
+            var summary = await BuildService().RunAsync();
+
+            Assert.Equal(0, summary.Considered);
+            _matcher.Verify(m => m.MatchAsync(It.IsAny<FoundBook>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
         public async Task SureMatchAlreadyOnTheRow_IsLeftAlone()
         {
             await GivenRow(matchAsin: "B00CHOSEN01", matchConfidence: 1.0);

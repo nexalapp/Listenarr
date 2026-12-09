@@ -157,6 +157,19 @@ namespace Listenarr.Tests.Features.Domain.FoundBooks
         }
 
         [Fact]
+        public void ALabelInFrontOfTheTitle_AndTheReaderInTheAuthorsPlace_AreNotHeldAgainstTheMatch()
+        {
+            // "NYPD Negotiators #03 - Lockdown (2024)", author tag "Read by Meghan Kelly".
+            var verdict = FoundBookIdentityJudge.Judge(
+                Files("NYPD Negotiators #03 - Lockdown (2024)", "Read by Meghan Kelly", 36000),
+                new FoundBookClaim("B0CXLOCKDN", "Lockdown", ["Sara Driscoll"], ["Meghan Kelly"], 36000));
+
+            var names = Check(verdict, FoundBookCheckKeys.Names);
+            Assert.Equal(FoundBookCheckOutcome.Agrees, names.Outcome);
+            Assert.DoesNotContain("Read by", names.Detail);
+        }
+
+        [Fact]
         public void TheEditionsOwnAsinInTheTags_IsNearlyEnoughByItself()
         {
             var verdict = FoundBookIdentityJudge.Judge(

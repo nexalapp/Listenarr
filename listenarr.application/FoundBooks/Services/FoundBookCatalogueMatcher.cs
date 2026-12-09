@@ -32,6 +32,9 @@ namespace Listenarr.Application.FoundBooks.Services
     {
         private const int CandidateLimit = 10;
 
+        /// <summary>How many recordings of one title are read to tell them apart. Each is a catalogue lookup.</summary>
+        private const int EditionsRead = 4;
+
         public async Task<FoundBookCatalogueMatch?> MatchAsync(FoundBook row, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(row);
@@ -57,23 +60,34 @@ namespace Listenarr.Application.FoundBooks.Services
                 }
             }
 
-            // The tags first; what the narrator said second. A heard title is a fallback
-            // because whisper mishears names, but it beats a folder called by a hash.
-            var fromTags = await MatchByNameAsync(row.DetectedTitle, row.DetectedAuthor, row, sources, region, cancellationToken);
-            if (fromTags is { HighConfidence: true } || string.IsNullOrWhiteSpace(row.HeardTitle))
+            // The tags as they stand, then with what is plainly not the title taken off,
+            // then what the recording said. The first answer that agrees on title and
+            // author is the match; failing one, the nearest thing the most literal
+            // question found, which is what a person is shown to choose from.
+            FoundBookCatalogueMatch? nearest = null;
+            foreach (var term in FoundBookSearchTerms.For(row.DetectedTitle, row.DetectedAuthor, row.HeardTitle, row.HeardAuthor))
             {
-                return fromTags;
+                cancellationToken.ThrowIfCancellationRequested();
+                var match = await MatchByNameAsync(term.Title, term.Author, row, sources, region, cancellationToken);
+                if (match == null)
+                {
+                    continue;
+                }
+
+                if (term.FromCredits)
+                {
+                    match = match with { Reason = match.Reason + " (from the spoken credits)" };
+                }
+
+                if (match.HighConfidence)
+                {
+                    return match;
+                }
+
+                nearest ??= match;
             }
 
-            var fromEar = await MatchByNameAsync(row.HeardTitle, row.HeardAuthor ?? row.DetectedAuthor, row, sources, region, cancellationToken);
-            if (fromEar == null)
-            {
-                return fromTags;
-            }
-
-            return fromEar.HighConfidence || fromTags == null
-                ? fromEar with { Reason = fromEar.Reason + " (from the spoken credits)" }
-                : fromTags;
+            return nearest;
         }
 
         /// <summary>
@@ -91,8 +105,8 @@ namespace Listenarr.Application.FoundBooks.Services
         /// refuses far more often than it chooses.
         /// </para>
         /// </summary>
-        internal static MetadataSearchResult? ChooseEdition(
-            IReadOnlyList<MetadataSearchResult> editions,
+        internal static string? ChooseEdition(
+            IReadOnlyList<EditionCandidate> editions,
             double fileSeconds,
             string? heardNarrator)
         {
@@ -101,20 +115,9 @@ namespace Listenarr.Application.FoundBooks.Services
                 return null;
             }
 
-            var candidates = editions
-                .Where(edition => !string.IsNullOrWhiteSpace(edition.Asin))
-                .Select(edition => new EditionCandidate(
-                    edition.Asin!,
-                    edition.Title,
-                    [.. (edition.Narrator ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)],
-                    edition.Publisher,
-                    edition.Runtime))
-                .ToList();
             var heard = string.IsNullOrWhiteSpace(heardNarrator) ? null : new[] { heardNarrator };
-            var judged = EditionMatch.Judge(fileSeconds / 60.0, null, candidates, heard);
-            return judged is { Outcome: EditionMatchOutcome.OtherEdition, Best: { } best }
-                ? editions.First(edition => string.Equals(edition.Asin, best.Id, StringComparison.OrdinalIgnoreCase))
-                : null;
+            var judged = EditionMatch.Judge(fileSeconds / 60.0, null, editions, heard);
+            return judged is { Outcome: EditionMatchOutcome.OtherEdition, Best: { } best } ? best.Id : null;
         }
 
         public async Task<AudibleBookMetadata?> FetchAsync(string asin, CancellationToken cancellationToken = default)
@@ -158,12 +161,12 @@ namespace Listenarr.Application.FoundBooks.Services
 
             var authorKey = FileUtils.NormalizeComparisonValue(author);
             var editions = results.Where(r =>
-                string.Equals(FoundBookLibraryMatcher.TitleKey(r.Title), titleKey, StringComparison.Ordinal)
+                !string.IsNullOrWhiteSpace(r.Asin)
+                && string.Equals(FoundBookLibraryMatcher.TitleKey(r.Title), titleKey, StringComparison.Ordinal)
                 && (authorKey.Length == 0
                     || FoundBookLibraryMatcher.AuthorsAgree(FileUtils.NormalizeComparisonValue(r.Author), authorKey)))
                 .ToList();
-            var exact = ChooseEdition(editions, row.TotalDurationSeconds, row.HeardNarrator) ?? editions.FirstOrDefault();
-            var candidate = exact ?? results.FirstOrDefault();
+            var candidate = editions.FirstOrDefault() ?? results.FirstOrDefault();
             if (candidate == null || string.IsNullOrWhiteSpace(candidate.Asin))
             {
                 return null;
@@ -171,6 +174,38 @@ namespace Listenarr.Application.FoundBooks.Services
 
             cancellationToken.ThrowIfCancellationRequested();
             var (metadata, metadataSource) = await metadataCoordinator.FetchMetadataAsync(candidate.Asin, sources, null, region);
+
+            // Several entries with this title by this author are several recordings of
+            // it. A search result does not say how long each runs - only the full record
+            // does - so the first few are read, and the one the files run to is taken.
+            if (editions.Count > 1 && row.TotalDurationSeconds > 0)
+            {
+                var read = new List<(AudibleBookMetadata Metadata, string? Source)>();
+                if (metadata != null)
+                {
+                    read.Add((metadata, metadataSource));
+                }
+
+                foreach (var edition in editions.Skip(1).Take(EditionsRead - 1))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var (other, otherSource) = await metadataCoordinator.FetchMetadataAsync(edition.Asin!, sources, null, region);
+                    if (other != null)
+                    {
+                        read.Add((other, otherSource));
+                    }
+                }
+
+                var chosen = ChooseEdition(
+                    [.. read.Select(r => new EditionCandidate(r.Metadata.Asin ?? string.Empty, r.Metadata.Title, r.Metadata.Narrators ?? [], r.Metadata.Publisher, r.Metadata.Runtime))],
+                    row.TotalDurationSeconds,
+                    row.HeardNarrator);
+                if (chosen != null)
+                {
+                    (metadata, metadataSource) = read.First(r => string.Equals(r.Metadata.Asin, chosen, StringComparison.OrdinalIgnoreCase));
+                }
+            }
+
             if (metadata == null)
             {
                 return null;
@@ -178,13 +213,13 @@ namespace Listenarr.Application.FoundBooks.Services
 
             // A title-only exact match with no author on either side is not beyond doubt:
             // there is more than one "Us".
-            var high = exact != null && authorKey.Length > 0;
+            var high = editions.Count > 0 && authorKey.Length > 0;
             return new FoundBookCatalogueMatch(
                 metadata,
                 high,
                 high
-                    ? $"Title and author agree with {candidate.Asin}."
-                    : $"Nearest catalogue result is {candidate.Asin}; not exact.",
+                    ? $"Title and author agree with {metadata.Asin}."
+                    : $"Nearest catalogue result is {metadata.Asin}; not exact.",
                 metadata.Source ?? metadataSource);
         }
     }

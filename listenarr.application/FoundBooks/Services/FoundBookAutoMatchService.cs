@@ -38,8 +38,20 @@ namespace Listenarr.Application.FoundBooks.Services
         IFoundBookRepository repository,
         IFoundBookCatalogueMatcher matcher,
         IFoundBookMatchService matches,
-        ILogger<FoundBookAutoMatchService> logger) : IFoundBookAutoMatchService
+        ILogger<FoundBookAutoMatchService> logger,
+        FoundBookMatchMemory? memory = null) : IFoundBookAutoMatchService
     {
+        private readonly FoundBookMatchMemory _memory = memory ?? new FoundBookMatchMemory();
+
+        /// <summary>
+        /// How many rows not yet asked about are put to the catalogue in one pass. A
+        /// question that finds nothing can take half a minute to say so, and this pass
+        /// runs inside the scan: a few hundred new rows asked at once held it for
+        /// twenty-four minutes on 2026-12-09. The rest are asked on later passes, and
+        /// each row again as soon as it has been listened to.
+        /// </summary>
+        public const int AskedPerPass = 20;
+
         /// <summary>The confidence written for a match the matcher calls beyond doubt.</summary>
         public const double SureConfidence = 1.0;
 
@@ -58,7 +70,11 @@ namespace Listenarr.Application.FoundBooks.Services
             var notes = new List<string>();
             var all = await repository.GetAllAsync(cancellationToken);
             await FillMatchFactsAsync(all, cancellationToken);
-            var rows = all.Where(Wanting).ToList();
+            var rows = all
+                .Where(Wanting)
+                .Where(row => !_memory.AlreadyAsked(row))
+                .Take(AskedPerPass)
+                .ToList();
 
             var matched = 0;
             var listened = 0;
@@ -138,14 +154,28 @@ namespace Listenarr.Application.FoundBooks.Services
         }
 
         /// <summary>
-        /// A row this pass has something to do for: on offer, whole, new to the library,
-        /// and not already carrying a match the matcher called sure.
+        /// A row this pass has something to do for: on offer, new to the library, and
+        /// not already carrying a match the matcher called sure.
+        ///
+        /// <para>
+        /// Whether it is all there does not come into it. It did - only rows the scan
+        /// called complete were matched - and that left every "unverified" row, which is
+        /// most of a watch folder, with no match unless someone opened the page. What a
+        /// book is and whether it is whole are separate questions; the automatic add
+        /// still asks both before it moves anything.
+        /// </para>
         /// </summary>
+        /// <remarks>
+        /// A match already on the row is only looked at again when it is this matcher's
+        /// own nearest guess. One a person chose, or the page found, is theirs: now that
+        /// far more rows come through here, asking again about those would mean a
+        /// title-and-author hit quietly replacing an edition somebody picked on purpose.
+        /// </remarks>
         private static bool Wanting(FoundBook row) =>
             row.State == FoundBookState.Pending
-            && row.Completeness == FoundBookCompleteness.Complete
+            && row.Completeness != FoundBookCompleteness.Corrupt
             && row.LibraryStatus == FoundBookLibraryStatus.New
-            && row.MatchConfidence is not >= SureConfidence;
+            && (string.IsNullOrWhiteSpace(row.MatchAsin) || row.MatchConfidence == NearConfidence);
 
         private async Task<(bool Matched, bool Listened)> IdentifyAsync(FoundBook row, List<string> notes, CancellationToken cancellationToken)
         {
@@ -155,6 +185,9 @@ namespace Listenarr.Application.FoundBooks.Services
             // The matcher reads whatever credits are already on the row, and the listener
             // asks for the row again the moment it has some.
             var match = await matcher.MatchAsync(row, cancellationToken);
+            // Asked, whatever came of it. The same tags get the same answer, so the row
+            // is not put to the catalogue again until there is something new to ask by.
+            _memory.Remember(row);
             const bool listened = false;
             _ = notes;
             if (match == null)
