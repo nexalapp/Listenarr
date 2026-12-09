@@ -718,6 +718,25 @@ edition, not a failed book: it takes a fifth off and says so. `MatchConfidence` 
 thing and must stay: it is how the automatic match recognises its own sure answers (1.0), so
 writing the judge's number there would make every scan ask the catalogue again.
 
+**There is one ear, and a found row is heard with it before it is a record.** `BookListener`
+is the middle of the audit lifted out whole: the ninety-second opening, the hunt for credits
+behind an ident or a foreword, and a closing window that reaches the end of the last file. The
+audit and the Found tab both listen through it, so every rule about where the windows go is
+learned once and a row is judged on the words its record will be judged on. Rows are heard by
+their own worker (`found-listen`, one row a cycle) and not by the scan: the scan holds its gate
+while it runs, and the automatic match used to listen inline there, which on a few hundred rows
+is a day without a scan. The automatic match now only reads credits already on the row, and the
+listener asks it for that row the moment there are some. A row's listening identity is the
+audit's (`AudioAuditFileIdentity`), so a better model or listening version re-opens every row by
+itself, and `CarryHearingAsync` hands the transcript to the record at import - the audit that
+follows re-judges it without listening, unless the book was converted on the way in, when it is
+one new file and is rightly heard again. How the last file ends is laid over the scan's
+completeness verdict each time (`WithEnding`), never stored in its place, because the scan
+writes that verdict afresh: closing credits turn "numbered from one, no total" into complete,
+which numbering alone never could, and prose that stops mid-clause makes the row incomplete.
+That last has no way round it on the page yet - a wrong "cut off" needs an accept, as the audit
+has.
+
 **A release check asks the own index first, and "automatic search" does not keep an indexer
 out of it.** The check that marks a suggested book Found asks every indexer with
 *interactive* search on (`GetEnabledAsync(isAutomaticSearch: false)`); the automatic switch

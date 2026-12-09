@@ -462,6 +462,10 @@ const missingCount = computed(() => {
   return m ? Math.max(0, Number(m[1]) - props.item.audioFileCount) : null
 })
 const missingLabel = computed(() => {
+  // Not every shortfall is a missing part: a pack is too much, and a file that
+  // stops mid-sentence has all its parts and still not its ending.
+  if (props.item.completeness === 'Overrun') return 'More than one book'
+  if (/stops mid-sentence/.test(props.item.completenessReason ?? '')) return 'Cut off'
   const m = /of (\d+)/.exec(props.item.completenessReason ?? '')
   if (m && missingCount.value != null) return `Missing ${missingCount.value} of ${m[1]}`
   return 'Missing parts'
@@ -478,7 +482,7 @@ const canImport = computed(
     props.canImportInto && ready.value && !match.value.busy && match.value.selectedMatch != null,
 )
 const importTitle = computed(() => {
-  if (!ready.value) return 'Import stays disabled until every part is present'
+  if (!ready.value) return 'Import stays disabled until the book is all here'
   if (!props.canImportInto) return 'Choose a library folder first'
   if (!match.value.selectedMatch) return 'Match the book first'
   if (props.item.libraryStatus === 'InLibrary')

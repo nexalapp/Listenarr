@@ -92,6 +92,12 @@ namespace Listenarr.Application.Common
                     "Scan for books found on disk",
                     "Looks through your root folders for audiobooks that are not in the library "
                     + "yet, so they can be matched and imported."),
+                ["found-listen"] = new(
+                    "Listen to books found on disk",
+                    "Hears the opening and the end of each book on the Found tab before it is "
+                    + "imported, to confirm it is the book it was matched to and that it does "
+                    + "not stop part-way.",
+                    ["cpu"]),
                 ["ImageCacheCleanupService"] = new(
                     "Tidy the cover image cache",
                     "Deletes cached cover art that nothing refers to any more."),

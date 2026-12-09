@@ -28,7 +28,8 @@ namespace Listenarr.Application.FoundBooks.Services
         ILibraryDestinationPlanner destinationPlanner,
         IFoundBookImporter importer,
         IFoundBookDecisionService decisions,
-        ILogger<FoundBookImportRunner> logger) : IFoundBookImportRunner
+        ILogger<FoundBookImportRunner> logger,
+        IFoundBookIdentityService? identity = null) : IFoundBookImportRunner
     {
         public const string HistorySource = "FoundBooks";
 
@@ -155,6 +156,19 @@ namespace Listenarr.Application.FoundBooks.Services
                     ? finished.Book
                     : await AbortAsync(row.Id, error, cancellationToken);
                 return FoundBookImportResult.Fail(FoundBookImportFailure.FinishFailed, error, book);
+            }
+
+            if (identity != null && !alreadyHasFile)
+            {
+                try
+                {
+                    await identity.CarryHearingAsync(row, audiobook.Id, cancellationToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException && WorkerExceptionClassifier.IsNonFatal(ex))
+                {
+                    // The import is done and stays done; the audit will listen for itself.
+                    logger.LogDebug(ex, "Could not hand the transcript of found book {Id} to audiobook {AudiobookId}", row.Id, audiobook.Id);
+                }
             }
 
             return FoundBookImportResult.Ok(audiobook.Id, finished.Book!, finished.Skipped);

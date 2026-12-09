@@ -15,7 +15,6 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-using Listenarr.Application.Audiobooks.Transcription;
 using Listenarr.Application.FoundBooks.Contracts;
 using Listenarr.Application.FoundBooks.Services;
 using Listenarr.Domain.Audiobooks.Audit;
@@ -113,7 +112,7 @@ namespace Listenarr.Tests.Features.Application.FoundBooks
         }
 
         [Fact]
-        public async Task NoMatchFromTags_ListensOnceAndAsksAgainWithTheCredits()
+        public async Task NoMatchFromTags_IsLeftForTheListener_AndMatchedFromTheCreditsOnceItHasHeardTheRow()
         {
             var row = await GivenRow();
             _matcher
@@ -122,21 +121,24 @@ namespace Listenarr.Tests.Features.Application.FoundBooks
             _matcher
                 .Setup(m => m.MatchAsync(It.Is<FoundBook>(r => r.HeardTitle == "Fearless"), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(Match("B00ABCDEF1", high: true));
-            GivenHeard(row.Id, "Fearless", "Jack Campbell");
 
+            // The scan's pass does not listen: that would hold the scan for as long as it took.
             var summary = await BuildService().RunAsync();
 
-            Assert.Equal(1, summary.Listened);
-            Assert.Equal(1, summary.Matched);
-            Assert.Equal("B00ABCDEF1", (await _repository.GetAsync(row.Id))!.MatchAsin);
+            Assert.Equal(0, summary.Listened);
+            Assert.Equal(0, summary.Matched);
+            _matches.Verify(m => m.ListenAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
 
-            // The next scan: still no sure match from the tags, but the row was heard.
-            _matcher
-                .Setup(m => m.MatchAsync(It.Is<FoundBook>(r => r.HeardTitle == "Fearless"), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(Match("B00ABCDEF1", high: false));
-            await _repository.UpdateAsync(row.Id, r => r.MatchConfidence = 0.5);
-            await BuildService().RunAsync();
-            _matches.Verify(m => m.ListenAsync(row.Id, It.IsAny<CancellationToken>()), Times.Once);
+            // The listener has been, and asks for this row.
+            await _repository.UpdateAsync(row.Id, r =>
+            {
+                r.HeardTitle = "Fearless";
+                r.HeardAuthor = "Jack Campbell";
+                r.HeardAt = DateTime.UtcNow;
+            });
+
+            Assert.True(await BuildService().IdentifyAsync(row.Id));
+            Assert.Equal("B00ABCDEF1", (await _repository.GetAsync(row.Id))!.MatchAsin);
         }
 
         [Fact]
@@ -190,22 +192,6 @@ namespace Listenarr.Tests.Features.Application.FoundBooks
 
             Assert.Equal(0, (await _repository.GetAsync(row.Id))!.MatchRuntimeSeconds);
             _matcher.Verify(m => m.FetchAsync("B00CHOSEN01", It.IsAny<CancellationToken>()), Times.Once);
-        }
-
-        [Fact]
-        public async Task ModelStillDownloading_LeavesTheRowToBeHeardNextScan()
-        {
-            var row = await GivenRow();
-            _matcher.Setup(m => m.MatchAsync(It.IsAny<FoundBook>(), It.IsAny<CancellationToken>())).ReturnsAsync((FoundBookCatalogueMatch?)null);
-            _matches
-                .Setup(m => m.ListenAsync(row.Id, It.IsAny<CancellationToken>()))
-                .ThrowsAsync(new TranscriptionUnavailableException("downloading"));
-
-            var summary = await BuildService().RunAsync();
-
-            Assert.Equal(0, summary.Matched);
-            Assert.Contains(summary.Notes, note => note.Contains("downloading"));
-            Assert.Null((await _repository.GetAsync(row.Id))!.HeardAt);
         }
     }
 }

@@ -15,7 +15,6 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-using Listenarr.Application.Audiobooks.Transcription;
 using Listenarr.Application.Common;
 using Listenarr.Application.FoundBooks.Contracts;
 using Listenarr.Domain.FoundBooks;
@@ -59,12 +58,7 @@ namespace Listenarr.Application.FoundBooks.Services
             var notes = new List<string>();
             var all = await repository.GetAllAsync(cancellationToken);
             await FillMatchFactsAsync(all, cancellationToken);
-            var rows = all
-                .Where(r => r.State == FoundBookState.Pending
-                    && r.Completeness == FoundBookCompleteness.Complete
-                    && r.LibraryStatus == FoundBookLibraryStatus.New
-                    && r.MatchConfidence is not >= SureConfidence)
-                .ToList();
+            var rows = all.Where(Wanting).ToList();
 
             var matched = 0;
             var listened = 0;
@@ -131,37 +125,38 @@ namespace Listenarr.Application.FoundBooks.Services
             }
         }
 
-        private async Task<(bool Matched, bool Listened)> IdentifyAsync(FoundBook row, List<string> notes, CancellationToken cancellationToken)
+        public async Task<bool> IdentifyAsync(int id, CancellationToken cancellationToken = default)
         {
-            var match = await matcher.MatchAsync(row, cancellationToken);
-            var listened = false;
-            if (match is not { HighConfidence: true } && row.HeardAt == null)
+            var row = await repository.GetAsync(id, cancellationToken);
+            if (row == null || !Wanting(row))
             {
-                try
-                {
-                    var heard = await matches.ListenAsync(row.Id, cancellationToken);
-                    listened = true;
-                    if (heard != null && (heard.Credits.Title != null || heard.Credits.Author != null))
-                    {
-                        var refreshed = await repository.GetAsync(row.Id, cancellationToken);
-                        if (refreshed != null)
-                        {
-                            match = await matcher.MatchAsync(refreshed, cancellationToken) ?? match;
-                        }
-                    }
-                }
-                catch (TranscriptionUnavailableException ex)
-                {
-                    // The model is still landing; the row keeps HeardAt null so the next
-                    // scan listens.
-                    notes.Add($"{Describe(row)}: {ex.Message}");
-                }
-                catch (InvalidOperationException ex)
-                {
-                    notes.Add($"{Describe(row)}: {ex.Message}");
-                }
+                return false;
             }
 
+            var (matched, _) = await IdentifyAsync(row, [], cancellationToken);
+            return matched;
+        }
+
+        /// <summary>
+        /// A row this pass has something to do for: on offer, whole, new to the library,
+        /// and not already carrying a match the matcher called sure.
+        /// </summary>
+        private static bool Wanting(FoundBook row) =>
+            row.State == FoundBookState.Pending
+            && row.Completeness == FoundBookCompleteness.Complete
+            && row.LibraryStatus == FoundBookLibraryStatus.New
+            && row.MatchConfidence is not >= SureConfidence;
+
+        private async Task<(bool Matched, bool Listened)> IdentifyAsync(FoundBook row, List<string> notes, CancellationToken cancellationToken)
+        {
+            // Nothing is listened to here. It was once - a row the tags could not place
+            // was heard on the spot - but every row is heard now, by a worker of its own,
+            // and listening inside the scan held the scan's gate for the length of it.
+            // The matcher reads whatever credits are already on the row, and the listener
+            // asks for the row again the moment it has some.
+            var match = await matcher.MatchAsync(row, cancellationToken);
+            const bool listened = false;
+            _ = notes;
             if (match == null)
             {
                 return (false, listened);

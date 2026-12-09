@@ -17,6 +17,7 @@
  */
 using System.Text.Json;
 using Listenarr.Application.FoundBooks.Contracts;
+using Listenarr.Domain.Audiobooks.Audit;
 using Listenarr.Domain.FoundBooks;
 
 namespace Listenarr.Application.FoundBooks.Services
@@ -34,6 +35,13 @@ namespace Listenarr.Application.FoundBooks.Services
 
         /// <summary>Judge every row still on offer. Returns how many answers changed.</summary>
         Task<int> RejudgeAllAsync(CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Hand what was heard on a row to the record it has just become, so the audit
+        /// that follows an import judges those words instead of listening for them again.
+        /// Returns whether anything was handed over.
+        /// </summary>
+        Task<bool> CarryHearingAsync(FoundBook row, int audiobookId, CancellationToken cancellationToken = default);
     }
 
     /// <summary>
@@ -97,6 +105,37 @@ namespace Listenarr.Application.FoundBooks.Services
             return changed;
         }
 
+        /// <remarks>
+        /// The row's listening identity is the audit's own, so the audit finds the
+        /// transcript usable exactly when the record's first and last files are the ones
+        /// that were heard, with the same model. A book that is converted on the way in
+        /// becomes one new file and is listened to again, which is as it should be: that
+        /// is the only check that the encode kept the whole book. A record that already
+        /// carries a transcript keeps it - it was taken from that record's own files.
+        /// </remarks>
+        public async Task<bool> CarryHearingAsync(FoundBook row, int audiobookId, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(row);
+            if (string.IsNullOrWhiteSpace(row.HeardTranscript) || string.IsNullOrWhiteSpace(row.HeardIdentity))
+            {
+                return false;
+            }
+
+            var record = await audiobookRepository.GetByIdSnapshotAsync(audiobookId, cancellationToken);
+            if (record == null || !string.IsNullOrWhiteSpace(record.AudioAuditHeard))
+            {
+                return false;
+            }
+
+            var (aliases, narrators) = await VocabularyAsync(cancellationToken);
+            var result = AudioIdentityMatcher.Judge(row.HeardTranscript, record.Title, record.Authors, record.Narrators, aliases, narrators);
+            await audiobookRepository.SetAudioAuditAsync(
+                audiobookId,
+                new AudioAuditRecord(result.Verdict, result.Reason, row.HeardTranscript, result.Credits, row.HeardAt ?? DateTime.UtcNow, row.HeardIdentity),
+                cancellationToken);
+            return true;
+        }
+
         private async Task<(IReadOnlyList<AuthorAlias> Aliases, IReadOnlyList<string> Narrators)> VocabularyAsync(CancellationToken cancellationToken)
         {
             var settings = await configurationService.GetApplicationSettingsAsync();
@@ -155,14 +194,51 @@ namespace Listenarr.Application.FoundBooks.Services
                 row.MatchRuntimeSeconds is > 0 ? row.MatchRuntimeSeconds : sameEdition ? library!.RuntimeSeconds : null);
         }
 
+        public const string StopsMidSentence = "The last file stops mid-sentence, so the end of the book is not here.";
+        public const string EndsOnItsCredits = "The recording ends on its closing credits.";
+
+        /// <summary>
+        /// What the way the recording ends adds to the scan's verdict on whether it is all
+        /// there. The scan can only count files; how the last one ends is the one thing
+        /// that tells a severed book from a short edition, and it is already in the
+        /// transcript.
+        ///
+        /// <para>
+        /// Closing credits answer the question the numbering leaves open - files numbered
+        /// from one with no total "could be missing the last part and nothing would say
+        /// so", and credits say so. Prose that stops in the middle of a clause is the
+        /// opposite: the end is not here. A whole sentence proves nothing either way.
+        /// Laid over the scan's verdict rather than stored in its place, because the scan
+        /// writes that verdict afresh every time and this is applied again after it.
+        /// </para>
+        /// </summary>
+        internal static (FoundBookCompleteness Completeness, string? Reason) WithEnding(
+            FoundBookCompleteness completeness,
+            string? reason,
+            string? transcript)
+        {
+            switch (AudioEndings.Of(AudioEndings.ClosingOf(transcript)))
+            {
+                case AudioEnding.MidClause when completeness is FoundBookCompleteness.Complete or FoundBookCompleteness.Unknown:
+                    return (FoundBookCompleteness.Incomplete, StopsMidSentence);
+                case AudioEnding.Credits when completeness == FoundBookCompleteness.Unknown:
+                    return (FoundBookCompleteness.Complete, string.IsNullOrWhiteSpace(reason) ? EndsOnItsCredits : $"{reason} {EndsOnItsCredits}");
+                default:
+                    return (completeness, reason);
+            }
+        }
+
         private async Task<bool> WriteAsync(FoundBook row, FoundBookIdentityVerdict? verdict, CancellationToken cancellationToken)
         {
             var confidence = verdict?.Confidence;
             var standing = verdict == null ? null : FoundBookStandingNames.Of(verdict.Standing);
             var checks = verdict == null ? null : Serialize(verdict.Checks);
+            var (completeness, reason) = WithEnding(row.Completeness, row.CompletenessReason, row.HeardTranscript);
             if (row.IdentityConfidence == confidence
                 && string.Equals(row.IdentityStanding, standing, StringComparison.Ordinal)
-                && string.Equals(row.IdentityChecksJson, checks, StringComparison.Ordinal))
+                && string.Equals(row.IdentityChecksJson, checks, StringComparison.Ordinal)
+                && row.Completeness == completeness
+                && string.Equals(row.CompletenessReason, reason, StringComparison.Ordinal))
             {
                 return false;
             }
@@ -172,6 +248,8 @@ namespace Listenarr.Application.FoundBooks.Services
                 stored.IdentityConfidence = confidence;
                 stored.IdentityStanding = standing;
                 stored.IdentityChecksJson = checks;
+                stored.Completeness = completeness;
+                stored.CompletenessReason = reason;
             }, cancellationToken);
         }
 

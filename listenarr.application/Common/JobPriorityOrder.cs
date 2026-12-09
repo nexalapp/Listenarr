@@ -67,6 +67,7 @@ namespace Listenarr.Application.Common
             "repair",
             "repair-2",
             "FoundBookScanBackgroundService",
+            "found-listen",
             "MetadataRescanService",
             "quality-sweep",
 

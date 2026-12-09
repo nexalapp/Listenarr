@@ -49,6 +49,13 @@ namespace Listenarr.Application.FoundBooks.Services
         /// Throws <see cref="TranscriptionUnavailableException"/> while the model downloads.
         /// </summary>
         Task<FoundBookListenResult?> ListenAsync(int id, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// The offered rows that have not been heard as they now are, most wanted first:
+        /// books the library is waiting for, then books it does not know, then copies of
+        /// ones it already holds.
+        /// </summary>
+        Task<IReadOnlyList<int>> WaitingToBeHeardAsync(CancellationToken cancellationToken = default);
     }
 
     /// <summary>
@@ -63,8 +70,11 @@ namespace Listenarr.Application.FoundBooks.Services
         ILogger<FoundBookMatchService> logger,
         ITranscriber? transcriber = null,
         TranscriptCache? transcripts = null,
-        IFoundBookIdentityService? identity = null) : IFoundBookMatchService
+        IFoundBookIdentityService? identity = null,
+        BookListener? listener = null) : IFoundBookMatchService
     {
+        private BookListener Listener { get; } = listener ?? new BookListener(fileSystem, logger, transcriber, transcripts);
+
         public async Task<FoundBook?> SetMatchAsync(int id, FoundBookMatchChoice? choice, CancellationToken cancellationToken = default)
         {
             var updated = await repository.UpdateAsync(id, row =>
@@ -107,12 +117,29 @@ namespace Listenarr.Application.FoundBooks.Services
                 throw new TranscriptionUnavailableException("The whisper model is still downloading; try again in a minute.");
             }
 
-            var first = FoundBookFilesJson.Deserialize(row.FilesJson).FirstOrDefault(f => f.IsAudio && fileSystem.FileExists(f.Path))
-                ?? throw new InvalidOperationException("This book has no audio file here to listen to.");
+            var audio = FoundBookHearing.Files(row).Where(f => fileSystem.FileExists(f.Path)).ToList();
+            if (audio.Count == 0)
+            {
+                throw new InvalidOperationException("This book has no audio file here to listen to.");
+            }
 
+            // The same ear the audit uses, at the same windows: the opening, the hunt for
+            // credits behind an ident or a foreword, and the close of the last file. What
+            // is heard here is what the record will be judged on once it is one.
             var model = ChapterPlanKeys.ModelFor(transcriptionEnabled: true, settings.TranscriptionModel);
-            var text = await HearAsync(first.Path, AudioAuditService.OpeningWindow, model, cancellationToken);
+            var hearing = await Listener.HearAsync(
+                new BookToHear(
+                    audio[0].Path,
+                    audio[^1].Path,
+                    audio[^1].Probe is { Succeeded: true } last ? last.DurationSeconds : null,
+                    row.MatchTitle ?? row.DetectedTitle,
+                    [.. new[] { row.MatchAuthor, row.DetectedAuthor }.Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name!)]),
+                model,
+                policy: TranscriptionPolicy.Always,
+                cancellationToken: cancellationToken);
+            var text = hearing.Transcript;
             var credits = AudioCreditsParser.Parse(text);
+            var heardIdentity = FoundBookHearing.IdentityOf(audio, model, hearing.CreditsFoundAt);
 
             var now = timeProvider.GetUtcNow().UtcDateTime;
             await repository.UpdateAsync(id, r =>
@@ -122,6 +149,7 @@ namespace Listenarr.Application.FoundBooks.Services
                 r.HeardNarrator = Clip(credits.Narrator, 500);
                 r.HeardTranscript = text;
                 r.HeardAt = now;
+                r.HeardIdentity = Clip(heardIdentity, 200);
             }, cancellationToken);
 
             logger.LogInformation(
@@ -139,32 +167,23 @@ namespace Listenarr.Application.FoundBooks.Services
             return new FoundBookListenResult(credits, text);
         }
 
-        private async Task<string> HearAsync(string path, TimeSpan window, string? model, CancellationToken cancellationToken)
+        public async Task<IReadOnlyList<int>> WaitingToBeHeardAsync(CancellationToken cancellationToken = default)
         {
-            long length = 0;
-            var lastWrite = DateTime.MinValue;
-            try
-            {
-                length = fileSystem.GetFileLength(path);
-                lastWrite = fileSystem.GetLastWriteTimeUtc(path);
-                var cached = transcripts?.TryGet(path, length, lastWrite, TimeSpan.Zero, window, model);
-                if (cached != null)
+            var settings = await configurationService.GetApplicationSettingsAsync();
+            var model = ChapterPlanKeys.ModelFor(transcriptionEnabled: true, settings.TranscriptionModel);
+            return (await repository.GetAllAsync(cancellationToken))
+                .Where(row => row.State == FoundBookState.Pending
+                    && row.Completeness != FoundBookCompleteness.Corrupt
+                    && FoundBookHearing.NeedsListening(row, model))
+                .OrderBy(row => row.LibraryStatus switch
                 {
-                    return cached.Text;
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                logger.LogDebug(ex, "Could not stat {Path} for the transcript cache", path);
-            }
-
-            var transcript = await transcriber!.TranscribeAsync(path, TimeSpan.Zero, window, TranscriptionPolicy.Always, cancellationToken);
-            if (length > 0)
-            {
-                transcripts?.Set(path, length, lastWrite, TimeSpan.Zero, window, transcript, model);
-            }
-
-            return transcript.Text;
+                    FoundBookLibraryStatus.Wanted => 0,
+                    FoundBookLibraryStatus.New => 1,
+                    _ => 2
+                })
+                .ThenBy(row => row.Id)
+                .Select(row => row.Id)
+                .ToList();
         }
 
         private static string? Clip(string? value, int max) =>

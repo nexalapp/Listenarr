@@ -17,7 +17,9 @@
  */
 using Listenarr.Application.Audiobooks.Transcription;
 using Listenarr.Application.FoundBooks.Contracts;
+using Listenarr.Application.Audiobooks.Audit;
 using Listenarr.Application.FoundBooks.Services;
+using Listenarr.Domain.Audiobooks.Audit;
 using Listenarr.Domain.FoundBooks;
 using Listenarr.Tests.Common;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -119,6 +121,79 @@ namespace Listenarr.Tests.Features.Application.FoundBooks
             Assert.NotNull(after.HeardAt);
         }
 
+        private async Task<FoundBook> GivenBookInTwoParts(string first, string last, FoundBookLibraryStatus status = FoundBookLibraryStatus.New)
+        {
+            FoundBookFileEntry Entry(string path, double seconds) => new(
+                path, new FileInfo(path).Length, File.GetLastWriteTimeUtc(path), true,
+                new FoundBookProbeSnapshot(true, null, seconds, 0, null, null, null, null, null, null, null, null, null, null, null, null));
+
+            return await _repository.AddAsync(new FoundBook
+            {
+                ClusterKey = Guid.NewGuid().ToString("N"),
+                Signature = "sig",
+                WatchFolder = FileService.GetTempPath(),
+                BookFolder = FileService.GetTempPath(),
+                FilesJson = FoundBookFilesJson.Serialize([Entry(first, 1800), Entry(last, 1500)]),
+                AudioFileCount = 2,
+                DetectedTitle = "A War of Gifts",
+                DetectedAuthor = "Orson Scott Card",
+                State = FoundBookState.Pending,
+                LibraryStatus = status
+            });
+        }
+
+        [Fact]
+        public async Task Listen_HearsTheCloseOfTheLastFileToo_ThroughToItsEnd()
+        {
+            await GivenTranscription(true);
+            var first = await FileService.GetTempFileAsync("part1.mp3");
+            var last = await FileService.GetTempFileAsync("part2.mp3");
+            var row = await GivenBookInTwoParts(first, last);
+            _transcriber.Setup(t => t.IsAvailableAsync(TranscriptionPolicy.Always, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            _transcriber
+                .Setup(t => t.TranscribeAsync(first, TimeSpan.Zero, It.IsAny<TimeSpan>(), TranscriptionPolicy.Always, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Transcript("A War of Gifts, written by Orson Scott Card, read by Scott Brick."));
+            _transcriber
+                .Setup(t => t.TranscribeAsync(last, It.IsAny<TimeSpan>(), It.IsAny<TimeSpan>(), TranscriptionPolicy.Always, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Transcript("This has been A War of Gifts, written by Orson Scott Card.\nCopyright 2007. Production copyright 2007 by Macmillan Audio."));
+
+            await BuildService().ListenAsync(row.Id);
+
+            // The window on the last file ends where the file does, whatever its length.
+            _transcriber.Verify(t => t.TranscribeAsync(
+                last,
+                It.Is<TimeSpan>(start => start == TimeSpan.FromSeconds(1500) - AudioAuditService.ClosingWindow),
+                AudioAuditService.ClosingWindow,
+                TranscriptionPolicy.Always,
+                It.IsAny<CancellationToken>()), Times.Once);
+            var after = (await _repository.GetAsync(row.Id))!;
+            Assert.Contains(AudioAuditTranscript.ClosingMarker, after.HeardTranscript);
+            Assert.EndsWith("Macmillan Audio.", after.HeardTranscript);
+            Assert.StartsWith("1800s|1500s@", after.HeardIdentity);
+        }
+
+        [Fact]
+        public async Task ARowIsHeardOnce_AndTheLibrarysWantedBooksAreHeardFirst()
+        {
+            await GivenTranscription(true);
+            var first = await FileService.GetTempFileAsync("part1.mp3");
+            var last = await FileService.GetTempFileAsync("part2.mp3");
+            var held = await GivenBookInTwoParts(first, last, FoundBookLibraryStatus.InLibrary);
+            var unknown = await GivenBookInTwoParts(first, last);
+            var wanted = await GivenBookInTwoParts(first, last, FoundBookLibraryStatus.Wanted);
+            _transcriber.Setup(t => t.IsAvailableAsync(TranscriptionPolicy.Always, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            _transcriber
+                .Setup(t => t.TranscribeAsync(It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<TimeSpan>(), TranscriptionPolicy.Always, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Transcript("A War of Gifts, written by Orson Scott Card, read by Scott Brick."));
+            var service = BuildService();
+
+            Assert.Equal([wanted.Id, unknown.Id, held.Id], await service.WaitingToBeHeardAsync());
+
+            await service.ListenAsync(wanted.Id);
+
+            Assert.Equal([unknown.Id, held.Id], await service.WaitingToBeHeardAsync());
+        }
+
         [Fact]
         public async Task Listen_ListensEvenWhenTheTranscriptionSettingIsOff()
         {
@@ -128,8 +203,10 @@ namespace Listenarr.Tests.Features.Application.FoundBooks
             var audio = await FileService.GetTempFileAsync("part1.mp3");
             var row = await GivenRow(audio);
             _transcriber.Setup(t => t.IsAvailableAsync(TranscriptionPolicy.Always, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            // Wherever it is asked to start: an opening with no credit wording in it is
+            // hunted through a little way, the same as the audit does.
             _transcriber
-                .Setup(t => t.TranscribeAsync(audio, TimeSpan.Zero, It.IsAny<TimeSpan>(), TranscriptionPolicy.Always, It.IsAny<CancellationToken>()))
+                .Setup(t => t.TranscribeAsync(audio, It.IsAny<TimeSpan>(), It.IsAny<TimeSpan>(), TranscriptionPolicy.Always, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new Transcript("Fearless, by Jack Campbell."));
 
             var heard = await BuildService().ListenAsync(row.Id);

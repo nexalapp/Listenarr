@@ -81,6 +81,13 @@ namespace Listenarr.Application.FoundBooks.Contracts
     public interface IFoundBookAutoMatchService
     {
         Task<FoundBookAutoMatchSummary> RunAsync(CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// The same for one row, asked for by the listener once it has heard it: a row
+        /// the tags could not place is matched from its spoken credits there and then,
+        /// rather than at the next scan. Returns whether a match was written.
+        /// </summary>
+        Task<bool> IdentifyAsync(int id, CancellationToken cancellationToken = default);
     }
 
     public sealed record FoundBookAutoAddSummary(int Considered, int Added, int Skipped, IReadOnlyList<string> Notes);

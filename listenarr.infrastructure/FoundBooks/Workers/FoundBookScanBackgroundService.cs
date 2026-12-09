@@ -180,6 +180,11 @@ namespace Listenarr.Infrastructure.FoundBooks.Workers
 
                 if (summary.Pending > 0)
                 {
+                    // Straight after the scan, so a row is never shown on what its files
+                    // looked like last time while the catalogue is being asked about others.
+                    var identity = scope.ServiceProvider.GetRequiredService<IFoundBookIdentityService>();
+                    await identity.RejudgeAllAsync(cancellationToken);
+
                     var identified = await scope.ServiceProvider
                         .GetRequiredService<IFoundBookAutoMatchService>()
                         .RunAsync(cancellationToken);
@@ -195,9 +200,7 @@ namespace Listenarr.Infrastructure.FoundBooks.Workers
                     // After the match and before the add: every row is held against its
                     // match again, so a file set that changed, a match the pass above just
                     // made and a judge that has learned something all show at once.
-                    var rejudged = await scope.ServiceProvider
-                        .GetRequiredService<IFoundBookIdentityService>()
-                        .RejudgeAllAsync(cancellationToken);
+                    var rejudged = await identity.RejudgeAllAsync(cancellationToken);
                     if (rejudged > 0)
                     {
                         logger.LogInformation("Found-book identity: {Changed} row(s) judged differently", rejudged);

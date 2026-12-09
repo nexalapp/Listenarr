@@ -109,6 +109,9 @@ internal static class WorkerRegistrationExtensions
             FoundBookScanProcessor,
             IFoundBookScanProcessor,
             FoundBookScanBackgroundService>(services);
+
+        // Hears the rows of the Found tab before anyone imports them, one a minute.
+        services.AddHostedService<FoundBookListenBackgroundService>();
         // The imports a person queues from the Found tab; the row is the queue.
         services.AddHostedService<FoundBookImportBackgroundService>();
 
