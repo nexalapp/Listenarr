@@ -44,13 +44,13 @@ namespace Listenarr.Application.FoundBooks.Services
         private readonly FoundBookMatchMemory _memory = memory ?? new FoundBookMatchMemory();
 
         /// <summary>
-        /// How many rows not yet asked about are put to the catalogue in one pass. A
-        /// question that finds nothing can take half a minute to say so, and this pass
-        /// runs inside the scan: a few hundred new rows asked at once held it for
-        /// twenty-four minutes on 2026-12-09. The rest are asked on later passes, and
-        /// each row again as soon as it has been listened to.
+        /// How many rows not yet asked about are put to the catalogue in one pass. This
+        /// pass runs inside the scan, and when each question was put in the catalogue's
+        /// qualified form a few hundred new rows held the scan for twenty-four minutes.
+        /// In plain words a question takes about a second, so sixty is a minute or two;
+        /// the rest are asked on later passes, and each row again once it has been heard.
         /// </summary>
-        public const int AskedPerPass = 20;
+        public const int AskedPerPass = 60;
 
         /// <summary>The confidence written for a match the matcher calls beyond doubt.</summary>
         public const double SureConfidence = 1.0;

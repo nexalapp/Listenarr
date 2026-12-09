@@ -149,9 +149,13 @@ namespace Listenarr.Application.FoundBooks.Services
                 return null;
             }
 
-            var query = string.IsNullOrWhiteSpace(author)
-                ? $"TITLE:{title}"
-                : $"AUTHOR:{author} TITLE:{title}";
+            // In plain words, not as "AUTHOR:x TITLE:y". The qualified form wants the
+            // title spelled as the catalogue spells it - "Hells Faire" and "Callys War"
+            // found nothing, where the plain form found "Hell's Faire" and "Cally's War" at
+            // once - and takes up to half a minute to say no. Measured on a dozen rows on
+            // 2026-12-09: the plain form found everything the qualified one did. Whether a
+            // result is the book is decided below, on its title and author, either way.
+            var query = string.IsNullOrWhiteSpace(author) ? title! : $"{author} {title}";
             var results = await searchService.IntelligentSearchAsync(
                 query,
                 candidateLimit: CandidateLimit,

@@ -60,6 +60,14 @@ namespace Listenarr.Tests.Features.Application.FoundBooks
             Assert.Null(FoundBookCatalogueMatcher.ChooseEdition([Unabridged, Abridged], 386 * 60, "Scott Brick"));
         }
 
+        [Theory]
+        // Tags drop the apostrophe the catalogue keeps; they are one title.
+        [InlineData("Hells Faire", "Hell's Faire")]
+        [InlineData("Callys War", "Cally’s War")]
+        [InlineData("Enders Shadow (Unabridged)", "Ender's Shadow")]
+        public void AnApostropheIsPartOfItsWord_WhenTitlesAreCompared(string tagged, string catalogued) =>
+            Assert.Equal(FoundBookLibraryMatcher.TitleKey(catalogued), FoundBookLibraryMatcher.TitleKey(tagged));
+
         [Fact]
         public void NothingNearTheFilesLength_ChoosesNothing_AndNeitherDoesALoneEntry()
         {

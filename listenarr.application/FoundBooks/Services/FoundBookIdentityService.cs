@@ -85,10 +85,18 @@ namespace Listenarr.Application.FoundBooks.Services
                 return 0;
             }
 
-            var wanted = rows.Where(row => row.MatchedAudiobookId.HasValue).Select(row => row.MatchedAudiobookId!.Value).ToHashSet();
-            var records = wanted.Count == 0
-                ? []
-                : (await audiobookRepository.GetAllAsync()).Where(book => wanted.Contains(book.Id)).ToDictionary(book => book.Id);
+            // One by one, and only the ones a row points at. Reading the whole library
+            // to pick a couple of hundred records out of it was fifteen thousand rows,
+            // descriptions and transcripts and all, twice a scan.
+            var records = new Dictionary<int, Audiobook>();
+            foreach (var wanted in rows.Where(row => row.MatchedAudiobookId.HasValue).Select(row => row.MatchedAudiobookId!.Value).Distinct())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (await audiobookRepository.GetByIdSnapshotAsync(wanted, cancellationToken) is { } record)
+                {
+                    records[wanted] = record;
+                }
+            }
             var (aliases, narrators) = await VocabularyAsync(cancellationToken);
 
             var changed = 0;

@@ -754,7 +754,13 @@ are remembered by what they were asked by (`FoundBookMatchMemory`), twenty new o
 row the catalogue cannot place costs one question rather than one an hour - that pass runs
 inside the scan and was holding it for twenty-four minutes. A match somebody chose is never
 asked about again: only this matcher's own nearest guess is. Search results carry no runtime, so
-editions are told apart by reading the first four full records. Do not rewrite `DetectedTitle`
+editions are told apart by reading the first four full records. **The question is put in plain
+words - "John Ringo Hells Faire" - never as `AUTHOR:x TITLE:y`**: the qualified form wants the
+title spelled the catalogue's way, so "Hells Faire" and "Callys War" found nothing where the
+plain form found "Hell's Faire" and "Cally's War" at once, and it takes up to 37 seconds to say
+no against under one. The first build of this cleaned the titles and still matched 1 of 20,
+because it kept the qualified form. For the same reason an apostrophe is part of its word
+wherever titles are compared (`TitleKey`, and the page's `normalize`). Do not rewrite `DetectedTitle`
 to strip labels - the row should show what the files say, and the label is how a person
 recognises the rip.
 

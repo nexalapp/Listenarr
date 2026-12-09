@@ -125,7 +125,9 @@ namespace Listenarr.Application.FoundBooks.Services
                 return string.Empty;
             }
 
-            var trimmed = EditionWords().Replace(title, " ");
+            // An apostrophe is part of its word: tags drop them ("Hells Faire", "Callys
+            // War") and the catalogue keeps them, and as a word break that made two titles.
+            var trimmed = EditionWords().Replace(title, " ").Replace("'", string.Empty).Replace("’", string.Empty);
             return FileUtils.NormalizeComparisonValue(trimmed);
         }
     }

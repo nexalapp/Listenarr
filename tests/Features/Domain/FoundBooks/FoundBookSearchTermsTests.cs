@@ -100,10 +100,23 @@ namespace Listenarr.Tests.Features.Domain.FoundBooks
         {
             var terms = FoundBookSearchTerms.For("Jack Reacher #18.5 - Not a Drill (2014)", "Read by Dick Hill", "Not a Drill, a Jack Reacher Story", "Lee Child");
 
+            // The reader's credit is no author, so the one the recording named is asked by.
             Assert.All(terms, term => Assert.Equal("Lee Child", term.Author));
             var heard = terms.Where(term => term.FromCredits).Select(term => term.Title).ToList();
             Assert.Equal(["Not a Drill, a Jack Reacher Story"], heard);
             Assert.False(terms[0].FromCredits);
+        }
+
+        [Fact]
+        public void WhatWasHeard_IsAskedUnderTheAuthorTheTagsSpell_NotTheOneTheTranscriberDid()
+        {
+            // "Revenger Book 2" by Alastair Reynolds; whisper heard "Alistair Reynolds".
+            var heard = FoundBookSearchTerms.For("Revenger Book 2", "Alastair Reynolds", "Shadow Captain, The Second Book of Revenger", "Alistair Reynolds")
+                .Where(term => term.FromCredits)
+                .ToList();
+
+            Assert.Contains(heard, term => term.Title == "Shadow Captain");
+            Assert.All(heard, term => Assert.Equal("Alastair Reynolds", term.Author));
         }
 
         [Theory]

@@ -90,9 +90,11 @@ namespace Listenarr.Domain.FoundBooks
 
             if (Plausible(heardTitle))
             {
-                var heardBy = Author(heardAuthor) ?? by;
-                Add(terms, heardTitle!.Trim(), heardBy, fromCredits: true);
-                Add(terms, MainTitle(heardTitle), heardBy, fromCredits: true);
+                // Under the author the tags name, where they name one. The transcriber
+                // spells what it hears - "Alistair Reynolds", "Terry Pratchet" - and the
+                // tag, for all its faults, was typed by someone who could read the cover.
+                Add(terms, heardTitle!.Trim(), by, fromCredits: true);
+                Add(terms, MainTitle(heardTitle), by, fromCredits: true);
             }
 
             return terms.Take(Most).ToList();
