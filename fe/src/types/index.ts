@@ -2509,7 +2509,8 @@ export interface NzbKingLedger {
 
 // ─── Found books ─────────────────────────────────────────────────────────────
 
-export type FoundBookCompleteness = 'Unknown' | 'Complete' | 'Incomplete' | 'Corrupt'
+/** As the server spells it. `Overrun` is more audio than one book: a pack, to be taken apart rather than imported. */
+export type FoundBookCompleteness = 'Unknown' | 'Complete' | 'Incomplete' | 'Corrupt' | 'Overrun'
 export type FoundBookLibraryStatus = 'New' | 'InLibrary' | 'Wanted'
 export type FoundBookState =
   | 'Pending'
