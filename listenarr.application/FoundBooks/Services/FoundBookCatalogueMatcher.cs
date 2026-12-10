@@ -107,7 +107,7 @@ namespace Listenarr.Application.FoundBooks.Services
             return heard.Any(name => SpokenNameSimilarity.IsAnyOf(name, narrators));
         }
 
-        private static List<string> HeardNames(string? heardNarrator) =>
+        internal static List<string> HeardNames(string? heardNarrator) =>
             string.IsNullOrWhiteSpace(heardNarrator)
                 ? []
                 : [.. heardNarrator.Split([" and ", ",", "&", ";"], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(name => name.Length > 2)];
@@ -209,6 +209,48 @@ namespace Listenarr.Application.FoundBooks.Services
             return judged is { Outcome: EditionMatchOutcome.OtherEdition, Best: { } best } ? best.Id : null;
         }
 
+        /// <summary>
+        /// Whether a catalogue entry goes by this title: as a whole, or as the part in
+        /// front of its own subtitle, or as the part after a prefix and a colon.
+        ///
+        /// <para>
+        /// The catalogue dresses its titles. The UK one lists the file on disk as "Second
+        /// Son: (Jack Reacher Short Story)", "Deep Down (A Jack Reacher short story)" and
+        /// "High Heat: (A Jack Reacher Novella)"; the US one has "VanOps: The Lost Power"
+        /// and "Agatha Christie: The Lost Plays". Held to the letter, none of those was
+        /// the book asked for, and each fell back to being the nearest guess.
+        /// </para>
+        /// </summary>
+        internal static bool IsTitled(string? catalogued, string titleKey)
+        {
+            if (string.IsNullOrWhiteSpace(catalogued) || titleKey.Length == 0)
+            {
+                return false;
+            }
+
+            if (string.Equals(FoundBookLibraryMatcher.TitleKey(catalogued), titleKey, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            var cut = catalogued.IndexOfAny([':', '(']);
+            var dash = catalogued.IndexOf(" - ", StringComparison.Ordinal);
+            if (dash > 0 && (cut < 0 || dash < cut))
+            {
+                cut = dash;
+            }
+
+            if (cut > 0 && string.Equals(FoundBookLibraryMatcher.TitleKey(catalogued[..cut]), titleKey, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            var colon = catalogued.IndexOf(':', StringComparison.Ordinal);
+            return colon > 0
+                && colon < catalogued.Length - 1
+                && string.Equals(FoundBookLibraryMatcher.TitleKey(catalogued[(colon + 1)..]), titleKey, StringComparison.Ordinal);
+        }
+
         public async Task<AudibleBookMetadata?> FetchAsync(string asin, string? region = null, CancellationToken cancellationToken = default)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(asin);
@@ -265,15 +307,13 @@ namespace Listenarr.Application.FoundBooks.Services
             var authorKey = FileUtils.NormalizeComparisonValue(author);
             var editions = results.Where(r =>
                 !string.IsNullOrWhiteSpace(r.Asin)
-                && string.Equals(FoundBookLibraryMatcher.TitleKey(r.Title), titleKey, StringComparison.Ordinal)
+                && IsTitled(r.Title, titleKey)
                 && (authorKey.Length == 0
                     || FoundBookLibraryMatcher.AuthorsAgree(FileUtils.NormalizeComparisonValue(r.Author), authorKey)))
                 .ToList();
             // A search result lists one author. A book by two is listed under either, so
             // an exact title under another name is read before it is passed over.
-            var titled = results.FirstOrDefault(r =>
-                !string.IsNullOrWhiteSpace(r.Asin)
-                && string.Equals(FoundBookLibraryMatcher.TitleKey(r.Title), titleKey, StringComparison.Ordinal));
+            var titled = results.FirstOrDefault(r => !string.IsNullOrWhiteSpace(r.Asin) && IsTitled(r.Title, titleKey));
             var candidate = editions.FirstOrDefault() ?? titled ?? results.FirstOrDefault();
             if (candidate == null || string.IsNullOrWhiteSpace(candidate.Asin))
             {

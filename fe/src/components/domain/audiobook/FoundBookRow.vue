@@ -123,6 +123,13 @@
             </li>
           </ul>
           <div v-if="concern" class="fr-status-sub fr-concern">{{ concern }}</div>
+          <div
+            v-if="filedAs"
+            class="fr-status-sub"
+            title="The catalogue supplies the book's details; who reads it and how long it runs come from your files."
+          >
+            Imports as read by {{ filedAs }}
+          </div>
         </template>
         <template v-else>
           <div class="fr-status bad">
@@ -393,6 +400,17 @@ const concern = computed(() => {
   const disagreeing = checks.value.filter((check) => check.outcome === 'disagrees')
   return (disagreeing.find((check) => check.key === 'heard') ?? disagreeing[0])?.detail ?? null
 })
+/**
+ * Who the record will say reads the book, when that is not who the matched edition
+ * says: the recording credits someone else, so the import files it as another
+ * recording of the same book rather than under a narrator who is not on it.
+ */
+const filedAs = computed(() =>
+  props.item.heardNarrator &&
+  checks.value.some((check) => check.key === 'narrator' && check.outcome === 'disagrees')
+    ? props.item.heardNarrator
+    : null,
+)
 function checkLabel(key: string): string {
   switch (key) {
     case 'names':

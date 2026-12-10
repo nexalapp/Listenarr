@@ -817,6 +817,31 @@ again only when the recording has since credited another narrator, and replaced 
 edition that narrator reads. The record itself keeps no region: a later metadata refresh of a
 UK-only ASIN under `us` will find nothing, which loses nothing but is worth knowing.
 
+**A recording the catalogue no longer sells is imported as another recording of the same book.**
+The Nigel Planer Discworld readings were withdrawn when the full-cast ones replaced them, so
+"Reaper Man" on disk - 502 minutes, "read by Nigel Planer" - can only be matched to the 2022
+edition read by Bill Nighy and others, in either region. Imported as matched, the record said
+Bill Nighy read it and the folder was named for him. `FoundBookEdition.DescribeTheFiles` runs
+before the destination is planned: when the narrator heard is somebody other than the edition's,
+the catalogue keeps what belongs to the book (title, author, series, description, cover, ASIN)
+and the files supply what belongs to the recording - the narrator heard and the length measured.
+Both are added to the record's `LockedFields`, because the record keeps the catalogue's ASIN and
+a rescan is keyed on it. Only on a different *narrator*: a different length under the same
+reader is as likely a book with parts missing, and the record's runtime is what would say so.
+An audiobook shop's site was looked at as a second source for such editions and is not one: it
+sits behind a bot challenge, and getting past that is not something this app does.
+
+**What may replace a match is one rule, `FoundBookAutoMatchService.MayReplace`.** A row with no
+match takes any answer. The matcher's own nearest guess (0.5) gives way to a sure answer, or to
+a guess read by the narrator heard when it is not. Anything else - a sure match, the page's, a
+person's - gives way only to a sure answer read by the narrator heard, and is only asked about
+at all once the recording has credited somebody the matched edition does not have. That last is
+a deliberate exception to "a match somebody chose is never asked about again": the recording
+saying which edition it is, is the one thing a choice made from a list could not have known.
+A catalogue title counts as the title asked for when it matches whole, in front of its own
+subtitle, or after a prefix and a colon (`IsTitled`): the UK catalogue lists "Second Son" as
+"Second Son: (Jack Reacher Short Story)".
+
 **A release check asks the own index first, and "automatic search" does not keep an indexer
 out of it.** The check that marks a suggested book Found asks every indexer with
 *interactive* search on (`GetEnabledAsync(isAutomaticSearch: false)`); the automatic switch

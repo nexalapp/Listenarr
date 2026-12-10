@@ -166,10 +166,12 @@ namespace Listenarr.Application.FoundBooks.Services
         /// </para>
         /// </summary>
         /// <remarks>
-        /// A match already on the row is only looked at again when it is this matcher's
-        /// own nearest guess. One a person chose, or the page found, is theirs: now that
-        /// far more rows come through here, asking again about those would mean a
-        /// title-and-author hit quietly replacing an edition somebody picked on purpose.
+        /// A match already on the row is looked at again in two cases only: it is this
+        /// matcher's own nearest guess, or the recording has since credited a narrator the
+        /// matched edition does not have. Otherwise a match somebody chose, or the page
+        /// found, is theirs - asking again about those would mean a title-and-author hit
+        /// quietly replacing an edition picked on purpose. What may replace what is
+        /// decided in <see cref="MayReplace"/>.
         /// </remarks>
         private static bool Wanting(FoundBook row) =>
             row.State == FoundBookState.Pending
@@ -177,12 +179,43 @@ namespace Listenarr.Application.FoundBooks.Services
             && row.LibraryStatus == FoundBookLibraryStatus.New
             && (string.IsNullOrWhiteSpace(row.MatchAsin)
                 || row.MatchConfidence == NearConfidence
-                || (row.MatchConfidence == SureConfidence && ReadBySomeoneElse(row)));
+                || ReadBySomeoneElse(row));
 
         /// <summary>
-        /// A match this matcher was sure of, on a row whose recording has since credited a
-        /// different narrator. Title and author agreed, and it is still the wrong
-        /// recording - the usual reason being that the right one is sold in another region.
+        /// Whether an answer from the catalogue may take the place of the match on the row.
+        ///
+        /// <para>
+        /// A row with no match takes any answer. This matcher's own nearest guess gives
+        /// way to a sure answer, or to another guess that is read by the narrator heard
+        /// when it is not. Anything else on the row - a sure match, the page's, a
+        /// person's - gives way only to a sure answer read by the narrator heard: the
+        /// recording itself saying which edition it is, which is the one thing a choice
+        /// made from a list could not have known. On 2026-12-10 that was the Reacher
+        /// stories, matched to a Dick Hill collection while every file said "read by Kerry
+        /// Shale", the edition the UK catalogue sells.
+        /// </para>
+        /// </summary>
+        internal static bool MayReplace(FoundBook row, FoundBookCatalogueMatch match)
+        {
+            if (string.IsNullOrWhiteSpace(row.MatchAsin))
+            {
+                return true;
+            }
+
+            var sameEdition = string.Equals(row.MatchAsin, match.Metadata.Asin, StringComparison.OrdinalIgnoreCase);
+            var readByTheNarratorHeard = FoundBookCatalogueMatcher.ReadByTheNarratorHeard(match.Metadata.Narrators, row.HeardNarrator) == true;
+            if (row.MatchConfidence == NearConfidence)
+            {
+                return match.HighConfidence || (!sameEdition && readByTheNarratorHeard && ReadBySomeoneElse(row));
+            }
+
+            return match.HighConfidence && !sameEdition && readByTheNarratorHeard;
+        }
+
+        /// <summary>
+        /// A row whose recording credits a narrator its matched edition does not have.
+        /// Title and author may agree and it is still the wrong recording - the usual
+        /// reason being that the right one is sold in another region.
         /// </summary>
         private static bool ReadBySomeoneElse(FoundBook row) =>
             FoundBookIdentityService.Checks(row.IdentityChecksJson)
@@ -206,17 +239,7 @@ namespace Listenarr.Application.FoundBooks.Services
                 return (false, listened);
             }
 
-            if (!match.HighConfidence && !string.IsNullOrWhiteSpace(row.MatchAsin))
-            {
-                // A near answer does not replace what is already there.
-                return (false, listened);
-            }
-
-            // Nor does a sure answer replace a sure one, unless it is read by the narrator
-            // heard and the one on the row is not: that is the only way it is better.
-            if (row.MatchConfidence == SureConfidence
-                && (string.Equals(row.MatchAsin, match.Metadata.Asin, StringComparison.OrdinalIgnoreCase)
-                    || FoundBookCatalogueMatcher.ReadByTheNarratorHeard(match.Metadata.Narrators, row.HeardNarrator) != true))
+            if (!MayReplace(row, match))
             {
                 return (false, listened);
             }

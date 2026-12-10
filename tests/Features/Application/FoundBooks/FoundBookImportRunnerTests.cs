@@ -107,6 +107,69 @@ namespace Listenarr.Tests.Features.Application.FoundBooks
         }
 
         [Fact]
+        public async Task AnotherReadersRecording_IsFiledUnderWhoReadsIt_AndThatIsPinned()
+        {
+            // Row 5219: "Reaper Man", 502 minutes, "read by Nigel Planer", and the only
+            // unabridged edition the catalogue sells is the 2022 full-cast one.
+            var row = new FoundBook
+            {
+                Id = Row.Id,
+                WatchFolder = Row.WatchFolder,
+                BookFolder = "/downloads/Reaper Man",
+                FilesJson = Row.FilesJson,
+                AudioFileCount = 1,
+                DetectedTitle = "DW11 - Reaper Man",
+                HeardNarrator = "Nigel Planer",
+                TotalDurationSeconds = 502 * 60 + 11,
+                State = FoundBookState.Pending
+            };
+            var metadata = new AudibleBookMetadata
+            {
+                Asin = "B09LZ43N8W",
+                Title = "Reaper Man",
+                Authors = ["Terry Pratchett"],
+                Narrators = ["Sian Clifford", "Peter Serafinowicz", "Bill Nighy"],
+                Runtime = 534
+            };
+            var record = new Audiobook { Id = 42, Title = "Reaper Man", LockedFields = ["title"] };
+            GivenAdd(new LibraryAddOperationResult { Added = true, Audiobook = record });
+            var audiobooks = new Mock<IAudiobookRepository>();
+            var runner = new FoundBookImportRunner(
+                _libraryAdd.Object, _planner.Object, _importer, _decisions.Object, NullLogger<FoundBookImportRunner>.Instance, null, audiobooks.Object);
+
+            var result = await runner.RunAsync(row, metadata, Manual());
+
+            Assert.True(result.Success, result.Error);
+            // The folder is planned, and the record made, for the recording on disk.
+            _planner.Verify(p => p.PlanBookFolderAsync(
+                It.Is<AudibleBookMetadata>(m => m.Narrators!.SequenceEqual(new[] { "Nigel Planer" }) && m.Runtime == 502),
+                "/library",
+                It.IsAny<CancellationToken>()), Times.Once);
+            // And a later rescan, which is keyed on the catalogue's ASIN, cannot put Bill Nighy back.
+            Assert.Equal(["Nigel Planer"], record.Narrators);
+            Assert.Equal(502, record.Runtime);
+            Assert.Equal(["title", "narrators", "runtime"], record.LockedFields);
+            audiobooks.Verify(a => a.UpdateAsync(record), Times.Once);
+        }
+
+        [Fact]
+        public async Task TheEditionsOwnRecording_IsImportedAsTheCatalogueHasIt()
+        {
+            var metadata = new AudibleBookMetadata { Asin = "B00ABCDEF1", Title = "Wool", Narrators = ["Minnie Goode"], Runtime = 1000 };
+            var row = new FoundBook { Id = Row.Id, WatchFolder = Row.WatchFolder, BookFolder = Row.BookFolder, FilesJson = Row.FilesJson, HeardNarrator = "Minnie Good", TotalDurationSeconds = 990 * 60 };
+            var audiobooks = new Mock<IAudiobookRepository>();
+            var runner = new FoundBookImportRunner(
+                _libraryAdd.Object, _planner.Object, _importer, _decisions.Object, NullLogger<FoundBookImportRunner>.Instance, null, audiobooks.Object);
+
+            var result = await runner.RunAsync(row, metadata, Manual());
+
+            Assert.True(result.Success, result.Error);
+            Assert.Equal(["Minnie Goode"], metadata.Narrators);
+            Assert.Equal(1000, metadata.Runtime);
+            audiobooks.Verify(a => a.UpdateAsync(It.IsAny<Audiobook>()), Times.Never);
+        }
+
+        [Fact]
         public async Task SeparateBook_AddsADuplicateEdition()
         {
             await Build().RunAsync(Row, Metadata, Manual(separate: true));

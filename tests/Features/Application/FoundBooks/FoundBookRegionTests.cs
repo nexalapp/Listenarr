@@ -72,6 +72,57 @@ namespace Listenarr.Tests.Features.Application.FoundBooks
         public void AnEditionIsReadByTheNarratorHeard_OrItIsNot(string heard, string narrators, bool expected) =>
             Assert.Equal(expected, FoundBookCatalogueMatcher.ReadByTheNarratorHeard(narrators.Split(';'), heard));
 
+        [Theory]
+        // How the catalogue dresses the titles of files this library holds.
+        [InlineData("Second Son: (Jack Reacher Short Story)", "Second Son", true)]
+        [InlineData("Deep Down (A Jack Reacher short story)", "Deep Down", true)]
+        [InlineData("VanOps: The Lost Power", "The Lost Power", true)]
+        [InlineData("Agatha Christie: The Lost Plays", "The Lost Plays", true)]
+        [InlineData("Hell's Faire", "Hells Faire", true)]
+        // A collection that contains the piece is not the piece, and nor is a longer title.
+        [InlineData("Three Jack Reacher Novellas (with Bonus Jack Reacher's Rules)", "Second Son", false)]
+        [InlineData("Five Little Indians", "Ten Little Indians", false)]
+        [InlineData("Fire Season", "Fire", false)]
+        public void ACatalogueTitleWithItsOwnSubtitle_IsStillThatTitle(string catalogued, string asked, bool expected) =>
+            Assert.Equal(expected, FoundBookCatalogueMatcher.IsTitled(catalogued, FoundBookLibraryMatcher.TitleKey(asked)));
+
+        private static FoundBookCatalogueMatch Answer(string asin, bool sure, params string[] narrators) =>
+            new(new AudibleBookMetadata { Asin = asin, Title = "Second Son", Authors = ["Lee Child"], Narrators = [.. narrators] }, sure, sure ? "exact" : "nearest", "Audible", "uk");
+
+        private static FoundBook Matched(double? confidence, bool readBySomeoneElse) => new()
+        {
+            MatchAsin = "B00JOPT6BG",
+            MatchConfidence = confidence,
+            HeardNarrator = "Kerry Shale",
+            IdentityChecksJson = FoundBookIdentityService.Serialize(
+                [new FoundBookCheck(FoundBookCheckKeys.Narrator, readBySomeoneElse ? FoundBookCheckOutcome.Disagrees : FoundBookCheckOutcome.Agrees, "narrator")])
+        };
+
+        [Theory]
+        // A match the page or a person made (0.85): only a sure answer read by the narrator heard.
+        [InlineData(0.85, true, true, "Kerry Shale", true)]
+        [InlineData(0.85, true, false, "Kerry Shale", false)]
+        [InlineData(0.85, true, true, "Jeff Harding", false)]
+        // A sure match: the same.
+        [InlineData(1.0, true, true, "Kerry Shale", true)]
+        [InlineData(1.0, true, true, "Dick Hill", false)]
+        // This matcher's own guess: any sure answer, or a guess the narrator heard reads.
+        [InlineData(0.5, true, true, "Dick Hill", true)]
+        [InlineData(0.5, true, false, "Kerry Shale", true)]
+        [InlineData(0.5, true, false, "Dick Hill", false)]
+        [InlineData(0.5, false, false, "Kerry Shale", false)]
+        public void WhatMayTakeThePlaceOfAMatch(double confidence, bool readBySomeoneElse, bool sure, string narrator, bool expected) =>
+            Assert.Equal(expected, FoundBookAutoMatchService.MayReplace(Matched(confidence, readBySomeoneElse), Answer("B005GWCXFM", sure, narrator)));
+
+        [Fact]
+        public void ARowWithNoMatch_TakesAnyAnswer_AndTheSameEditionAgainChangesNothingButAGuess()
+        {
+            Assert.True(FoundBookAutoMatchService.MayReplace(new FoundBook(), Answer("B005GWCXFM", false, "Dick Hill")));
+            Assert.False(FoundBookAutoMatchService.MayReplace(Matched(1.0, true), Answer("B00JOPT6BG", true, "Kerry Shale")));
+            // A guess confirmed as sure is worth writing down.
+            Assert.True(FoundBookAutoMatchService.MayReplace(Matched(0.5, false), Answer("B00JOPT6BG", true, "Dick Hill")));
+        }
+
         [Fact]
         public void WithNobodyHeardOrNobodyListed_ThereIsNothingToSay()
         {

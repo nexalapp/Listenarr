@@ -18,6 +18,7 @@
 using System.Data.Common;
 using Listenarr.Application.Common;
 using Listenarr.Application.FoundBooks.Contracts;
+using Listenarr.Domain.Audiobooks.Metadata;
 using Listenarr.Domain.FoundBooks;
 using Microsoft.Extensions.Logging;
 
@@ -29,7 +30,8 @@ namespace Listenarr.Application.FoundBooks.Services
         IFoundBookImporter importer,
         IFoundBookDecisionService decisions,
         ILogger<FoundBookImportRunner> logger,
-        IFoundBookIdentityService? identity = null) : IFoundBookImportRunner
+        IFoundBookIdentityService? identity = null,
+        IAudiobookRepository? audiobooks = null) : IFoundBookImportRunner
     {
         public const string HistorySource = "FoundBooks";
 
@@ -107,6 +109,19 @@ namespace Listenarr.Application.FoundBooks.Services
             FoundBookImportOptions options,
             CancellationToken cancellationToken)
         {
+            // Before the folder is planned: its name carries the narrator, and it should
+            // be the one who reads these files.
+            var anotherEdition = FoundBookEdition.DescribeTheFiles(row, metadata);
+            if (anotherEdition)
+            {
+                logger.LogInformation(
+                    "Found book {Id} is another recording of {Asin}: filed as read by {Narrators}, {Minutes} min",
+                    row.Id,
+                    metadata.Asin,
+                    string.Join(", ", metadata.Narrators ?? []),
+                    metadata.Runtime);
+            }
+
             var destination = await destinationPlanner.PlanBookFolderAsync(metadata, options.RootPath, cancellationToken);
             var add = await libraryAddService.AddToLibraryAsync(new LibraryAddOperationRequest
             {
@@ -125,6 +140,21 @@ namespace Listenarr.Application.FoundBooks.Services
             }
 
             var alreadyHasFile = !string.IsNullOrWhiteSpace(audiobook.FilePath) || (audiobook.Files?.Count ?? 0) > 0;
+            if (anotherEdition && !alreadyHasFile && audiobooks != null)
+            {
+                // A record that was waiting for this book was made from the catalogue's
+                // edition and has no files of its own to contradict, so it takes the
+                // recording that is actually arriving. Either way the two facts are pinned:
+                // the record keeps the catalogue's ASIN, and the next metadata rescan would
+                // otherwise write the catalogue's narrator straight back.
+                audiobook.Narrators = metadata.Narrators;
+                audiobook.Runtime = metadata.Runtime;
+                audiobook.LockedFields =
+                [
+                    .. (audiobook.LockedFields ?? []).Union([LockableFields.Narrators, LockableFields.Runtime], StringComparer.OrdinalIgnoreCase)
+                ];
+                await audiobooks.UpdateAsync(audiobook);
+            }
             if (add.AlreadyExists && alreadyHasFile && options.AutoAdded)
             {
                 // The library already has this edition with a file. The scan's own
