@@ -22,7 +22,12 @@ import { describeApiError } from '@/utils/apiError'
 import { signalRService } from '@/services/signalr'
 import { logger } from '@/utils/logger'
 import { buildLibraryImportSearchParams } from '@/utils/libraryImportSearch'
-import { matchConfidence } from '@/utils/foundBookMatch'
+import {
+  editionAuthors,
+  editionNarrators,
+  editionSeconds,
+  matchConfidence,
+} from '@/utils/foundBookMatch'
 import type { FoundBook, FoundBookState, FoundBookWatchFolders, SearchResult } from '@/types'
 
 /** Per-row UI state that the server does not know about: the catalogue match and its lookup. */
@@ -77,8 +82,9 @@ export function pickBestMatch(
   const needle = (detectedAuthor ?? '').toLowerCase()
   const byAuthor = needle
     ? results.filter((r) => {
-        const resultAuthor = (r.authors?.[0]?.name ?? '').toLowerCase()
-        return !!resultAuthor && (resultAuthor.includes(needle) || needle.includes(resultAuthor))
+        return editionAuthors(r)
+          .map((name) => name.toLowerCase())
+          .some((name) => name.includes(needle) || needle.includes(name))
       })
     : results
   const pool = byAuthor.length > 0 ? byAuthor : results
@@ -107,18 +113,12 @@ export function persistedMatch(item: FoundBook): SearchResult {
 
 /** The edition's published length in seconds, or null when the catalogue gives none. */
 export function matchRuntimeSeconds(result: SearchResult): number | null {
-  const seconds = result.runtime ?? (result.lengthMinutes ? result.lengthMinutes * 60 : null)
-  return seconds && seconds > 0 ? Math.round(seconds) : null
+  return editionSeconds(result)
 }
 
 /** Who the edition says reads it. */
 export function matchNarrators(result: SearchResult): string[] {
-  const named = (result.narrators ?? []).map((n) => n.name?.trim() ?? '').filter(Boolean)
-  if (named.length > 0) return named
-  return (result.narrator ?? '')
-    .split(',')
-    .map((name) => name.trim())
-    .filter(Boolean)
+  return editionNarrators(result)
 }
 
 export function folderName(path: string): string {
@@ -403,11 +403,7 @@ export const useFoundBooksStore = defineStore('foundBooks', () => {
         asin: result.asin ?? null,
         title: result.title ?? null,
         // Every author, not the first: a book by two people is tagged with either.
-        author:
-          (result.authors ?? [])
-            .map((a) => a.name?.trim() ?? '')
-            .filter(Boolean)
-            .join(', ') || null,
+        author: editionAuthors(result).join(', ') || null,
         source: result.metadataSource ?? null,
         imageUrl: result.imageUrl ?? null,
         confidence,

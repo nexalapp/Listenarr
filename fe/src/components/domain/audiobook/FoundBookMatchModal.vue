@@ -150,7 +150,14 @@ import { Modal } from '@/components/feedback'
 import { useProtectedImages } from '@/composables/useProtectedImages'
 import { apiService } from '@/services/api'
 import { getPlaceholderUrl } from '@/utils/placeholder'
-import { clock, describeRuntimeDelta, matchConfidence } from '@/utils/foundBookMatch'
+import {
+  clock,
+  describeRuntimeDelta,
+  editionAuthors,
+  editionNarrators,
+  editionSeconds,
+  matchConfidence,
+} from '@/utils/foundBookMatch'
 import { folderName } from '@/stores/foundBooks'
 import type { FoundBook, SearchResult } from '@/types'
 
@@ -237,8 +244,10 @@ function save(andImport: boolean) {
 }
 
 function describe(r: SearchResult): string {
-  const author = r.authors?.[0]?.name
-  const narrator = r.narrators?.[0]?.name ?? r.narrator
+  // Both shapes a result comes in: an ASIN lookup has no author list at all, and
+  // showed its narrators where the author belongs.
+  const author = editionAuthors(r).join(', ')
+  const narrator = editionNarrators(r).join(', ')
   return [author, seriesOf(r), narrator].filter(Boolean).join(' · ')
 }
 
@@ -269,7 +278,7 @@ function year(r: SearchResult): string | null {
 }
 
 function runtime(r: SearchResult): string | null {
-  const seconds = r.runtime ?? (r.lengthMinutes ? r.lengthMinutes * 60 : undefined)
+  const seconds = editionSeconds(r)
   return seconds ? clock(seconds) : null
 }
 

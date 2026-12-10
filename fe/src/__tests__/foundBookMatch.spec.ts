@@ -16,7 +16,14 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { describe, expect, it } from 'vitest'
-import { confidenceLabel, describeRuntimeDelta, matchConfidence } from '@/utils/foundBookMatch'
+import {
+  confidenceLabel,
+  describeRuntimeDelta,
+  editionAuthors,
+  editionNarrators,
+  editionSeconds,
+  matchConfidence,
+} from '@/utils/foundBookMatch'
 import { pickBestMatch } from '@/stores/foundBooks'
 import type { FoundBook, SearchResult } from '@/types'
 
@@ -48,7 +55,8 @@ function result(overrides: Partial<SearchResult> = {}): SearchResult {
     id: 'x',
     title: 'Fearless',
     authors: [{ name: 'Jack Campbell' }],
-    runtime: 9 * 3600 + 50 * 60,
+    // Minutes, as the server sends it.
+    runtime: 9 * 60 + 50,
     ...overrides,
   } as SearchResult
 }
@@ -62,7 +70,7 @@ describe('found book match confidence', () => {
 
   it('drops to low when the author disagrees and the runtime is off', () => {
     const c = matchConfidence(
-      result({ authors: [{ name: 'Someone Else' }], runtime: 11 * 3600 }),
+      result({ authors: [{ name: 'Someone Else' }], runtime: 11 * 60 }),
       book(),
     )
     expect(c).toBeLessThan(0.75)
@@ -87,10 +95,44 @@ describe('found book match confidence', () => {
 
   it('describes the runtime difference against the files', () => {
     expect(describeRuntimeDelta(result(), book())).toBe('Runtime within 1m of your files')
-    expect(describeRuntimeDelta(result({ runtime: 11 * 3600 + 4 * 60 }), book())).toBe(
+    expect(describeRuntimeDelta(result({ runtime: 11 * 60 + 4 }), book())).toBe(
       'Runtime differs by 1h 15m',
     )
     expect(describeRuntimeDelta(result({ runtime: undefined }), book())).toBeNull()
+  })
+})
+
+describe('a result looked up by ASIN', () => {
+  // B0CNTVK5C9 as the server returned it on 2026-12-09: Audible says 8 hrs and 58 mins.
+  const byAsin = {
+    id: 'B0CNTVK5C9',
+    title: 'The Salmon of Doubt',
+    asin: 'B0CNTVK5C9',
+    artist: 'Douglas Adams',
+    narrator: 'Richard Dawkins, Stephen Fry, Stephen Mangan',
+    runtime: 538,
+  } as SearchResult
+
+  it('runs for hours, not minutes', () => {
+    expect(editionSeconds(byAsin)).toBe(8 * 3600 + 58 * 60)
+    expect(
+      editionSeconds({ ...byAsin, runtime: undefined, lengthMinutes: 484 } as SearchResult),
+    ).toBe(484 * 60)
+    expect(editionSeconds({ ...byAsin, runtime: undefined } as SearchResult)).toBeNull()
+  })
+
+  it('has an author and narrators although it lists neither', () => {
+    expect(editionAuthors(byAsin)).toEqual(['Douglas Adams'])
+    expect(editionNarrators(byAsin)).toEqual(['Richard Dawkins', 'Stephen Fry', 'Stephen Mangan'])
+  })
+
+  it('is scored on its author and its length like any other', () => {
+    const files = book({
+      title: 'The Salmon of Doubt',
+      author: 'Douglas Adams',
+      totalDurationSeconds: 8 * 3600 + 55 * 60,
+    })
+    expect(matchConfidence(byAsin, files)).toBe(1)
   })
 })
 
@@ -106,7 +148,7 @@ describe('a title spelled a little differently', () => {
     const edition = result({
       title: "Hell's Faire",
       authors: [{ name: 'John Ringo' }],
-      runtime: 10 * 3600 + 52 * 60,
+      runtime: 10 * 60 + 52,
     })
     expect(matchConfidence(edition, files)).toBe(1)
   })

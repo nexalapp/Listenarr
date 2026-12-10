@@ -41,7 +41,7 @@ export function matchConfidence(result: SearchResult, book: FoundBook): number {
   }
 
   const bookAuthor = normalize(book.author)
-  const resultAuthors = (result.authors ?? []).map((a) => normalize(a.name)).filter(Boolean)
+  const resultAuthors = editionAuthors(result).map(normalize).filter(Boolean)
   if (bookAuthor && resultAuthors.length > 0) {
     if (resultAuthors.some((a) => authorsAgree(a, bookAuthor))) score += 0.25
   } else if (!bookAuthor) {
@@ -59,9 +59,45 @@ export function matchConfidence(result: SearchResult, book: FoundBook): number {
   return Math.min(1, Math.round(score * 100) / 100)
 }
 
+/**
+ * How long the catalogue says an edition runs, in seconds; null when it does not say.
+ *
+ * The server sends a length in minutes under two names: `lengthMinutes` on a result
+ * found by title, `runtime` on one looked up by ASIN. This page read `runtime` as
+ * seconds, so an ASIN lookup showed "The Salmon of Doubt" - 8 hrs 58 mins on Audible,
+ * `runtime: 538` - as 8m, and scored it against the files as an eight-minute book.
+ */
+export function editionSeconds(result: SearchResult): number | null {
+  const minutes = result.lengthMinutes ?? result.runtime
+  return typeof minutes === 'number' && minutes > 0 ? Math.round(minutes * 60) : null
+}
+
+/**
+ * Who wrote an edition, however the result carries it: a list of names when it was
+ * found by title, one string under `artist` when it was looked up by ASIN.
+ */
+export function editionAuthors(result: SearchResult): string[] {
+  const listed = (result.authors ?? []).map((a) => a.name?.trim() ?? '').filter(Boolean)
+  if (listed.length > 0) return listed
+  return splitNames((result as { author?: string }).author ?? result.artist)
+}
+
+/** Who reads an edition; a list entry or the lone string may each hold several names. */
+export function editionNarrators(result: SearchResult): string[] {
+  const listed = (result.narrators ?? []).flatMap((n) => splitNames(n.name))
+  return listed.length > 0 ? listed : splitNames(result.narrator)
+}
+
+function splitNames(names?: string | null): string[] {
+  return (names ?? '')
+    .split(',')
+    .map((name) => name.trim())
+    .filter(Boolean)
+}
+
 /** Seconds between the catalogue's running time and the files', or null when the catalogue gives none. */
 export function runtimeDeltaSeconds(result: SearchResult, book: FoundBook): number | null {
-  const seconds = result.runtime ?? (result.lengthMinutes ? result.lengthMinutes * 60 : undefined)
+  const seconds = editionSeconds(result)
   if (!seconds || !book.totalDurationSeconds) return null
   return Math.abs(seconds - book.totalDurationSeconds)
 }

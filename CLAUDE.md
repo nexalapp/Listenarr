@@ -770,6 +770,16 @@ wherever titles are compared (`TitleKey`, and the page's `normalize`). Do not re
 to strip labels - the row should show what the files say, and the label is how a person
 recognises the rip.
 
+**A search result comes in two shapes, and its length is minutes in both.** Found by title it
+carries `lengthMinutes`, `authors[]` and `narrators[]`; looked up by ASIN it carries `runtime`
+(the same minutes), the author as one string under `artist`, the narrators as one string under
+`narrator`, and neither list. The Found tab read `runtime` as seconds and only the lists, so an
+ASIN lookup showed "The Salmon of Doubt" - 8 hrs 58 mins on Audible, `runtime: 538` - as "8m",
+scored it 0% for having no author, and printed its narrators where the author belongs. Read a
+result only through `editionSeconds`, `editionAuthors` and `editionNarrators` in
+`fe/src/utils/foundBookMatch.ts`. The page's own tests had the unit wrong too (seconds), which is
+why they passed: a fixture has to be the payload the server actually sent.
+
 **A release check asks the own index first, and "automatic search" does not keep an indexer
 out of it.** The check that marks a suggested book Found asks every indexer with
 *interactive* search on (`GetEnabledAsync(isAutomaticSearch: false)`); the automatic switch
