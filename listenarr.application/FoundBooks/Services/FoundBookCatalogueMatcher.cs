@@ -35,6 +35,24 @@ namespace Listenarr.Application.FoundBooks.Services
         /// <summary>How many recordings of one title are read to tell them apart. Each is a catalogue lookup.</summary>
         private const int EditionsRead = 4;
 
+        /// <summary>
+        /// The regional catalogues asked, the configured one first.
+        ///
+        /// <para>
+        /// A region lists the editions sold there and no others. This library is full of
+        /// British recordings bought or ripped before the American ones replaced them: on
+        /// 2026-12-10, 76 of 79 rows whose narrator disagreed with their match were read by
+        /// someone else entirely, and "Second Son" read by Kerry Shale - the file on disk -
+        /// was in the UK catalogue under an ASIN the US one answers nothing for.
+        /// </para>
+        /// </summary>
+        public static IReadOnlyList<string> Regions(string? configured) =>
+            new[] { configured, "us", "uk" }
+                .Where(region => !string.IsNullOrWhiteSpace(region))
+                .Select(region => region!.Trim().ToLowerInvariant())
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
         public async Task<FoundBookCatalogueMatch?> MatchAsync(FoundBook row, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(row);
@@ -46,8 +64,79 @@ namespace Listenarr.Application.FoundBooks.Services
             }
 
             var settings = await configurationService.GetApplicationSettingsAsync();
-            var region = settings.DefaultSearchRegion;
 
+            // The next region is asked only when this one has left the question open: no
+            // sure match, or a sure one read by somebody other than the narrator heard.
+            // A book confirmed at home is not also looked for abroad.
+            FoundBookCatalogueMatch? best = null;
+            foreach (var region in Regions(settings.DefaultSearchRegion))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var match = await MatchInAsync(row, sources, region, cancellationToken);
+                if (match == null)
+                {
+                    continue;
+                }
+
+                match = match with { Region = region };
+                var readByTheNarratorHeard = ReadByTheNarratorHeard(match.Metadata.Narrators, row.HeardNarrator);
+                if (match.HighConfidence && readByTheNarratorHeard != false)
+                {
+                    return match;
+                }
+
+                best = Better(best, match, row.HeardNarrator);
+            }
+
+            return best;
+        }
+
+        /// <summary>
+        /// Whether an edition is read by the narrator the recording credits: true, false,
+        /// or null when either side names nobody. Names are compared by sound, since one
+        /// of them was written down by the transcriber.
+        /// </summary>
+        internal static bool? ReadByTheNarratorHeard(IReadOnlyList<string>? narrators, string? heardNarrator)
+        {
+            var heard = HeardNames(heardNarrator);
+            if (heard.Count == 0 || narrators is not { Count: > 0 })
+            {
+                return null;
+            }
+
+            return heard.Any(name => SpokenNameSimilarity.IsAnyOf(name, narrators));
+        }
+
+        private static List<string> HeardNames(string? heardNarrator) =>
+            string.IsNullOrWhiteSpace(heardNarrator)
+                ? []
+                : [.. heardNarrator.Split([" and ", ",", "&", ";"], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(name => name.Length > 2)];
+
+        /// <summary>A sure match over a guess; between two of a kind, the one read by the narrator heard, else the first found.</summary>
+        private static FoundBookCatalogueMatch Better(FoundBookCatalogueMatch? held, FoundBookCatalogueMatch found, string? heardNarrator)
+        {
+            if (held == null)
+            {
+                return found;
+            }
+
+            if (held.HighConfidence != found.HighConfidence)
+            {
+                return held.HighConfidence ? held : found;
+            }
+
+            return ReadByTheNarratorHeard(held.Metadata.Narrators, heardNarrator) != true
+                && ReadByTheNarratorHeard(found.Metadata.Narrators, heardNarrator) == true
+                    ? found
+                    : held;
+        }
+
+        private async Task<FoundBookCatalogueMatch?> MatchInAsync(
+            FoundBook row,
+            List<ApiConfiguration> sources,
+            string region,
+            CancellationToken cancellationToken)
+        {
             if (!string.IsNullOrWhiteSpace(row.DetectedAsin))
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -120,7 +209,7 @@ namespace Listenarr.Application.FoundBooks.Services
             return judged is { Outcome: EditionMatchOutcome.OtherEdition, Best: { } best } ? best.Id : null;
         }
 
-        public async Task<AudibleBookMetadata?> FetchAsync(string asin, CancellationToken cancellationToken = default)
+        public async Task<AudibleBookMetadata?> FetchAsync(string asin, string? region = null, CancellationToken cancellationToken = default)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(asin);
             var sources = await searchService.GetEnabledMetadataSourcesAsync();
@@ -129,10 +218,20 @@ namespace Listenarr.Application.FoundBooks.Services
                 return null;
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
+            // The catalogue the match came from first, then the others: a match made
+            // before regions were kept does not say where it was found.
             var settings = await configurationService.GetApplicationSettingsAsync();
-            var (metadata, _) = await metadataCoordinator.FetchMetadataAsync(asin, sources, null, settings.DefaultSearchRegion);
-            return metadata;
+            foreach (var asked in Regions(region ?? settings.DefaultSearchRegion).Concat(Regions(settings.DefaultSearchRegion)).Distinct(StringComparer.Ordinal))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var (metadata, _) = await metadataCoordinator.FetchMetadataAsync(asin, sources, null, asked);
+                if (metadata != null)
+                {
+                    return metadata;
+                }
+            }
+
+            return null;
         }
 
         private async Task<FoundBookCatalogueMatch?> MatchByNameAsync(

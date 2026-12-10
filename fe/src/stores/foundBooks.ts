@@ -228,6 +228,7 @@ export const useFoundBooksStore = defineStore('foundBooks', () => {
             matchSource: book.matchSource,
             matchImageUrl: book.matchImageUrl,
             matchConfidence: book.matchConfidence,
+            matchRegion: book.matchRegion,
             matchRuntimeSeconds: book.matchRuntimeSeconds,
             matchNarrators: book.matchNarrators,
             identityConfidence: book.identityConfidence,
@@ -382,7 +383,12 @@ export const useFoundBooksStore = defineStore('foundBooks', () => {
     queueLookups()
   }
 
-  function selectMatch(id: number, result: SearchResult | null, candidates?: SearchResult[]) {
+  function selectMatch(
+    id: number,
+    result: SearchResult | null,
+    candidates?: SearchResult[],
+    region?: string | null,
+  ) {
     const item = items.value.find((candidate) => candidate.id === id)
     const confidence = result && item ? matchConfidence(result, item) : null
     setMatchState(id, {
@@ -392,12 +398,17 @@ export const useFoundBooksStore = defineStore('foundBooks', () => {
       confidence,
       ...(candidates ? { candidates } : {}),
     })
-    if (result) void persistMatch(id, result, confidence)
+    if (result) void persistMatch(id, result, confidence, region)
     else void clearPersistedMatch(id)
   }
 
   /** Write the match to the row so a refresh, or a scan, does not lose it. */
-  async function persistMatch(id: number, result: SearchResult, confidence: number | null) {
+  async function persistMatch(
+    id: number,
+    result: SearchResult,
+    confidence: number | null,
+    region?: string | null,
+  ) {
     try {
       const book = await apiService.setFoundBookMatch(id, {
         asin: result.asin ?? null,
@@ -410,6 +421,8 @@ export const useFoundBooksStore = defineStore('foundBooks', () => {
         // What the edition claims, so the server can hold the files against it.
         runtimeSeconds: matchRuntimeSeconds(result),
         narrators: matchNarrators(result),
+        // Which regional catalogue it was found in, so the import asks the same one.
+        region: region ?? null,
       })
       mergeMatchFields(book)
     } catch (e) {

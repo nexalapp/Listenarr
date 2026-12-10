@@ -32,11 +32,13 @@ namespace Listenarr.Application.FoundBooks.Contracts
     /// the page filled the gap by printing "Audible" regardless of who had answered.
     /// </para>
     /// </param>
+    /// <param name="Region">Which regional catalogue it was found in; an edition one region sells is unknown to the others.</param>
     public sealed record FoundBookCatalogueMatch(
         AudibleBookMetadata Metadata,
         bool HighConfidence,
         string Reason,
-        string? Source = null);
+        string? Source = null,
+        string? Region = null);
 
     /// <summary>
     /// Finds the catalogue record for a found book without a person in the loop. High
@@ -49,7 +51,10 @@ namespace Listenarr.Application.FoundBooks.Contracts
         Task<FoundBookCatalogueMatch?> MatchAsync(FoundBook row, CancellationToken cancellationToken = default);
 
         /// <summary>What the catalogue holds for one edition, or null when it did not answer.</summary>
-        Task<AudibleBookMetadata?> FetchAsync(string asin, CancellationToken cancellationToken = default);
+        /// <param name="asin">The edition.</param>
+        /// <param name="region">The regional catalogue the match came from; the configured one when null.</param>
+        /// <param name="cancellationToken">Cancellation.</param>
+        Task<AudibleBookMetadata?> FetchAsync(string asin, string? region = null, CancellationToken cancellationToken = default);
     }
 
     public sealed record FoundBookImportOutcome(bool Success, int ImportedCount, int TotalCount, string? Error);

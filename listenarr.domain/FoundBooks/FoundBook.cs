@@ -215,6 +215,15 @@ namespace Listenarr.Domain.FoundBooks
         public double? MatchConfidence { get; set; }
 
         /// <summary>
+        /// Which regional catalogue the match was found in, when not the configured one.
+        /// An edition one region sells is unknown to the others - "Second Son" read by
+        /// Kerry Shale resolves under "uk" and as nothing at all under "us" - so the
+        /// import has to ask the catalogue the match came from.
+        /// </summary>
+        [MaxLength(8)]
+        public string? MatchRegion { get; set; }
+
+        /// <summary>
         /// What the matched edition says it runs to, kept so the files' length can be held
         /// against it without asking the catalogue again. Null is not yet asked; zero is
         /// asked and the catalogue gives none, so the question is not put on every scan.

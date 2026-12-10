@@ -804,6 +804,19 @@ claimed ones by `SpokenNameSimilarity`, the measure the audit already tuned for 
 titles are not compared by sound at all: a title two letters off is as often another book by the
 same author. Do not add single-word Soundex matching against a transcript.
 
+**A match remembers which regional catalogue it came from, because the others do not know it.**
+Audible's catalogue is per region: "Second Son" read by Kerry Shale is B005GWCXFM under `uk` and
+*nothing at all* under `us`, which offers the Dick Hill collection instead. This library holds
+many British recordings, so the matcher asks the configured region first and the next
+(`FoundBookCatalogueMatcher.Regions`) only when the first left the question open - no sure match,
+or a sure one read by someone other than the narrator heard. A book confirmed at home is not
+also looked for abroad; that is what keeps the extra asking small. The region goes on the row
+(`MatchRegion`), and the import and the facts lookup ask that catalogue first and then the
+others, so a match made before regions were kept still imports. A sure match is asked about
+again only when the recording has since credited another narrator, and replaced only by an
+edition that narrator reads. The record itself keeps no region: a later metadata refresh of a
+UK-only ASIN under `us` will find nothing, which loses nothing but is worth knowing.
+
 **A release check asks the own index first, and "automatic search" does not keep an indexer
 out of it.** The check that marks a suggested book Found asks every indexer with
 *interactive* search on (`GetEnabledAsync(isAutomaticSearch: false)`); the automatic switch

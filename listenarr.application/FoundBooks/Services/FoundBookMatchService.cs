@@ -33,7 +33,8 @@ namespace Listenarr.Application.FoundBooks.Services
         string? ImageUrl,
         double? Confidence,
         int? RuntimeSeconds = null,
-        IReadOnlyList<string>? Narrators = null);
+        IReadOnlyList<string>? Narrators = null,
+        string? Region = null);
 
     public sealed record FoundBookListenResult(AudioCredits Credits, string Transcript);
 
@@ -87,6 +88,7 @@ namespace Listenarr.Application.FoundBooks.Services
                 row.MatchConfidence = choice?.Confidence is { } c ? Math.Clamp(c, 0, 1) : null;
                 row.MatchRuntimeSeconds = choice?.RuntimeSeconds is > 0 ? choice.RuntimeSeconds : null;
                 row.MatchNarrators = Clip(FoundBookIdentityService.JoinNames(choice?.Narrators), 500);
+                row.MatchRegion = Clip(choice?.Region?.Trim().ToLowerInvariant(), 8);
             }, cancellationToken);
             if (!updated)
             {

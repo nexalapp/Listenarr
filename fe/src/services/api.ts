@@ -1387,6 +1387,7 @@ class ApiService {
       confidence?: number | null
       runtimeSeconds?: number | null
       narrators?: string[]
+      region?: string | null
     },
   ): Promise<FoundBook> {
     return this.request<FoundBook>(`/found/${id}/match`, {

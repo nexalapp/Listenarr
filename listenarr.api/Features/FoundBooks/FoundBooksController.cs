@@ -162,7 +162,7 @@ namespace Listenarr.Api.Features.FoundBooks
                 id,
                 new FoundBookMatchChoice(
                     request.Asin, request.Title, request.Author, request.Source, request.ImageUrl, request.Confidence,
-                    request.RuntimeSeconds, request.Narrators),
+                    request.RuntimeSeconds, request.Narrators, request.Region),
                 cancellationToken);
             return row == null ? NotFound() : Ok(FoundBookDto.From(row));
         }
@@ -265,7 +265,8 @@ namespace Listenarr.Api.Features.FoundBooks
         string? ImageUrl,
         double? Confidence,
         int? RuntimeSeconds = null,
-        IReadOnlyList<string>? Narrators = null);
+        IReadOnlyList<string>? Narrators = null,
+        string? Region = null);
 
     public sealed record FoundBookListenResponse(
         string? Title,
@@ -318,6 +319,7 @@ namespace Listenarr.Api.Features.FoundBooks
         string? MatchSource,
         string? MatchImageUrl,
         double? MatchConfidence,
+        string? MatchRegion,
         int? MatchRuntimeSeconds,
         IReadOnlyList<string> MatchNarrators,
         double? IdentityConfidence,
@@ -370,6 +372,7 @@ namespace Listenarr.Api.Features.FoundBooks
             row.MatchSource,
             row.MatchImageUrl,
             row.MatchConfidence,
+            row.MatchRegion,
             row.MatchRuntimeSeconds,
             FoundBookIdentityService.SplitNames(row.MatchNarrators),
             row.IdentityConfidence,

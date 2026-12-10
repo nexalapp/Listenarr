@@ -2578,6 +2578,8 @@ export interface FoundBook {
   matchSource?: string | null
   matchImageUrl?: string | null
   matchConfidence?: number | null
+  /** Which regional catalogue the match came from, when not the configured one. */
+  matchRegion?: string | null
   /** What the matched edition says it runs to and who reads it. */
   matchRuntimeSeconds?: number | null
   matchNarrators?: string[]

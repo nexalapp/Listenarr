@@ -3449,6 +3449,10 @@ namespace Listenarr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("MatchRegion")
+                        .HasMaxLength(8)
+                        .HasColumnType("TEXT");
+
                     b.Property<int?>("MatchRuntimeSeconds")
                         .HasColumnType("INTEGER");
 

@@ -255,11 +255,16 @@ function openFix(id: number) {
   fixing.value = store.items.find((i) => i.id === id) ?? null
 }
 
-async function saveMatch(result: SearchResult, candidates: SearchResult[], andImport: boolean) {
+async function saveMatch(
+  result: SearchResult,
+  candidates: SearchResult[],
+  andImport: boolean,
+  region: string | null,
+) {
   const item = fixing.value
   fixing.value = null
   if (!item) return
-  store.selectMatch(item.id, result, candidates)
+  store.selectMatch(item.id, result, candidates, region)
   if (andImport) await addOne(item.id)
 }
 

@@ -216,7 +216,7 @@ namespace Listenarr.Tests.Features.Application.FoundBooks
         public async Task AMatchMadeBeforeTheEditionsFactsWereKept_IsAskedAboutOnce()
         {
             var row = await GivenRow(matchAsin: "B00CHOSEN01", matchConfidence: 1.0);
-            _matcher.Setup(m => m.FetchAsync("B00CHOSEN01", It.IsAny<CancellationToken>()))
+            _matcher.Setup(m => m.FetchAsync("B00CHOSEN01", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new AudibleBookMetadata { Asin = "B00CHOSEN01", Runtime = 590, Narrators = ["Christian Rummel", "Jack Campbell"] });
 
             await BuildService().RunAsync();
@@ -225,21 +225,21 @@ namespace Listenarr.Tests.Features.Application.FoundBooks
             var stored = (await _repository.GetAsync(row.Id))!;
             Assert.Equal(590 * 60, stored.MatchRuntimeSeconds);
             Assert.Equal("Christian Rummel; Jack Campbell", stored.MatchNarrators);
-            _matcher.Verify(m => m.FetchAsync("B00CHOSEN01", It.IsAny<CancellationToken>()), Times.Once);
+            _matcher.Verify(m => m.FetchAsync("B00CHOSEN01", It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
         public async Task AnEditionTheCatalogueGivesNoLengthFor_IsNotAskedAboutOnEveryScan()
         {
             var row = await GivenRow(matchAsin: "B00CHOSEN01", matchConfidence: 1.0);
-            _matcher.Setup(m => m.FetchAsync("B00CHOSEN01", It.IsAny<CancellationToken>()))
+            _matcher.Setup(m => m.FetchAsync("B00CHOSEN01", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new AudibleBookMetadata { Asin = "B00CHOSEN01" });
 
             await BuildService().RunAsync();
             await BuildService().RunAsync();
 
             Assert.Equal(0, (await _repository.GetAsync(row.Id))!.MatchRuntimeSeconds);
-            _matcher.Verify(m => m.FetchAsync("B00CHOSEN01", It.IsAny<CancellationToken>()), Times.Once);
+            _matcher.Verify(m => m.FetchAsync("B00CHOSEN01", It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
         }
     }
 }

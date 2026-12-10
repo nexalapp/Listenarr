@@ -122,7 +122,7 @@ namespace Listenarr.Application.FoundBooks.Services
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    var metadata = await matcher.FetchAsync(row.MatchAsin!, cancellationToken);
+                    var metadata = await matcher.FetchAsync(row.MatchAsin!, row.MatchRegion, cancellationToken);
                     if (metadata == null)
                     {
                         continue;
@@ -175,7 +175,18 @@ namespace Listenarr.Application.FoundBooks.Services
             row.State == FoundBookState.Pending
             && row.Completeness != FoundBookCompleteness.Corrupt
             && row.LibraryStatus == FoundBookLibraryStatus.New
-            && (string.IsNullOrWhiteSpace(row.MatchAsin) || row.MatchConfidence == NearConfidence);
+            && (string.IsNullOrWhiteSpace(row.MatchAsin)
+                || row.MatchConfidence == NearConfidence
+                || (row.MatchConfidence == SureConfidence && ReadBySomeoneElse(row)));
+
+        /// <summary>
+        /// A match this matcher was sure of, on a row whose recording has since credited a
+        /// different narrator. Title and author agreed, and it is still the wrong
+        /// recording - the usual reason being that the right one is sold in another region.
+        /// </summary>
+        private static bool ReadBySomeoneElse(FoundBook row) =>
+            FoundBookIdentityService.Checks(row.IdentityChecksJson)
+                .Any(check => check.Key == FoundBookCheckKeys.Narrator && check.Outcome == "disagrees");
 
         private async Task<(bool Matched, bool Listened)> IdentifyAsync(FoundBook row, List<string> notes, CancellationToken cancellationToken)
         {
@@ -201,6 +212,15 @@ namespace Listenarr.Application.FoundBooks.Services
                 return (false, listened);
             }
 
+            // Nor does a sure answer replace a sure one, unless it is read by the narrator
+            // heard and the one on the row is not: that is the only way it is better.
+            if (row.MatchConfidence == SureConfidence
+                && (string.Equals(row.MatchAsin, match.Metadata.Asin, StringComparison.OrdinalIgnoreCase)
+                    || FoundBookCatalogueMatcher.ReadByTheNarratorHeard(match.Metadata.Narrators, row.HeardNarrator) != true))
+            {
+                return (false, listened);
+            }
+
             await matches.SetMatchAsync(row.Id, new FoundBookMatchChoice(
                 match.Metadata.Asin,
                 match.Metadata.Title,
@@ -209,7 +229,8 @@ namespace Listenarr.Application.FoundBooks.Services
                 match.Metadata.ImageUrl,
                 match.HighConfidence ? SureConfidence : NearConfidence,
                 match.Metadata.Runtime is > 0 ? match.Metadata.Runtime.Value * 60 : null,
-                match.Metadata.Narrators), cancellationToken);
+                match.Metadata.Narrators,
+                match.Region), cancellationToken);
             logger.LogInformation(
                 "Found book {Id} matched to {Asin}: {Reason}",
                 row.Id,

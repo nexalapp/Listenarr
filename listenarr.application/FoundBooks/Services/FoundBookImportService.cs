@@ -180,7 +180,22 @@ namespace Listenarr.Application.FoundBooks.Services
             }
 
             var settings = await configurationService.GetApplicationSettingsAsync();
-            var (metadata, _) = await metadataCoordinator.FetchMetadataAsync(request.Asin!, sources, null, settings.DefaultSearchRegion);
+            // The catalogue the row's match was found in, then the others: an edition one
+            // region sells is not in the next, and asked for in the wrong one the import
+            // answered "the catalogue has no record" for a book it had just matched.
+            var matchRegion = string.Equals(request.Asin, row.MatchAsin, StringComparison.OrdinalIgnoreCase) ? row.MatchRegion : null;
+            AudibleBookMetadata? metadata = null;
+            foreach (var region in FoundBookCatalogueMatcher.Regions(matchRegion ?? settings.DefaultSearchRegion)
+                .Concat(FoundBookCatalogueMatcher.Regions(settings.DefaultSearchRegion))
+                .Distinct(StringComparer.Ordinal))
+            {
+                (metadata, _) = await metadataCoordinator.FetchMetadataAsync(request.Asin!, sources, null, region);
+                if (metadata != null)
+                {
+                    break;
+                }
+            }
+
             if (metadata == null)
             {
                 return await FailAsync(row, FoundBookImportFailure.NoMatch, $"The catalogue has no record for {request.Asin}.", cancellationToken);

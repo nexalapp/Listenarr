@@ -41,6 +41,16 @@
           placeholder="Title, author, or ASIN"
           spellcheck="false"
         />
+        <select
+          v-model="region"
+          class="fm-region"
+          aria-label="Which regional catalogue to search"
+          title="An edition one region sells is unknown to the others. British recordings are often only in the UK catalogue."
+        >
+          <option value="">Default catalogue</option>
+          <option value="us">US catalogue</option>
+          <option value="uk">UK catalogue</option>
+        </select>
         <button type="submit" class="fm-search-btn" :disabled="searching || !query.trim()">
           <PhSpinner v-if="searching" class="ph-spin" :size="14" />
           <span v-else>Search</span>
@@ -169,7 +179,12 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   close: []
-  save: [result: SearchResult, candidates: SearchResult[], andImport: boolean]
+  save: [
+    result: SearchResult,
+    candidates: SearchResult[],
+    andImport: boolean,
+    region: string | null,
+  ]
 }>()
 
 const { getProtectedImageSrc } = useProtectedImages()
@@ -184,6 +199,10 @@ const query = ref(
 const candidates = ref<SearchResult[]>([...props.candidates])
 const searching = ref(false)
 const searched = ref(false)
+// Which regional catalogue to ask, and which one the candidates on screen came from:
+// the import has to ask the same one, or it is told the edition does not exist.
+const region = ref(props.item.matchRegion ?? '')
+const candidatesRegion = ref<string | null>(props.item.matchRegion ?? null)
 const chosenKey = ref<string | null>(props.selected ? keyOf(props.selected) : null)
 
 const heardLine = computed(() =>
@@ -220,9 +239,11 @@ async function search() {
   if (!q) return
   searching.value = true
   try {
+    const asked = region.value || undefined
     const results = await apiService.advancedSearch(
-      ASIN.test(q) ? { asin: q, cap: 5 } : { title: q, cap: 8 },
+      ASIN.test(q) ? { asin: q, cap: 5, region: asked } : { title: q, cap: 8, region: asked },
     )
+    candidatesRegion.value = asked ?? null
     // Only editions that can actually be imported. A search answers with catalogue
     // entries that carry no ASIN, and importing looks the book up by ASIN and nothing
     // else - so offering one of those produced a row that read "Matched" and then
@@ -240,7 +261,7 @@ async function search() {
 
 function save(andImport: boolean) {
   if (!chosen.value) return
-  emit('save', chosen.value, candidates.value, andImport)
+  emit('save', chosen.value, candidates.value, andImport, candidatesRegion.value)
 }
 
 function describe(r: SearchResult): string {
@@ -359,6 +380,16 @@ onMounted(() => {
   outline: none;
   color: #e8eaed;
   font-size: 13.5px;
+}
+
+.fm-region {
+  border: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  background: transparent;
+  color: #9aa3ad;
+  font-size: 12px;
+  padding: 0 8px;
+  cursor: pointer;
 }
 
 .fm-search-btn {
