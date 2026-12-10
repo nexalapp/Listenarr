@@ -246,6 +246,28 @@ namespace Listenarr.Tests.Features.Domain.FoundBooks
         }
 
         [Fact]
+        public void TheEditionsNarratorInTheAuthorTag_IsNotADisagreementAboutWhoWroteIt()
+        {
+            // Row 5338 once matched to the UK edition: author tag "Kerry Shale", who reads it.
+            var verdict = FoundBookIdentityJudge.Judge(
+                Files("Deep Down", "Kerry Shale", 79 * 60),
+                new FoundBookClaim("B008MMBTEY", "Deep Down (A Jack Reacher short story)", ["Lee Child"], ["Kerry Shale"], 79 * 60));
+
+            var names = Check(verdict, FoundBookCheckKeys.Names);
+            Assert.Equal(FoundBookCheckOutcome.Agrees, names.Outcome);
+            Assert.DoesNotContain("Kerry Shale", names.Detail);
+        }
+
+        [Fact]
+        public void AnAuthorWhoReadsTheirOwnBook_IsStillItsAuthor()
+        {
+            var verdict = FoundBookIdentityJudge.Judge(
+                Files("Wool", "Hugh Howey", 36000), new FoundBookClaim("B00ABCDEF1", "Wool", ["Hugh Howey"], ["Hugh Howey"], 36000));
+
+            Assert.Contains("by Hugh Howey", Check(verdict, FoundBookCheckKeys.Names).Detail);
+        }
+
+        [Fact]
         public void TheEditionsOwnAsinInTheTags_IsNearlyEnoughByItself()
         {
             var verdict = FoundBookIdentityJudge.Judge(

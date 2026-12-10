@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using System.Text.RegularExpressions;
+using Listenarr.Domain.Audiobooks.Audit;
 
 namespace Listenarr.Domain.FoundBooks
 {
@@ -48,7 +49,7 @@ namespace Listenarr.Domain.FoundBooks
     public static partial class FoundBookSearchTerms
     {
         /// <summary>The most questions asked about one book. Each is a catalogue search, and some take half a minute to say no.</summary>
-        public const int Most = 5;
+        public const int Most = 6;
 
         // "[MP3]", "[Unabridged]", "(2014)", "(Unabridged)", and "{Marc Vietor}" - the
         // narrators this library's own naming writes into a name in braces.
@@ -78,28 +79,58 @@ namespace Listenarr.Domain.FoundBooks
         [GeneratedRegex(@"\b(?:audio|audible|presents?|production|division|recorded books|book (?:one|two|three|\d+) of)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
         private static partial Regex NotATitle();
 
-        public static IReadOnlyList<FoundBookSearchTerm> For(string? title, string? author, string? heardTitle = null, string? heardAuthor = null)
+        public static IReadOnlyList<FoundBookSearchTerm> For(
+            string? title,
+            string? author,
+            string? heardTitle = null,
+            string? heardAuthor = null,
+            string? heardNarrator = null)
         {
-            var by = Author(author) ?? Author(heardAuthor);
+            // The author tag is the reader's as often as not, and not always labelled:
+            // "Read by Dick Hill" says so, "Kerry Shale" on a Lee Child story does not.
+            // When the tag names the narrator the recording credits, it is the narrator.
+            var tagged = Author(author);
+            if (tagged != null && IsTheNarratorHeard(tagged, heardNarrator))
+            {
+                tagged = null;
+            }
+
+            var credited = Author(heardAuthor);
+            var by = tagged ?? credited;
             var terms = new List<FoundBookSearchTerm>();
 
-            var tagged = Tidy(title);
-            Add(terms, tagged, by);
-            var unlabelled = WithoutLabel(tagged, by);
+            var tidy = Tidy(title);
+            Add(terms, tidy, by);
+            var unlabelled = WithoutLabel(tidy, by);
             Add(terms, unlabelled, by);
-            Add(terms, MainTitle(unlabelled ?? tagged), by);
+            Add(terms, MainTitle(unlabelled ?? tidy), by);
 
             if (Plausible(heardTitle))
             {
                 // Under the author the tags name, where they name one. The transcriber
                 // spells what it hears - "Alistair Reynolds", "Terry Pratchet" - and the
                 // tag, for all its faults, was typed by someone who could read the cover.
+                // Where the two are different people and not one name spelled two ways,
+                // the recording's own credit is asked by as well.
+                var main = MainTitle(heardTitle);
                 Add(terms, heardTitle!.Trim(), by, fromCredits: true);
-                Add(terms, MainTitle(heardTitle), by, fromCredits: true);
+                Add(terms, main, by, fromCredits: true);
+                if (credited != null && tagged != null && !SpokenNameSimilarity.IsAnyOf(credited, [tagged]))
+                {
+                    Add(terms, main ?? heardTitle.Trim(), credited, fromCredits: true);
+                }
             }
 
             return terms.Take(Most).ToList();
         }
+
+        /// <summary>Whether a name is one of the narrators the recording credited, allowing for how the transcriber spelled it.</summary>
+        public static bool IsTheNarratorHeard(string? name, string? heardNarrator) =>
+            !string.IsNullOrWhiteSpace(name)
+            && !string.IsNullOrWhiteSpace(heardNarrator)
+            && SpokenNameSimilarity.IsAnyOf(
+                name,
+                heardNarrator.Split([" and ", ",", "&", ";"], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
 
         /// <summary>
         /// The author to ask by: the first of several, and nobody when the tag holds the

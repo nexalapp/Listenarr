@@ -154,7 +154,7 @@ namespace Listenarr.Application.FoundBooks.Services
             // author is the match; failing one, the nearest thing the most literal
             // question found, which is what a person is shown to choose from.
             FoundBookCatalogueMatch? nearest = null;
-            foreach (var term in FoundBookSearchTerms.For(row.DetectedTitle, row.DetectedAuthor, row.HeardTitle, row.HeardAuthor))
+            foreach (var term in FoundBookSearchTerms.For(row.DetectedTitle, row.DetectedAuthor, row.HeardTitle, row.HeardAuthor, row.HeardNarrator))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var match = await MatchByNameAsync(term.Title, term.Author, row, sources, region, cancellationToken);

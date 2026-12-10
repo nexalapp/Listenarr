@@ -255,6 +255,14 @@ namespace Listenarr.Domain.FoundBooks
             // Hill" is not a sentence.
             var authorNamed = !string.IsNullOrWhiteSpace(evidence.Author) && !FoundBookSearchTerms.IsReaderCredit(evidence.Author);
             var authorAgrees = authorNamed && claim.Authors.Any(author => FileUtils.ValuesOverlap(author, evidence.Author));
+            if (authorNamed && !authorAgrees && SpokenNameSimilarity.IsAnyOf(evidence.Author, claim.Narrators))
+            {
+                // The edition's narrator in the author tag, unlabelled: "Kerry Shale" on a
+                // Lee Child story he reads. That is the reader again, and not a
+                // disagreement about who wrote the book.
+                authorNamed = false;
+            }
+
             var called = authorNamed ? $"\"{evidence.Title}\" by {evidence.Author}" : $"\"{evidence.Title}\"";
 
             if (!titleAgrees)

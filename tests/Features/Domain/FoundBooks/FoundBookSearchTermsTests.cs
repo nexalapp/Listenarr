@@ -120,6 +120,29 @@ namespace Listenarr.Tests.Features.Domain.FoundBooks
             Assert.All(heard, term => Assert.Equal("Alastair Reynolds", term.Author));
         }
 
+        [Fact]
+        public void TheNarratorInTheAuthorTag_Unlabelled_IsNotAskedByAsTheAuthor()
+        {
+            // Row 5325: "Jack Reacher Short Story #01", author tag "Kerry Shale", and the
+            // recording says "Second Son by Lee Child, read by Kerry Shale".
+            var terms = FoundBookSearchTerms.For("Jack Reacher Short Story #01", "Kerry Shale", "Second Son", "Lee Child", "Kerry Shale");
+
+            Assert.All(terms, term => Assert.Equal("Lee Child", term.Author));
+            Assert.Contains(terms, term => term.FromCredits && term.Title == "Second Son");
+        }
+
+        [Fact]
+        public void WhenTheTagAndTheRecordingNameDifferentPeople_BothAreAskedBy()
+        {
+            // Row 5200: tagged "Mercedes Lackey, Ellen Guon"; the recording credits the co-author.
+            var heard = FoundBookSearchTerms.For("Bedlam's Bard 03", "Mercedes Lackey, Ellen Guon", "Bedlam Boys", "Ellen Guan", "Angela Dawe")
+                .Where(term => term.FromCredits)
+                .ToList();
+
+            Assert.Equal(["Mercedes Lackey", "Ellen Guan"], heard.Select(term => term.Author));
+            Assert.All(heard, term => Assert.Equal("Bedlam Boys", term.Title));
+        }
+
         [Theory]
         // What the credits parser returned for a title on three rows: an ident, and half a sentence.
         [InlineData("re Audio, a division of Recorded Books")]
