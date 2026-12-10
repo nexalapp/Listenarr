@@ -842,6 +842,19 @@ A catalogue title counts as the title asked for when it matches whole, in front 
 subtitle, or after a prefix and a colon (`IsTitled`): the UK catalogue lists "Second Son" as
 "Second Son: (Jack Reacher Short Story)".
 
+**The title is heard under the name the book goes by, not the catalogue's whole dressing of it.**
+"Blood Money: Jane Whitefield, Book 5" opens "Blood Money, a Novel, by Thomas Perry". Listened for
+whole, that was two words of five, so a row whose every other check agreed read "Matched, 93%"
+under four ticks - which is how the operator found it. `TitleNames` gives a claimed title's names:
+the whole, the part in front of its own subtitle, the part after a prefix and a colon. The title
+is heard when the recording *announces* one of them (the credits parser's title, the same words
+exactly) or says every word of a shortened one alongside the author; a shortened name of one word
+counts only when announced, because "Private" is in the prose of half the books there are. A
+subtitle that says the entry is several books ("The Complete Omnibus", "Books 1-3") is never
+dropped, so a first volume announcing itself does not confirm the omnibus. The same names decide
+whether the files' own title agrees (`GoesBy`). And a tick means the check agrees outright:
+the author heard without the title is `Partly`, drawn "~", because four ticks read as confirmed.
+
 **A release check asks the own index first, and "automatic search" does not keep an indexer
 out of it.** The check that marks a suggested book Found asks every indexer with
 *interactive* search on (`GetEnabledAsync(isAutomaticSearch: false)`); the automatic switch

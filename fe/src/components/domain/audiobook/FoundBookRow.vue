@@ -116,9 +116,7 @@
               :class="check.outcome"
               :title="check.detail"
             >
-              <span aria-hidden="true">{{
-                check.outcome === 'agrees' ? '✓' : check.outcome === 'disagrees' ? '✗' : '–'
-              }}</span>
+              <span aria-hidden="true">{{ checkMark(check.outcome) }}</span>
               {{ checkLabel(check.key) }}
             </li>
           </ul>
@@ -411,6 +409,20 @@ const filedAs = computed(() =>
     ? props.item.heardNarrator
     : null,
 )
+// Four ticks read as a book confirmed, so a tick is only for a check that agrees
+// outright. Half a hearing - the author named and never the title - gets its own mark.
+function checkMark(outcome: FoundBookCheck['outcome']): string {
+  switch (outcome) {
+    case 'agrees':
+      return '✓'
+    case 'disagrees':
+      return '✗'
+    case 'partly':
+      return '~'
+    default:
+      return '–'
+  }
+}
 function checkLabel(key: string): string {
   switch (key) {
     case 'names':
@@ -761,6 +773,10 @@ onBeforeUnmount(() => document.removeEventListener('click', closeMenu))
 
 .fr-checks li.disagrees {
   color: #e08c6a;
+}
+
+.fr-checks li.partly {
+  color: #e4b64a;
 }
 
 .fr-concern {

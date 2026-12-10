@@ -2539,7 +2539,8 @@ export type FoundBookStanding =
 /** One check behind a found book's match: what was compared and what came of it. */
 export interface FoundBookCheck {
   key: 'names' | 'length' | 'heard' | 'narrator' | string
-  outcome: 'agrees' | 'disagrees' | 'unknown'
+  /** `partly`: some of it agrees and the rest was not there to compare - the author heard, and no title. */
+  outcome: 'agrees' | 'disagrees' | 'partly' | 'unknown'
   detail: string
 }
 

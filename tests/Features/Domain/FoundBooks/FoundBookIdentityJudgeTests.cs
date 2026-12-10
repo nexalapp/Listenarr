@@ -176,6 +176,9 @@ namespace Listenarr.Tests.Features.Domain.FoundBooks
         [InlineData("The Lost Power [MP3]", "VanOps: The Lost Power", "Avanti Centrae")]
         [InlineData("Hells Faire", "Hell's Faire", "John Ringo")]
         [InlineData("DW07 - Pyramids", "Pyramids", "Terry Pratchett")]
+        // A shelf label on one end and the catalogue's own subtitle on the other.
+        [InlineData("Jack Reacher 16.5 - Deep Down", "Deep Down (A Jack Reacher short story)", "Lee Child")]
+        [InlineData("Jack Reacher Short Story #05 - High Heat (2013)", "High Heat: (A Jack Reacher Novella)", "Lee Child")]
         public void TheSameTitleWrittenAnotherWay_Agrees(string filed, string catalogued, string author)
         {
             var verdict = FoundBookIdentityJudge.Judge(Files(filed, author, 36000), new FoundBookClaim("B000000000", catalogued, [author], [], null));
@@ -198,6 +201,66 @@ namespace Listenarr.Tests.Features.Domain.FoundBooks
             Assert.Equal(FoundBookStanding.Confirmed, verdict.Standing);
             Assert.Equal("The recording names the title and the author.", Check(verdict, FoundBookCheckKeys.Heard).Detail);
             Assert.Equal(FoundBookCheckOutcome.Agrees, Check(verdict, FoundBookCheckKeys.Narrator).Outcome);
+        }
+
+        [Theory]
+        // Row 5365, verbatim: every other check agreed and the row read "Matched, 93%",
+        // because the catalogue's title carries a series nobody reads aloud.
+        [InlineData(
+            "\"Blood Money, a Novel\" by Thomas Perry\nNarrated by Joyce Bean\nCopyright 1999 by Thomas Perry",
+            "Blood Money", "Blood Money: Jane Whitefield, Book 5", "Thomas Perry", "Joyce Bean")]
+        // Row 6413, verbatim.
+        [InlineData(
+            "Royal Guard Publishing presents, Gate Lord 3, written by Dante King and Ryan Vermont,\nnarrated by Lucas Troy and Eliza Nix.\nThanks.",
+            "Gate Lord 03", "Gate Lord 3: Reborn Elemental God", "Dante King", "Lucas Troy")]
+        public void ATitleAnnouncedUnderTheNameItGoesBy_IsHeard_WhateverTheCatalogueHangsOnIt(
+            string heard, string filed, string catalogued, string author, string narrator)
+        {
+            var verdict = FoundBookIdentityJudge.Judge(
+                Files(filed, author, 36000, heard), new FoundBookClaim("B000000000", catalogued, [author], [narrator], 36000));
+
+            Assert.Equal(FoundBookStanding.Confirmed, verdict.Standing);
+            Assert.True(verdict.Confidence >= 0.97, $"confidence {verdict.Confidence}");
+            Assert.All(verdict.Checks, check => Assert.Equal(FoundBookCheckOutcome.Agrees, check.Outcome));
+        }
+
+        [Fact]
+        public void TheNameItGoesBy_AnnouncedWithoutItsAuthor_IsNotCalledAnotherBook()
+        {
+            // The author's name mangled past recognising, and the title plain as day.
+            var verdict = FoundBookIdentityJudge.Judge(
+                Files("Blood Money", "Thomas Perry", 36000, "Blood Money, by Tomas Peary. Narrated by Joyce Bean. Chapter one. The house on the hill had been empty since March."),
+                new FoundBookClaim("B000000000", "Blood Money: Jane Whitefield, Book 5", ["Thomas Perry"], ["Joyce Bean"], 36000));
+
+            Assert.NotEqual(FoundBookStanding.DifferentBook, verdict.Standing);
+            Assert.Equal(FoundBookCheckOutcome.Agrees, Check(verdict, FoundBookCheckKeys.Heard).Outcome);
+        }
+
+        [Theory]
+        // Row 5703, verbatim: the authors and the reader, and never the title.
+        [InlineData("James Patterson and Maxine Petro. Read by Peter Herman.\n[Music]\nThis is Audible.\nTo Suzy and John, Brendan and Jack.\nPrologue.\nYou're dead, Jack.", "Private")]
+        // A one-word name is in the prose of half the books ever written; said in passing is not announced.
+        [InlineData("By James Patterson and Maxine Paetro. Read by Peter Hermann.\nJack Morgan ran the best private investigation firm in Los Angeles.", "Private: #1 Suspect")]
+        public void TheAuthorAlone_IsHalfAHearing_AndIsNotShownAsATick(string heard, string catalogued)
+        {
+            var verdict = FoundBookIdentityJudge.Judge(
+                Files("Private", "James Patterson", 36000, heard),
+                new FoundBookClaim("B000000000", catalogued, ["James Patterson", "Maxine Paetro"], ["Peter Hermann"], 36000));
+
+            Assert.Equal(FoundBookCheckOutcome.Partly, Check(verdict, FoundBookCheckKeys.Heard).Outcome);
+            Assert.Equal(FoundBookStanding.Likely, verdict.Standing);
+        }
+
+        [Fact]
+        public void TheFirstVolumeAnnouncingItself_DoesNotConfirmTheOmnibus()
+        {
+            // Row 7687: files called "Astral Odyssey", matched to the omnibus of the series.
+            var verdict = FoundBookIdentityJudge.Judge(
+                Files("Astral Odyssey", "Nick Adams", 9 * 3600, "Astral Odyssey, by Nick Adams. Narrated by Luke Daniels."),
+                new FoundBookClaim("B000000000", "Astral Odyssey: The Complete Omnibus", ["Nick Adams"], ["Luke Daniels"], 40 * 3600));
+
+            Assert.NotEqual(FoundBookStanding.Confirmed, verdict.Standing);
+            Assert.Equal(FoundBookCheckOutcome.Disagrees, Check(verdict, FoundBookCheckKeys.Length).Outcome);
         }
 
         [Theory]

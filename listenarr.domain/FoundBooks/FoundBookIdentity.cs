@@ -26,7 +26,14 @@ namespace Listenarr.Domain.FoundBooks
         /// <summary>Nothing to compare, or nothing compared yet.</summary>
         Unknown,
         Agrees,
-        Disagrees
+        Disagrees,
+
+        /// <summary>
+        /// Some of it agrees and the rest was not there to compare: the recording names
+        /// the author and never the title. Not a tick, because a row of four ticks reads
+        /// as a book confirmed, and this is the one check that confirms it.
+        /// </summary>
+        Partly
     }
 
     /// <summary>One check behind a row's match: what was compared, what came of it, and a sentence for the page.</summary>
@@ -190,7 +197,7 @@ namespace Listenarr.Domain.FoundBooks
                 // Listened for by its name alone: nobody reads "(2nd Edition)" aloud, and
                 // with it in the title "Titan" was only half heard.
                 : AudioIdentityMatcher.Judge(evidence.Transcript, ComparableTitle(claim.Title, claim.Authors), claim.Authors, claim.Narrators, aliases, knownNarrators);
-            var (heard, titleHeard) = Heard(audit, claim, ref doubt);
+            var (heard, titleHeard) = Heard(audit, claim, evidence.Transcript, ref doubt);
             checks.Add(heard);
             var narrator = Narrator(audit, claim, ref doubt);
             checks.Add(narrator);
@@ -209,7 +216,7 @@ namespace Listenarr.Domain.FoundBooks
             // The recording naming another book rules; naming another title by the same
             // author only counts against the edition, because a collection announces its
             // first piece and an omnibus its first novel.
-            var differentBook = audit?.Verdict == AudioAuditVerdict.Mismatch;
+            var differentBook = audit?.Verdict == AudioAuditVerdict.Mismatch && heard.Outcome == FoundBookCheckOutcome.Disagrees;
             if (heard.Outcome == FoundBookCheckOutcome.Disagrees && !differentBook)
             {
                 confidence *= OtherEditionFactor;
@@ -246,10 +253,7 @@ namespace Listenarr.Domain.FoundBooks
             // Zero Night" in its own subtitle. Most of the words is not enough - "Ten
             // Little Indians" shares two of three with "Five Little Indians", which was
             // the nearest thing the catalogue had and is another book altogether.
-            var filed = ComparableTitle(evidence.Title, []);
-            var claimed = ComparableTitle(claim.Title, claim.Authors);
-            var titleAgrees = AudioIdentityMatcher.SameTitle(claimed, filed, WholeTitle)
-                || AudioIdentityMatcher.SameTitle(filed, claimed, WholeTitle);
+            var titleAgrees = GoesBy(evidence.Title, evidence.Author, claim);
             // "Read by Dick Hill" in the author tag names the reader. It is not an author
             // to hold against the edition's, and saying the files are "by Read by Dick
             // Hill" is not a sentence.
@@ -283,44 +287,6 @@ namespace Listenarr.Domain.FoundBooks
 
             return new(FoundBookCheckKeys.Names, FoundBookCheckOutcome.Agrees, $"The files go by {called}.");
         }
-
-        /// <summary>
-        /// A title with what is not the title taken off before it is compared: the
-        /// narrators this library's own naming writes in braces, a ripper's bracketed
-        /// notes, the author's name a catalogue puts in front ("Terry Pratchett: BBC
-        /// Radio Drama Collection"), and the nought in "Gate Lord 03".
-        /// </summary>
-        internal static string ComparableTitle(string? title, IReadOnlyList<string> authors)
-        {
-            var text = BracedOrBracketed().Replace(title ?? string.Empty, " ");
-            foreach (var author in authors.Where(name => !string.IsNullOrWhiteSpace(name)))
-            {
-                var trimmed = text.TrimStart();
-                if (trimmed.StartsWith(author, StringComparison.OrdinalIgnoreCase)
-                    && trimmed.Length > author.Length
-                    && trimmed[author.Length..].TrimStart() is { Length: > 1 } rest
-                    && rest[0] is ':' or '-' or '–')
-                {
-                    text = rest[1..];
-                    break;
-                }
-            }
-
-            text = EditionNote().Replace(text, " ");
-            return PaddedNumber().Replace(text, "$1").Trim();
-        }
-
-        [System.Text.RegularExpressions.GeneratedRegex(@"\{[^}]*\}|\[[^\]]*\]")]
-        private static partial System.Text.RegularExpressions.Regex BracedOrBracketed();
-
-        // "(2nd Edition)", "(Unabridged)", "(Dramatized Adaptation)"
-        [System.Text.RegularExpressions.GeneratedRegex(
-            @"\((?:[^)]*\b(?:edition|unabridged|abridged|adaptation|dramati[sz]ed|remastered|anniversary|version)\b[^)]*)\)",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
-        private static partial System.Text.RegularExpressions.Regex EditionNote();
-
-        [System.Text.RegularExpressions.GeneratedRegex(@"\b0+(\d)")]
-        private static partial System.Text.RegularExpressions.Regex PaddedNumber();
 
         private static FoundBookCheck Length(FoundBookEvidence evidence, FoundBookClaim claim, ref double doubt)
         {
@@ -363,30 +329,40 @@ namespace Listenarr.Domain.FoundBooks
         /// match the catalogue offered as its nearest guess.
         /// </para>
         /// </summary>
-        private static (FoundBookCheck Check, bool TitleHeard) Heard(AudioAuditResult? audit, FoundBookClaim claim, ref double doubt)
+        private static (FoundBookCheck Check, bool TitleHeard) Heard(AudioAuditResult? audit, FoundBookClaim claim, string? transcript, ref double doubt)
         {
             if (audit == null)
             {
                 return (new(FoundBookCheckKeys.Heard, FoundBookCheckOutcome.Unknown, "Not listened to yet."), false);
             }
 
-            if (audit.Verdict == AudioAuditVerdict.Mismatch)
+            var authorHeard = audit.AuthorScore >= AudioIdentityMatcher.HeardThreshold
+                || SpokenNameSimilarity.IsAnyOf(audit.Credits.Author, claim.Authors);
+            // The catalogue dresses its titles and nobody reads the dressing aloud: "Blood
+            // Money: Jane Whitefield, Book 5" opens "Blood Money, a Novel, by Thomas Perry".
+            // Listened for whole, that was two words of five and "no title was heard" - on a
+            // row whose every other check agreed, which then read 93% and not confirmed. So
+            // the title also counts as heard when the recording announces it under the name
+            // it goes by, or says every word of that name alongside the author.
+            var names = TitleNames(claim);
+            var announced = !string.IsNullOrWhiteSpace(audit.Credits.Title)
+                && names.Any(name => SameWords(name, audit.Credits.Title!));
+
+            // Asked before a mismatch is believed: the audit listened for the whole dressed
+            // title, and with the author unheard would call "Blood Money" another book.
+            if (audit.Verdict == AudioAuditVerdict.Mismatch && !announced)
             {
                 return (new(FoundBookCheckKeys.Heard, FoundBookCheckOutcome.Disagrees, audit.Reason), false);
             }
 
-            // The transcriber spells what it hears, so an author can be credited in full
-            // and letter for letter wrong: row 5867 opens "Titan, by Jez Cagio" and the
-            // book is by Jez Cajiao. The credit as it was read is compared with the claimed
-            // names by sound, with the measure the audit already uses for narrators.
-            //
-            // Titles are not compared that way. A title a couple of letters off is as often
-            // another book by the same author - "Magic Binds", "Magic Bites" - and of the
-            // sixteen sound-alike words found on live rows, none was a title said aloud.
-            var authorHeard = audit.AuthorScore >= AudioIdentityMatcher.HeardThreshold
-                || SpokenNameSimilarity.IsAnyOf(audit.Credits.Author, claim.Authors);
+            var said = authorHeard
+                && names.Skip(1).Any(name =>
+                    AudioIdentityMatcher.Tokens(name) is { Length: >= 2 } words
+                    && AudioIdentityMatcher.Containment(words, AudioIdentityMatcher.Tokens(transcript ?? string.Empty)) >= WholeTitle);
             var titleHeard = audit.TitleScore >= WholeTitle
-                || (audit.TitleScore >= AudioIdentityMatcher.HeardThreshold && authorHeard);
+                || (audit.TitleScore >= AudioIdentityMatcher.HeardThreshold && authorHeard)
+                || announced
+                || said;
             if (titleHeard)
             {
                 doubt *= 1 - HeardTitleStrength;
@@ -403,19 +379,19 @@ namespace Listenarr.Domain.FoundBooks
 
             if (authorHeard)
             {
-                var announced = audit.Credits.Title;
-                if (!string.IsNullOrWhiteSpace(announced)
-                    && !AudioIdentityMatcher.SameTitle(claim.Title, announced, WholeTitle)
-                    && !AudioIdentityMatcher.SameTitle(announced, claim.Title, WholeTitle))
+                var another = audit.Credits.Title;
+                if (!string.IsNullOrWhiteSpace(another)
+                    && !AudioIdentityMatcher.SameTitle(claim.Title, another, WholeTitle)
+                    && !AudioIdentityMatcher.SameTitle(another, claim.Title, WholeTitle))
                 {
                     return (new(
                         FoundBookCheckKeys.Heard,
                         FoundBookCheckOutcome.Disagrees,
-                        $"The recording introduces itself as \"{announced}\", by the same author, not as \"{claim.Title}\"."), false);
+                        $"The recording introduces itself as \"{another}\", by the same author, not as \"{claim.Title}\"."), false);
                 }
 
                 doubt *= 1 - HeardAuthorStrength;
-                return (new(FoundBookCheckKeys.Heard, FoundBookCheckOutcome.Agrees, "The recording names the author; no title was heard."), false);
+                return (new(FoundBookCheckKeys.Heard, FoundBookCheckOutcome.Partly, "The recording names the author, but no title was heard."), false);
             }
 
             // Somebody else credited, and this book's author not: another writer's book.

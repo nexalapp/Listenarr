@@ -315,6 +315,7 @@ namespace Listenarr.Application.FoundBooks.Services
         {
             FoundBookCheckOutcome.Agrees => "agrees",
             FoundBookCheckOutcome.Disagrees => "disagrees",
+            FoundBookCheckOutcome.Partly => "partly",
             _ => "unknown"
         };
 
