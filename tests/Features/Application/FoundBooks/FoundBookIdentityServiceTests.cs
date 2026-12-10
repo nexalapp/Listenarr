@@ -199,6 +199,25 @@ namespace Listenarr.Tests.Features.Application.FoundBooks
         }
 
         [Fact]
+        public void TheCreditsOnARow_AreReadAgainFromItsTranscript_SoABetterParserNeedsNoSecondListen()
+        {
+            // Row 5375 as it was stored: the parser of the day took "A novel" for the title.
+            var row = new FoundBook
+            {
+                HeardTranscript = "This is Audible.\nStrip. A novel. By Thomas Perry.\nNarrated by Michael Kremer.",
+                HeardTitle = "A novel",
+                HeardAuthor = "Thomas Perry",
+                HeardNarrator = "Michael Kremer"
+            };
+
+            Assert.Equal(("Strip", "Thomas Perry", "Michael Kremer"), FoundBookIdentityService.Credits(row));
+
+            // A row heard before transcripts were kept has only what was written down then.
+            var old = new FoundBook { HeardTitle = "Fearless", HeardAuthor = "Jack Campbell" };
+            Assert.Equal(("Fearless", "Jack Campbell", null), FoundBookIdentityService.Credits(old));
+        }
+
+        [Fact]
         public void NamesAreKeptWholeThroughTheRow()
         {
             var stored = FoundBookIdentityService.JoinNames(["Ray Porter", " Jr., Scott Brick ", ""]);

@@ -242,11 +242,15 @@ namespace Listenarr.Application.FoundBooks.Services
             var standing = verdict == null ? null : FoundBookStandingNames.Of(verdict.Standing);
             var checks = verdict == null ? null : Serialize(verdict.Checks);
             var (completeness, reason) = WithEnding(row.Completeness, row.CompletenessReason, row.HeardTranscript);
+            var credits = Credits(row);
             if (row.IdentityConfidence == confidence
                 && string.Equals(row.IdentityStanding, standing, StringComparison.Ordinal)
                 && string.Equals(row.IdentityChecksJson, checks, StringComparison.Ordinal)
                 && row.Completeness == completeness
-                && string.Equals(row.CompletenessReason, reason, StringComparison.Ordinal))
+                && string.Equals(row.CompletenessReason, reason, StringComparison.Ordinal)
+                && string.Equals(row.HeardTitle, credits.Title, StringComparison.Ordinal)
+                && string.Equals(row.HeardAuthor, credits.Author, StringComparison.Ordinal)
+                && string.Equals(row.HeardNarrator, credits.Narrator, StringComparison.Ordinal))
             {
                 return false;
             }
@@ -258,8 +262,33 @@ namespace Listenarr.Application.FoundBooks.Services
                 stored.IdentityChecksJson = checks;
                 stored.Completeness = completeness;
                 stored.CompletenessReason = reason;
+                stored.HeardTitle = credits.Title;
+                stored.HeardAuthor = credits.Author;
+                stored.HeardNarrator = credits.Narrator;
             }, cancellationToken);
         }
+
+        /// <summary>
+        /// The credits as the transcript reads now. The title, author and narrator kept on
+        /// a row were read off its transcript when it was listened to, by the parser as it
+        /// was then; the words do not change and the parser does, so they are read again
+        /// with every judgement. A row whose title came out as "A novel" is put right by
+        /// the next scan rather than by listening to it a second time - and, since the
+        /// matcher remembers a row by its credits, is asked about again with the right one.
+        /// </summary>
+        internal static (string? Title, string? Author, string? Narrator) Credits(FoundBook row)
+        {
+            if (string.IsNullOrWhiteSpace(row.HeardTranscript))
+            {
+                return (row.HeardTitle, row.HeardAuthor, row.HeardNarrator);
+            }
+
+            var read = AudioCreditsParser.Parse(row.HeardTranscript);
+            return (Clip(read.Title), Clip(read.Author), Clip(read.Narrator));
+        }
+
+        private static string? Clip(string? value) =>
+            string.IsNullOrWhiteSpace(value) ? null : value.Length <= 500 ? value : value[..500];
 
         internal static string Serialize(IReadOnlyList<FoundBookCheck> checks) =>
             JsonSerializer.Serialize(checks.Select(check => new FoundBookCheckDto(check.Key, OutcomeName(check.Outcome), check.Detail)), Json);

@@ -780,6 +780,30 @@ result only through `editionSeconds`, `editionAuthors` and `editionNarrators` in
 `fe/src/utils/foundBookMatch.ts`. The page's own tests had the unit wrong too (seconds), which is
 why they passed: a fixture has to be the payload the server actually sent.
 
+**The title in an opening is the book's name, not what kind of book it is.** The credits parser
+takes the clause in front of "by", and on twenty-odd rows of the Found tab that clause was "A
+novel" ("Strip. A novel. By Thomas Perry."), "a Jack Reacher novel", "18 Unabridged Stories",
+"Mind Dimensions Book III", or the bare cue word "Written" when "Written by" opens its own line.
+`TitleBefore` steps back a clause, up to twice, while the clause only says what kind of thing the
+book is, and trims the same hung on the end (", Book 3 of the Breakers Series"). It also reads
+"is pleased to present", a plural "present" after a publisher's name, a cassette's "Side one,",
+and whisper's ">>"; mends a narrator's name broken across two lines when only the first name (or
+first name and an initial) is before the break - two whole words are a whole name and the next
+line is the story; and no longer takes "published by Arrangement with" for an author. "Drive, an
+Expanse short story" now parses as "Drive", and four older tests that pinned the long form were
+pinning the flaw. The parser is the audit's too, so its whole suite was run. A found row's stored
+credits are re-read from its transcript at every judgement (`FoundBookIdentityService.Credits`):
+the words do not change and the parser does, so a better parser needs no second listen.
+
+**Phonetics was the suspect and mostly was not the cause.** Asked whether mis-heard names were
+why rows failed to match, the measurement on 432 listened rows said: 76 of 79 narrator
+disagreements were a different reader outright, and of sixteen title or author words present
+only by sound, four were coincidences ("Christie"/"Christmas", "blood"/"blade") and one sat on a
+row it mattered to - "Jez Cagio" for Jez Cajiao. So a credited author is compared with the
+claimed ones by `SpokenNameSimilarity`, the measure the audit already tuned for narrators, and
+titles are not compared by sound at all: a title two letters off is as often another book by the
+same author. Do not add single-word Soundex matching against a transcript.
+
 **A release check asks the own index first, and "automatic search" does not keep an indexer
 out of it.** The check that marks a suggested book Found asks every indexer with
 *interactive* search on (`GetEnabledAsync(isAutomaticSearch: false)`); the automatic switch

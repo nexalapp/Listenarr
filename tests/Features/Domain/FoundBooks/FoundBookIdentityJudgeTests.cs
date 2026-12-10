@@ -183,6 +183,23 @@ namespace Listenarr.Tests.Features.Domain.FoundBooks
             Assert.Equal(FoundBookCheckOutcome.Agrees, Check(verdict, FoundBookCheckKeys.Names).Outcome);
         }
 
+        [Fact]
+        public void AnAuthorWrittenDownBySound_IsStillHeard_AndAnEditionNoteIsNotListenedFor()
+        {
+            // Row 5867, verbatim. The book is "Titan (2nd Edition)" by Jez Cajiao: the
+            // transcriber wrote "Cagio", and nobody reads "(2nd Edition)" aloud. The row
+            // read "Unconfirmed" with the title half heard and the author not at all.
+            const string heard = "Titan, by Jez Cagio.\nNarrated by Wayne Mitchell.\nPrologue\n\"What?\" Snarlbarbaratus, Lord of Hemnal, as he spun on the unfortunate victim of his\neye on the world.";
+
+            var verdict = FoundBookIdentityJudge.Judge(
+                Files("Underverse 03", "Jez Cajiao", 79149, heard),
+                new FoundBookClaim("B0C5S7XKDP", "Titan (2nd Edition)", ["Jez Cajiao"], ["Wayne Mitchell"], 79380));
+
+            Assert.Equal(FoundBookStanding.Confirmed, verdict.Standing);
+            Assert.Equal("The recording names the title and the author.", Check(verdict, FoundBookCheckKeys.Heard).Detail);
+            Assert.Equal(FoundBookCheckOutcome.Agrees, Check(verdict, FoundBookCheckKeys.Narrator).Outcome);
+        }
+
         [Theory]
         // Whisper's marks for a window with no speech in it.
         [InlineData("[BLANK_AUDIO]")]

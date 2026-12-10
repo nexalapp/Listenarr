@@ -200,7 +200,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Audit
                     TimeSpan.FromSeconds(3469) - TimeSpan.FromSeconds(3364.758),
                     It.IsAny<CancellationToken>()),
                 Times.Once);
-            Assert.Equal("Drive, an Expanse short story", result.Credits.Title);
+            // The book is called "Drive"; "an Expanse short story" says what kind of book it is.
+            Assert.Equal("Drive", result.Credits.Title);
             Assert.Equal("James S. A. Corey", result.Credits.Author);
         }
 

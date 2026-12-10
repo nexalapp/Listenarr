@@ -187,7 +187,9 @@ namespace Listenarr.Domain.FoundBooks
 
             AudioAuditResult? audit = string.IsNullOrWhiteSpace(evidence.Transcript)
                 ? null
-                : AudioIdentityMatcher.Judge(evidence.Transcript, claim.Title, claim.Authors, claim.Narrators, aliases, knownNarrators);
+                // Listened for by its name alone: nobody reads "(2nd Edition)" aloud, and
+                // with it in the title "Titan" was only half heard.
+                : AudioIdentityMatcher.Judge(evidence.Transcript, ComparableTitle(claim.Title, claim.Authors), claim.Authors, claim.Narrators, aliases, knownNarrators);
             var (heard, titleHeard) = Heard(audit, claim, ref doubt);
             checks.Add(heard);
             var narrator = Narrator(audit, claim, ref doubt);
@@ -296,11 +298,18 @@ namespace Listenarr.Domain.FoundBooks
                 }
             }
 
+            text = EditionNote().Replace(text, " ");
             return PaddedNumber().Replace(text, "$1").Trim();
         }
 
         [System.Text.RegularExpressions.GeneratedRegex(@"\{[^}]*\}|\[[^\]]*\]")]
         private static partial System.Text.RegularExpressions.Regex BracedOrBracketed();
+
+        // "(2nd Edition)", "(Unabridged)", "(Dramatized Adaptation)"
+        [System.Text.RegularExpressions.GeneratedRegex(
+            @"\((?:[^)]*\b(?:edition|unabridged|abridged|adaptation|dramati[sz]ed|remastered|anniversary|version)\b[^)]*)\)",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+        private static partial System.Text.RegularExpressions.Regex EditionNote();
 
         [System.Text.RegularExpressions.GeneratedRegex(@"\b0+(\d)")]
         private static partial System.Text.RegularExpressions.Regex PaddedNumber();
@@ -358,7 +367,16 @@ namespace Listenarr.Domain.FoundBooks
                 return (new(FoundBookCheckKeys.Heard, FoundBookCheckOutcome.Disagrees, audit.Reason), false);
             }
 
-            var authorHeard = audit.AuthorScore >= AudioIdentityMatcher.HeardThreshold;
+            // The transcriber spells what it hears, so an author can be credited in full
+            // and letter for letter wrong: row 5867 opens "Titan, by Jez Cagio" and the
+            // book is by Jez Cajiao. The credit as it was read is compared with the claimed
+            // names by sound, with the measure the audit already uses for narrators.
+            //
+            // Titles are not compared that way. A title a couple of letters off is as often
+            // another book by the same author - "Magic Binds", "Magic Bites" - and of the
+            // sixteen sound-alike words found on live rows, none was a title said aloud.
+            var authorHeard = audit.AuthorScore >= AudioIdentityMatcher.HeardThreshold
+                || SpokenNameSimilarity.IsAnyOf(audit.Credits.Author, claim.Authors);
             var titleHeard = audit.TitleScore >= WholeTitle
                 || (audit.TitleScore >= AudioIdentityMatcher.HeardThreshold && authorHeard);
             if (titleHeard)

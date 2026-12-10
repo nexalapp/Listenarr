@@ -68,7 +68,9 @@ namespace Listenarr.Domain.Audiobooks.Audit
         [GeneratedRegex(@"(?i:\b(?:other|more) (?:titles|books|audiobooks|works)\b|\balso available\b|\bavailable (?:on audio |in audio |from )|\blook for\b|\bcoming soon\b|\bother recordings\b)")]
         private static partial Regex Trailer();
 
-        [GeneratedRegex(@"(?<title>[^.;:!?\n]{2,80}?)\s*[,.:]?\s+(?i:written\s+)?(?i:by)\s+(?<author>" + Name + ")")]
+        // 160, not 80: "The Audio Partners Publishing Corporation is pleased to present Dead
+        // Man's Mirror" is 83 characters, and capped at 80 the match began three letters in.
+        [GeneratedRegex(@"(?<title>[^.;:!?\n]{2,160}?)\s*[,.:]?\s+(?i:written\s+)?(?i:by)\s+(?<author>" + Name + ")")]
         private static partial Regex TitleBy();
 
         /// <summary>Words that say credits are being read, which is where a title before "by" is a title.</summary>
@@ -79,7 +81,7 @@ namespace Listenarr.Domain.Audiobooks.Audit
         // quotation marks often enough, and anchored on whitespace alone the stripper
         // never fired. Pines came through as "Brilliance Audio presents the unabridged
         // recording of 'Pines" because one double quote stood in front of it.
-        [GeneratedRegex(@"^[\s""'\u2018\u2019\u201c\u201d]*(?i:this is|this has been|that was|you are listening to|you have been listening to|you've been listening to|welcome to|(?:[\w.&']+\s+){0,4}presents|(?:the )?audiobook(?: edition)? of|(?:an?|the) (?:[\w.&']+\s+){0,3}audio ?(?:book|books)? (?:production|recording|edition|presentation) of|(?:an?|the) (?:[\w.&']+\s+){0,3}(?:production|recording|presentation|edition) of|side\s+(?:one|two|three|four|five|six|\d{1,2})\b|[a-z]{1,3}[-\s]?\d{2,7}(?:-\d{1,4})?\b|\d{5,7}\b)[\s,.:;""'\u2018\u2019\u201c\u201d-]*")]
+        [GeneratedRegex(@"^[\s""'\u2018\u2019\u201c\u201d]*(?i:this is|this has been|that was|you are listening to|you have been listening to|you've been listening to|welcome to|(?:[\w.&']+\s+){0,4}presents|(?:[\w.&']+\s+){0,8}(?:is|are)\s+(?:pleased|proud|delighted)\s+to\s+present|(?:[\w.&']+\s+){0,6}(?:audio|audiobooks|books|media|publishing|publishers|press|house|corporation|studios|productions|recordings|digital|library)\s+present|(?:the )?audiobook(?: edition)? of|(?:an?|the) (?:[\w.&']+\s+){0,3}audio ?(?:book|books)? (?:production|recording|edition|presentation) of|(?:an?|the) (?:[\w.&']+\s+){0,3}(?:production|recording|presentation|edition) of|side\s+(?:one|two|three|four|five|six|\d{1,2})\b|[a-z]{1,3}[-\s]?\d{2,7}(?:-\d{1,4})?\b|\d{5,7}\b)[\s,.:;""'\u2018\u2019\u201c\u201d-]*")]
         private static partial Regex Preamble();
 
         /// <summary>The closing formula without an author: "This has been a Hachette Audio production of Drive."</summary>
@@ -116,8 +118,53 @@ namespace Listenarr.Domain.Audiobooks.Audit
         /// front of the "by" that disqualifies it.
         /// </para>
         /// </summary>
-        [GeneratedRegex(@"(?i:\b(?:edited|compiled|selected|collected|translated|abridged|adapted|introduced|illustrated)$)")]
+        [GeneratedRegex(@"(?i:\b(?:edited|compiled|selected|collected|translated|abridged|adapted|introduced|illustrated|published|distributed|licensed)$)")]
         private static partial Regex NotTheAuthorsBy();
+
+        /// <summary>
+        /// A clause that says what kind of thing the book is rather than what it is called,
+        /// so the title is the clause in front of it.
+        ///
+        /// <para>
+        /// Every one of these was on the Found tab as a book's title on 2026-12-10:
+        /// "A novel" ("Strip. A novel. By Thomas Perry."), "a Jack Reacher novel", "Twelve
+        /// Hercule Poirot Mysteries", "18 Unabridged Stories", "Mind Dimensions Book III",
+        /// and plain "Written" - the cue word itself, when "Written by" opens its own line.
+        /// </para>
+        /// </summary>
+        [GeneratedRegex(
+            @"^(?i:written|(?:an?|the)\s+(?:[\w'’\-]+\s+){0,4}(?:novel|novella|mystery|thriller|short\s+story|story|adventure|romance|memoir|tale)|"
+            + @"(?:[\w'’\-]+\s+){0,2}(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|\w+teen|twenty)\s+(?:[\w'’\-]+\s+){0,3}(?:stories|mysteries|tales|novellas|plays|adventures)(?:\s+.*)?|"
+            + @"(?:[\w'’\-]+\s+){0,5}(?:book|volume|part)\s+[\w]+(?:\s+of\s+.*)?|"
+            + @"(?:complete\s+and\s+)?unabridged)$")]
+        private static partial Regex SaysWhatKind();
+
+        /// <summary>The same, hung on the end of the title: ", a Jack Reacher short story", ", Book 3 of the Breakers Series", " - 13 Mysteries from the Travels of Hercule Poirot".</summary>
+        [GeneratedRegex(
+            @"(?i:\s*[,\-–]\s+(?:an?|the)\s+(?:[\w'’\-]+\s+){0,4}(?:novel|novella|mystery|thriller|short\s+story|story|adventure)|"
+            + @"\s*[,\-–]\s+(?:\d+|\w+)\s+(?:[\w'’\-]+\s+){0,3}(?:stories|mysteries|tales|novellas|plays)(?:\s+.*)?|"
+            + @"\s*,?\s+(?:book|volume)\s+\w+\s+of\s+.*|"
+            + @"\s*,\s+(?:book|volume)\s+\w+|"
+            + @"\s*,\s+(?:the\s+)?(?:[\w'’\-]+\s+){1,4}(?:book|volume)\s+\w+)$")]
+        private static partial Regex TrailingKind();
+
+        // "Side one, Guardians of the West": a cassette rip announces the side first.
+        [GeneratedRegex(@"^\s*(?i:side\s+\w+)\s*[,.:]\s*")]
+        private static partial Regex CassetteSide();
+
+        // "Nowhere Like This A Harley Cole Mystery": no comma, but an article in the
+        // middle of a run of capitals and a kind-word at the end.
+        [GeneratedRegex(@"\s+(?:An?|The)\s+(?:[A-Z][\w'’\-]+\s+){1,3}(?:Novel|Mystery|Thriller|Story|Adventure)$")]
+        private static partial Regex TrailingKindUnpunctuated();
+
+        /// <summary>
+        /// A narrator's name the transcriber broke across two lines: "Read by Hugh\nFraser",
+        /// "performed by Peter J.\nFernandez". Only a first name or a first name and an
+        /// initial is mended - two whole words before the break are a whole name, and the
+        /// line after them is the story ("Read by Garrick Hagon\nThey looked out...").
+        /// </summary>
+        [GeneratedRegex(@"\b((?i:read|narrated|performed|voiced)\s+(?i:for you\s+)?(?i:by)\s+[A-Z][\w'\-]*(?:\s+[A-Z]\.)?)\s*\r?\n\s*(?!(?:Chapter|Part|Book|Prologue|Introduction|Foreword|The|This|A|An|It|He|She|They|In|On|At|When|I|Copyright|Production)\b)(?=[A-Z][a-z])")]
+        private static partial Regex NarratorSplit();
 
         /// <summary>
         /// "Copyright 1989 by Larry Niven, Stephen Barnes" names the author, and the words
@@ -265,6 +312,9 @@ namespace Listenarr.Domain.Audiobooks.Audit
             // after "by" and before the name.
             transcript = CueSplit().Replace(transcript, "$1 by");
             transcript = NameSplit().Replace(transcript, "by $1");
+            transcript = NarratorSplit().Replace(transcript, "$1 ");
+            // ">>" is the transcriber's mark for a change of speaker, not a word.
+            transcript = transcript.Replace(">>", " ", StringComparison.Ordinal);
 
             var text = SoundTag().Replace(
                 transcript.Replace("\r\n", " . ").Replace("\n", " . ").Replace("\r", " . "),
@@ -284,7 +334,7 @@ namespace Listenarr.Domain.Audiobooks.Audit
             if (titled != null)
             {
                 author = Clean(titled.Groups["author"].Value);
-                title = Clean(StripPreamble(LastClause(titled.Groups["title"].Value)));
+                title = TitleBefore(text[..titled.Index], LastClause(titled.Groups["title"].Value));
             }
             else
             {
@@ -356,6 +406,43 @@ namespace Listenarr.Domain.Audiobooks.Audit
             }
 
             return best;
+        }
+
+        /// <summary>
+        /// The title in the clause before "by", or in the one before that when the clause
+        /// only says what kind of book it is. "Strip. A novel. By Thomas Perry." has its
+        /// title two stops back; so does a title on one line with "Mind Dimensions Book III"
+        /// on the next and "Written by" on the third.
+        /// </summary>
+        private static string TitleBefore(string before, string clause)
+        {
+            for (var step = 0; step < 3; step++)
+            {
+                var candidate = Clean(StripPreamble(WithoutTrailingKind(Clean(StripPreamble(CassetteSide().Replace(clause, string.Empty))))));
+                if (candidate.Length > 0 && !SaysWhatKind().IsMatch(candidate))
+                {
+                    return candidate;
+                }
+
+                before = before.TrimEnd(' ', '.', ',', ';', ':', '!', '?', '"', '“', '”', '\'');
+                if (before.Length == 0)
+                {
+                    return candidate;
+                }
+
+                clause = LastClause(before);
+                before = before[..^clause.Length];
+            }
+
+            return Clean(StripPreamble(clause));
+        }
+
+        private static string WithoutTrailingKind(string title)
+        {
+            var trimmed = TrailingKind().Replace(title, string.Empty);
+            trimmed = TrailingKindUnpunctuated().Replace(trimmed, string.Empty);
+            // Never to nothing: a title that is all kind-words is still the only title there is.
+            return trimmed.Trim().Length == 0 ? title : trimmed;
         }
 
         /// <summary>"This has been a Hachette Audio production of Drive" → "Drive". Preambles stack, so strip until none is left.</summary>
