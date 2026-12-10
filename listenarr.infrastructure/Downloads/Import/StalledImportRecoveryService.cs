@@ -94,6 +94,12 @@ namespace Listenarr.Infrastructure.Downloads.Import
         /// </summary>
         internal static readonly TimeSpan PausedGrace = TimeSpan.FromMinutes(30);
 
+        /// <summary>How old a download with no job must be before the history is believed about it.</summary>
+        internal static readonly TimeSpan JobsAreGoneAfter = TimeSpan.FromDays(1);
+
+        /// <summary>How recently an import must have been refused for a missed follow-up search to be made up.</summary>
+        internal static readonly TimeSpan FollowUpStillOwed = TimeSpan.FromHours(1);
+
         public async Task RunCycleAsync(CancellationToken cancellationToken)
         {
             using var scope = serviceScopeFactory.CreateScope();
@@ -102,10 +108,6 @@ namespace Listenarr.Infrastructure.Downloads.Import
             var jobService = scope.ServiceProvider.GetRequiredService<IDownloadProcessingJobService>();
 
             var awaiting = await downloadRepository.GetAwaitingImportAsync(cancellationToken);
-            if (awaiting.Count == 0)
-            {
-                return;
-            }
 
             var recovered = 0;
             var nudged = 0;
@@ -191,6 +193,9 @@ namespace Listenarr.Infrastructure.Downloads.Import
                     blocked,
                     awaiting.Count);
             }
+
+            // Last, so a row this pass has just blocked is seen through in the same pass.
+            await SweepSettledFailuresAsync(scope, cancellationToken);
         }
 
         /// <summary>
@@ -260,6 +265,37 @@ namespace Listenarr.Infrastructure.Downloads.Import
             return resumed;
         }
 
+        private async Task SweepSettledFailuresAsync(IServiceScope scope, CancellationToken cancellationToken)
+        {
+            var services = scope.ServiceProvider;
+            if (services.GetService<IAudiobookRepository>() is not { } audiobooks
+                || services.GetService<IHistoryRepository>() is not { } history
+                || services.GetService<IConfigurationService>() is not { } configuration)
+            {
+                return;
+            }
+
+            try
+            {
+                await new SettledFailureSweeper(
+                    services.GetRequiredService<IDownloadRepository>(),
+                    audiobooks,
+                    configuration,
+                    services.GetRequiredService<IDownloadService>(),
+                    history,
+                    (audiobook, ct) => UnobtainableRecorder.RecordAsync(services, audiobook, logger, ct),
+                    logger).SweepAsync(cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException && ex is not StackOverflowException)
+            {
+                logger.LogWarning(ex, "Could not sweep the finished failures");
+            }
+        }
+
         /// <summary>
         /// Stops a download claiming to be importing when its import has given up.
         ///
@@ -281,7 +317,12 @@ namespace Listenarr.Infrastructure.Downloads.Import
             Download download,
             CancellationToken cancellationToken)
         {
-            if (download.Status != DownloadStatus.ImportPending)
+            // Completed as well as ImportPending. A refused import marks its job failed
+            // and then the download blocked, and about one in twelve of those second
+            // writes was lost to something saving an older copy of the row: seventeen
+            // downloads on this library sat "Completed" for up to three days with their
+            // import long since refused.
+            if (download.Status is not (DownloadStatus.ImportPending or DownloadStatus.Completed))
             {
                 return false;
             }
@@ -289,7 +330,7 @@ namespace Listenarr.Infrastructure.Downloads.Import
             var jobs = await jobService.GetJobsForDownloadAsync(download.Id);
             if (jobs.Count == 0)
             {
-                return false;
+                return await BlockWhenHistoryRemembersTheRefusalAsync(scope, download, cancellationToken);
             }
 
             if (jobs.Any(job => job.Status is ProcessingJobStatus.Pending
@@ -299,9 +340,14 @@ namespace Listenarr.Infrastructure.Downloads.Import
                 return false;
             }
 
-            var abandoned = jobs.FirstOrDefault(job =>
-                job.Status == ProcessingJobStatus.Failed
-                && job.RetryCount >= job.MaxRetries);
+            // Failed is final whatever the retry count: a job waiting to try again is
+            // Pending with a time on it, and nothing ever picks a Failed one up. This used
+            // to ask for the retries to be spent as well, which no refusal ever satisfies -
+            // an import that is refused is refused on the first attempt.
+            var abandoned = jobs
+                .Where(job => job.Status == ProcessingJobStatus.Failed)
+                .OrderByDescending(job => job.CompletedAt)
+                .FirstOrDefault();
             if (abandoned == null)
             {
                 return false;
@@ -311,6 +357,16 @@ namespace Listenarr.Infrastructure.Downloads.Import
             download.Blocked(
                 "Unable to import the download",
                 abandoned.ErrorMessage ?? "The import job stopped without saying why.");
+
+            // A refusal this recent missed its follow-up along with its status; one from
+            // days ago has been overtaken by every search made for the book since.
+            if (abandoned.CompletedAt is { } failedAt
+                && DateTime.UtcNow - failedAt < FollowUpStillOwed
+                && SettledFailurePolicy.WantsAnotherSource(abandoned.ErrorMessage))
+            {
+                download.SetMetadata(SettledFailurePolicy.FollowUpKey, SettledFailurePolicy.LookForAnotherSource);
+            }
+
             await downloadService.UpdateAsync(download);
             await ReleaseBlockRecorder.BlockAsync(
                 scope.ServiceProvider,
@@ -327,6 +383,45 @@ namespace Listenarr.Infrastructure.Downloads.Import
                 abandoned.RetryCount,
                 abandoned.ErrorMessage);
 
+            return true;
+        }
+
+        /// <summary>
+        /// A download with no job at all is ordinarily one that has only just finished and
+        /// is about to get one. But finished jobs are cleared away after a while, and a
+        /// download left "Completed" by a lost write then has nothing to show it was ever
+        /// tried - two sat like that from 2026-11-13. The history does remember: when the
+        /// last thing it says of a download more than a day old is that its import failed,
+        /// that is what happened to it.
+        /// </summary>
+        private async Task<bool> BlockWhenHistoryRemembersTheRefusalAsync(
+            IServiceScope scope,
+            Download download,
+            CancellationToken cancellationToken)
+        {
+            if (download.AudiobookId is not { } audiobookId
+                || DateTime.UtcNow - download.StartedAt < JobsAreGoneAfter
+                || scope.ServiceProvider.GetService<IHistoryRepository>() is not { } history)
+            {
+                return false;
+            }
+
+            var last = (await history.GetByAudiobookIdAsync(audiobookId, cancellationToken))
+                .Where(entry => string.Equals(entry.DownloadId, download.Id, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(entry => entry.Timestamp)
+                .FirstOrDefault();
+            if (last is not { EventType: HistoryEvents.ImportFailed })
+            {
+                return false;
+            }
+
+            download.Blocked("Unable to import the download", last.Message ?? "The import failed; its job is no longer on record.");
+            await scope.ServiceProvider.GetRequiredService<IDownloadService>().UpdateAsync(download);
+            logger.LogInformation(
+                "Blocked '{Title}' ({DownloadId}): the history says its import failed on {When:u}, and no job remains to say otherwise",
+                download.Title,
+                download.Id,
+                last.Timestamp);
             return true;
         }
 

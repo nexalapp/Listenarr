@@ -855,6 +855,33 @@ dropped, so a first volume announcing itself does not confirm the omnibus. The s
 whether the files' own title agrees (`GoesBy`). And a tick means the check agrees outright:
 the author heard without the title is `Partly`, drawn "~", because four ticks read as confirmed.
 
+**Activity is for work in hand: a failure gets its follow-up, and then an automatic grab comes off
+the page.** The operator's rule, restated on 2026-12-10 when the page held 195 failed downloads,
+195 refused imports and 19 rows stuck "Completed": an error should lead to another job - another
+source looked for - and a failure nothing more will be done about is not activity, unless a
+person made the grab. Three things were missing. A *refused import* had no follow-up at all: the
+release was blocked and the row left for ever to say why. It now leaves a note on its row
+(`SettledFailurePolicy.FollowUpKey`) and `SettledFailureSweeper`, run from the stalled-import
+cycle, pays it - two searches a pass, under the same switch (`FailedDownloadAutoSearch`), only
+for a monitored book with no files, within the day's allowance. A pack (`Overrun`) is the
+exception: the book is in it and Found on disk takes it apart, so nothing is fetched again.
+Second, nothing *retired* a settled failure: the sweep now removes an automatic grab's row once
+no follow-up is owed, and keeps a grab made by hand (a row with no provenance reads as by hand)
+and a failure of this machine's own (disk space, a move), which only a person can fix. Removing
+the row removes nothing else - history and the blocklist keep the reason, and the files the
+client left are no longer owned by a download, so they surface in Found on disk. Third, the
+day's allowance of lost grabs was counted from failed *rows*, which retiring them would have
+reset: `FailureAllowance` counts `DownloadFailed` and `ImportFailed` in the history instead.
+
+**A failed import job is final whatever its retry count.** A refusal marks the job `Failed` on
+the first attempt, with no retry spent, and only `Pending` jobs are ever picked up. The recovery
+service asked for the retries to be spent before believing a job abandoned, so about one refusal
+in twelve - those whose "blocked" write was lost to something saving an older copy of the row -
+sat "Completed" in Activity indefinitely. Which writer loses the update is not established; the
+recovery now corrects it within five minutes either way, and falls back on the history when the
+job itself has been cleared away. Failed conversions (179) and tag jobs (47) are not covered by
+any of this yet.
+
 **A release check asks the own index first, and "automatic search" does not keep an indexer
 out of it.** The check that marks a suggested book Found asks every indexer with
 *interactive* search on (`GetEnabledAsync(isAutomaticSearch: false)`); the automatic switch

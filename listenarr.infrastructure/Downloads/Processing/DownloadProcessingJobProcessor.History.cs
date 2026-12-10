@@ -124,6 +124,20 @@ namespace Listenarr.Infrastructure.Downloads.Processing
                 logger,
                 ct);
 
+        /// <summary>
+        /// The release is about to be set aside, and another is owed. The search is not
+        /// made here - this is the import lane - but noted on the row for the sweep that
+        /// sees finished failures through. A pack is the exception: the book asked for is
+        /// in it, and Found on disk takes it apart.
+        /// </summary>
+        private static void NoteTheFollowUpOwed(Download blocked, string? refusal)
+        {
+            if (SettledFailurePolicy.WantsAnotherSource(refusal))
+            {
+                blocked.SetMetadata(SettledFailurePolicy.FollowUpKey, SettledFailurePolicy.LookForAnotherSource);
+            }
+        }
+
         private static async Task FailImportAsync(
             DownloadProcessingJob job,
             IDownloadProcessingJobService jobService,

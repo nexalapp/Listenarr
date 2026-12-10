@@ -38,7 +38,9 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Import
         private readonly Mock<IConfigurationService> _configuration = new();
         private readonly List<Download> _saved = [];
 
-        private StalledImportRecoveryProcessor Build(params Download[] awaiting)
+        private StalledImportRecoveryProcessor Build(params Download[] awaiting) => Build(null, awaiting);
+
+        private StalledImportRecoveryProcessor Build(IHistoryRepository? history, params Download[] awaiting)
         {
             _downloads
                 .Setup(r => r.GetAwaitingImportAsync(It.IsAny<CancellationToken>()))
@@ -54,6 +56,10 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Import
             provider.Setup(p => p.GetService(typeof(IDownloadProcessingJobService))).Returns(_jobs.Object);
             provider.Setup(p => p.GetService(typeof(IDownloadClientGateway))).Returns(_gateway.Object);
             provider.Setup(p => p.GetService(typeof(IConfigurationService))).Returns(_configuration.Object);
+            if (history != null)
+            {
+                provider.Setup(p => p.GetService(typeof(IHistoryRepository))).Returns(history);
+            }
 
             _configuration
                 .Setup(c => c.GetDownloadClientConfigurationAsync(It.IsAny<string>()))
@@ -375,27 +381,75 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Import
         }
 
         /// <summary>
-        /// A job that failed with retries left is between attempts, not finished.
+        /// An import that is refused is refused on the first attempt: its job is marked
+        /// failed with no retry spent, and nothing ever picks a failed job up again. This
+        /// used to be read as "between attempts", which no refusal ever left.
         /// </summary>
         [Fact]
-        public async Task ADownloadWhoseJobCanStillRetryIsLeftAlone()
+        public async Task ARefusedImportIsFinishedThoughItsRetriesWereNeverUsed()
         {
-            var download = Awaiting("retrying", DownloadStatus.ImportPending);
-            AbandonedJobFor("retrying", "a transient error", retries: 3);
-            var job = new DownloadProcessingJob
-            {
-                Id = "job-retrying",
-                DownloadId = "retrying",
-                MaxRetries = 3,
-                RetryCount = 1
-            };
-            job.MarkAsFailed("a transient error");
-            _jobs.Setup(s => s.GetJobsForDownloadAsync("retrying")).ReturnsAsync([job]);
+            var download = Awaiting("refused", DownloadStatus.ImportPending);
+            var job = new DownloadProcessingJob { Id = "job-refused", DownloadId = "refused", MaxRetries = 3, RetryCount = 0 };
+            job.MarkAsFailed("Unable to import 12 of 12 file(s): Incomplete: 4h 02m of the declared 9h 30m.");
+            _jobs.Setup(s => s.GetJobsForDownloadAsync("refused")).ReturnsAsync([job]);
 
             await Build(download).RunCycleAsync(CancellationToken.None);
 
-            Assert.Equal(DownloadStatus.ImportPending, download.Status);
-            Assert.Empty(_saved);
+            Assert.Equal(DownloadStatus.ImportBlocked, download.Status);
+            Assert.Contains("Incomplete", Assert.Single(download.ImportBlockMessages!));
+        }
+
+        /// <summary>
+        /// Seventeen downloads on this library sat "Completed" for up to three days with
+        /// their import refused: the write that should have blocked them was lost. They are
+        /// blocked now, and one refused within the hour is still owed its search for
+        /// another source - unless what arrived was a pack, or the refusal is old news.
+        /// </summary>
+        [Theory]
+        [InlineData("Unable to import 12 of 12 file(s): Incomplete: 4h 02m of the declared 9h 30m.", 5, true)]
+        [InlineData("Unable to import 141 of 141 file(s): Overrun: 412h against a declared 9h — 43x, so these files are more than one book.", 5, false)]
+        [InlineData("Unable to import 12 of 12 file(s): Incomplete: 4h 02m of the declared 9h 30m.", 60 * 30, false)]
+        public async Task ACompletedDownloadWhoseImportWasRefusedIsBlocked(string refusal, int minutesAgo, bool owedAFollowUp)
+        {
+            var download = Awaiting("left-completed", DownloadStatus.Completed);
+            var job = new DownloadProcessingJob { Id = "job-left", DownloadId = "left-completed", MaxRetries = 3, RetryCount = 0 };
+            job.MarkAsFailed(refusal);
+            job.CompletedAt = DateTime.UtcNow.AddMinutes(-minutesAgo);
+            _jobs.Setup(s => s.GetJobsForDownloadAsync("left-completed")).ReturnsAsync([job]);
+
+            await Build(download).RunCycleAsync(CancellationToken.None);
+
+            Assert.Equal(DownloadStatus.ImportBlocked, download.Status);
+            Assert.Equal(
+                owedAFollowUp ? SettledFailurePolicy.LookForAnotherSource : null,
+                download.GetMetadataString(SettledFailurePolicy.FollowUpKey));
+        }
+
+        /// <summary>
+        /// Finished jobs are cleared away in time. A download left "Completed" with none is
+        /// blocked on the history's word - but only an old one, and only when failing is
+        /// the last thing the history says of it.
+        /// </summary>
+        [Theory]
+        [InlineData(72, HistoryEvents.ImportFailed, true)]
+        [InlineData(2, HistoryEvents.ImportFailed, false)]
+        [InlineData(72, HistoryEvents.DownloadCompleted, false)]
+        public async Task ADownloadWithNoJobLeftIsBlockedWhenTheHistoryRemembersItsRefusal(int hoursOld, string lastEvent, bool blocked)
+        {
+            var download = Awaiting("no-job", DownloadStatus.Completed, TimeSpan.FromHours(hoursOld));
+            download.AudiobookId = 7;
+            _jobs.Setup(s => s.GetJobsForDownloadAsync("no-job")).ReturnsAsync([]);
+            var history = new Mock<IHistoryRepository>();
+            history.Setup(h => h.GetByAudiobookIdAsync(7, It.IsAny<CancellationToken>())).ReturnsAsync(
+            [
+                new History { AudiobookId = 7, DownloadId = "NO-JOB", EventType = HistoryEvents.Grabbed, Timestamp = DateTime.UtcNow.AddHours(-hoursOld) },
+                new History { AudiobookId = 7, DownloadId = "NO-JOB", EventType = lastEvent, Message = "Unable to import 3 of 3 file(s): Incomplete.", Timestamp = DateTime.UtcNow.AddHours(-hoursOld + 1) },
+                new History { AudiobookId = 7, DownloadId = "ANOTHER", EventType = HistoryEvents.ImportFailed, Timestamp = DateTime.UtcNow }
+            ]);
+
+            await Build(history.Object, download).RunCycleAsync(CancellationToken.None);
+
+            Assert.Equal(blocked ? DownloadStatus.ImportBlocked : DownloadStatus.Completed, download.Status);
         }
 
         /// <summary>

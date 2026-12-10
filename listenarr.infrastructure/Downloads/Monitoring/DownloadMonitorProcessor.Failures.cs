@@ -16,7 +16,6 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-using Listenarr.Application.Audiobooks.Suggestions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -146,47 +145,11 @@ namespace Listenarr.Infrastructure.Downloads.Monitoring
         /// Suggested pages read, and it comes due again after UnobtainableRecheckDays,
         /// so this is a statement about now rather than for ever.
         /// </summary>
-        private async Task RecordUnobtainableAsync(
+        private Task RecordUnobtainableAsync(
             IServiceScope scope,
             Audiobook audiobook,
-            CancellationToken cancellationToken)
-        {
-            var asin = audiobook.Asin?.Trim();
-            if (string.IsNullOrWhiteSpace(asin))
-            {
-                return;
-            }
-
-            try
-            {
-                var store = scope.ServiceProvider.GetRequiredService<ISuggestionReleaseRepository>();
-                var stored = await store.GetAsync(asin, cancellationToken) ?? new SuggestionRelease { Asin = asin };
-                stored.Status = SuggestionReleaseStatus.NotFound;
-                stored.CheckedAt = DateTime.UtcNow;
-                stored.Detail = "Every indexer was asked after a failed grab and none held a release this book could use.";
-                // The release it used to point at is the one that just failed and is now
-                // blocked, so keeping any of it would offer the book back its own failure.
-                stored.IndexerName = null;
-                stored.ReleaseTitle = null;
-                stored.SizeBytes = null;
-                stored.ProtectedResult = null;
-                stored.ProtectedNzbUrl = null;
-                stored.Preparation = ReleasePreparationState.NotPrepared;
-                stored.PreparationDetail = null;
-                stored.PreparedAt = null;
-                stored.PayloadFingerprint = null;
-                stored.ResolvedVia = null;
-                await store.SaveAsync(stored, cancellationToken);
-
-                logger.LogInformation(
-                    "No indexer holds a release for '{Title}' that it has not already lost; recorded as unobtainable for now",
-                    LogRedaction.SanitizeText(audiobook.Title));
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
-            {
-                logger.LogWarning(ex, "Could not record audiobook {AudiobookId} as unobtainable", audiobook.Id);
-            }
-        }
+            CancellationToken cancellationToken) =>
+            UnobtainableRecorder.RecordAsync(scope.ServiceProvider, audiobook, logger, cancellationToken);
 
         /// <summary>
         /// Takes an automatic grab's failure out of the queue once there is nothing left
@@ -317,20 +280,17 @@ namespace Listenarr.Infrastructure.Downloads.Monitoring
         ///
         /// Each failure blocks a release, so the search does move on rather than repeat
         /// itself - but a book posted badly a dozen times over should not spend a night
-        /// working through all of them. Counting the book's own failed downloads is enough
-        /// and needs no state of its own.
+        /// working through all of them. Counted from the history - see
+        /// <see cref="FailureAllowance"/> for why not from the failed rows themselves.
         /// </summary>
-        private static async Task<bool> HasExhaustedDailyAttemptsAsync(
+        private static Task<bool> HasExhaustedDailyAttemptsAsync(
             IServiceScope scope,
             int audiobookId,
-            CancellationToken cancellationToken)
-        {
-            var downloads = scope.ServiceProvider.GetRequiredService<IDownloadRepository>();
-            var since = DateTime.UtcNow.AddDays(-1);
-            var recent = await downloads.GetByAudiobookIdAsync(audiobookId, cancellationToken);
-            return recent.Count(entry =>
-                entry.Status == DownloadStatus.Failed &&
-                entry.StartedAt >= since) >= DownloadFailurePolicy.MaxAutomaticAttemptsPerDay;
-        }
+            CancellationToken cancellationToken) =>
+            FailureAllowance.ExhaustedAsync(
+                scope.ServiceProvider.GetRequiredService<IHistoryRepository>(),
+                audiobookId,
+                DateTime.UtcNow,
+                cancellationToken);
     }
 }

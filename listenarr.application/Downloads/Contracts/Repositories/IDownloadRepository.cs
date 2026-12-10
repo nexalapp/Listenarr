@@ -62,6 +62,12 @@ namespace Listenarr.Application.Downloads.Contracts.Repositories
         /// </summary>
         Task<List<Download>> GetAwaitingImportAsync(CancellationToken ct = default);
 
+        /// <summary>
+        /// The downloads that have failed for good: Failed, and ImportBlocked. Its own
+        /// query for the same reason as the one above - it runs on a timer.
+        /// </summary>
+        Task<List<Download>> GetSettledFailuresAsync(CancellationToken ct = default);
+
         /// <summary>Returns the most recent <paramref name="count"/> downloads ordered by StartedAt descending.</summary>
         Task<List<Download>> GetRecentAsync(int count);
         /// <summary>Returns distinct audiobook IDs for downloads whose status is in <paramref name="statuses"/>.</summary>

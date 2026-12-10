@@ -196,6 +196,16 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
                 .ToListAsync(ct);
         }
 
+        public async Task<List<Download>> GetSettledFailuresAsync(CancellationToken ct = default)
+        {
+            await using var ctx = await _dbFactory.CreateDbContextAsync(ct);
+            return await ctx.Downloads
+                .AsNoTracking()
+                .Where(d => d.Status == DownloadStatus.Failed || d.Status == DownloadStatus.ImportBlocked)
+                .OrderBy(d => d.StartedAt)
+                .ToListAsync(ct);
+        }
+
         public async Task<List<Download>> GetActiveAsync()
         {
             await using var ctx = await _dbFactory.CreateDbContextAsync();

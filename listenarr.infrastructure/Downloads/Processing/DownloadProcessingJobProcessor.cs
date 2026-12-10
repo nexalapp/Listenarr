@@ -144,6 +144,7 @@ namespace Listenarr.Infrastructure.Downloads.Processing
                     blocked.AddBlockMessage(entry);
                 }
 
+                NoteTheFollowUpOwed(blocked, job.ErrorMessage);
                 await downloadService.UpdateAsync(blocked);
                 await BlockRefusedReleaseAsync(scope.ServiceProvider, blocked, job.ErrorMessage, cancellationToken);
             }
