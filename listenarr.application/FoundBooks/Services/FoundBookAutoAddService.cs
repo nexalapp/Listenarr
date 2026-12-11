@@ -23,10 +23,10 @@ using Microsoft.Extensions.Logging;
 namespace Listenarr.Application.FoundBooks.Services
 {
     /// <summary>
-    /// The automatic add. For every row that is offered, complete and new, ask the
-    /// catalogue; when the answer is beyond doubt, add the record, move the files
-    /// through the same import a person's Add uses, and finish the row as auto-added.
-    /// Anything less certain is left for the Found tab, with the reason in the log.
+    /// The automatic add. Every row the gate lets through - complete, not already held,
+    /// and every required check agreeing with its match (<see cref="FoundBookAutoImportGate"/>)
+    /// - is added as the edition it was checked against, moved through the same import a
+    /// person's Add uses, and finished as auto-added. Everything else waits on the Found tab.
     /// </summary>
     public sealed class FoundBookAutoAddService(
         IFoundBookRepository repository,
@@ -35,7 +35,8 @@ namespace Listenarr.Application.FoundBooks.Services
         IFoundBookImporter importer,
         IFoundBookImportRunner runner,
         IRootFolderRepository rootFolderRepository,
-        ILogger<FoundBookAutoAddService> logger) : IFoundBookAutoAddService
+        ILogger<FoundBookAutoAddService> logger,
+        IAudiobookRepository? audiobooks = null) : IFoundBookAutoAddService
     {
 
         public async Task<FoundBookAutoAddSummary> RunAsync(CancellationToken cancellationToken = default)
@@ -65,10 +66,9 @@ namespace Listenarr.Application.FoundBooks.Services
 
             var rows = await repository.GetAllAsync(cancellationToken);
             var shared = FoundBookFolderSharing.SharedRows(rows);
+            var required = FoundBookAutoImportGate.Required(settings.FoundBooksAutoAddChecks);
             var candidates = rows
-                .Where(r => r.State == FoundBookState.Pending
-                    && r.Completeness == FoundBookCompleteness.Complete
-                    && r.LibraryStatus == FoundBookLibraryStatus.New)
+                .Where(r => FoundBookAutoImportGate.WhyNot(r, Outcomes(r), required) == null)
                 .ToList();
 
             var added = 0;
@@ -105,14 +105,23 @@ namespace Listenarr.Application.FoundBooks.Services
             List<string> notes,
             CancellationToken cancellationToken)
         {
-            var match = await matcher.MatchAsync(row, cancellationToken);
-            if (match == null || !match.HighConfidence)
+            // The edition the checks were made against, and no other. Asking the catalogue
+            // afresh could answer with a different one, which nothing has checked.
+            var asin = row.MatchAsin;
+            if (string.IsNullOrWhiteSpace(asin) && row.MatchedAudiobookId is { } recordId && audiobooks != null)
             {
-                notes.Add($"{Describe(row)}: {(match == null ? "no catalogue match" : match.Reason)} — left for review.");
+                asin = (await audiobooks.GetByIdSnapshotAsync(recordId, cancellationToken))?.Asin;
+            }
+
+            var metadata = string.IsNullOrWhiteSpace(asin) ? null : await matcher.FetchAsync(asin, row.MatchRegion, cancellationToken);
+            if (metadata == null)
+            {
+                notes.Add($"{Describe(row)}: the matched edition could not be read from the catalogue — left for review.");
                 logger.LogInformation("Found book {Id} not auto-added: {Reason}", row.Id, notes[^1]);
                 return false;
             }
 
+            var match = new FoundBookCatalogueMatch(metadata, true, $"every required check agrees with {asin}");
             var result = await runner.RunAsync(row, match.Metadata, new FoundBookImportOptions(
                 RootPath: rootPath,
                 Monitored: true,
@@ -128,6 +137,11 @@ namespace Listenarr.Application.FoundBooks.Services
             logger.LogInformation("Automatically added found book {Id} as audiobook {AudiobookId} ({Reason})", row.Id, result.AudiobookId, match.Reason);
             return true;
         }
+
+        private static Dictionary<string, string> Outcomes(FoundBook row) =>
+            FoundBookIdentityService.Checks(row.IdentityChecksJson)
+                .GroupBy(check => check.Key, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.First().Outcome, StringComparer.Ordinal);
 
         private static string Describe(FoundBook row) =>
             string.IsNullOrWhiteSpace(row.DetectedTitle) ? row.BookFolder : row.DetectedTitle;

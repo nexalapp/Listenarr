@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Domain.FoundBooks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -117,6 +118,7 @@ namespace Listenarr.Infrastructure.Persistence.Configurations
                 .Metadata.SetValueComparer(StringListComparer());
             builder.Property(e => e.FoundBooksScanIntervalMinutes).HasDefaultValue(60);
             builder.Property(e => e.FoundBooksAutoAdd).HasDefaultValue(false);
+            builder.Property(e => e.FoundBooksAutoAddChecks).HasMaxLength(64).HasDefaultValue(FoundBookAutoImportGate.AllChecks);
             builder.Property(e => e.SuggestionsBackgroundFetchIntervalMinutes).HasDefaultValue(1);
             builder.Property(e => e.SuggestionReleaseCheckIntervalSeconds).HasDefaultValue(30);
             builder.Property(e => e.AbookThanksPerHour).HasDefaultValue(60);

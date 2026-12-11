@@ -53,18 +53,38 @@ namespace Listenarr.Tests.Features.Application.FoundBooks
                 .ReturnsAsync(new LibraryAddOperationResult { Added = true, Audiobook = new Audiobook { Id = 42, Title = "Wool" } });
         }
 
-        private async Task GivenAutoAdd(bool on)
+        private async Task GivenAutoAdd(bool on, string checks = FoundBookAutoImportGate.AllChecks)
         {
             var settings = await _applicationSettingsRepository.GetAsync() ?? new ApplicationSettings();
             settings.FoundBooksAutoAdd = on;
+            settings.FoundBooksAutoAddChecks = checks;
             await _applicationSettingsRepository.SaveAsync(settings);
         }
+
+        private static string Checks(string length = "agrees", string heard = "agrees", string standing = "confirmed") =>
+            FoundBookIdentityService.Serialize(
+            [
+                new FoundBookCheck(FoundBookCheckKeys.Names, FoundBookCheckOutcome.Agrees, "names"),
+                new FoundBookCheck(FoundBookCheckKeys.Length, Outcome(length), "length"),
+                new FoundBookCheck(FoundBookCheckKeys.Heard, Outcome(heard), "heard"),
+                new FoundBookCheck(FoundBookCheckKeys.Narrator, FoundBookCheckOutcome.Agrees, "narrator")
+            ]);
+
+        private static FoundBookCheckOutcome Outcome(string name) => name switch
+        {
+            "agrees" => FoundBookCheckOutcome.Agrees,
+            "disagrees" => FoundBookCheckOutcome.Disagrees,
+            "partly" => FoundBookCheckOutcome.Partly,
+            _ => FoundBookCheckOutcome.Unknown
+        };
 
         private async Task<FoundBook> GivenRow(
             string folder = "/downloads/Wool",
             FoundBookCompleteness completeness = FoundBookCompleteness.Complete,
             FoundBookLibraryStatus library = FoundBookLibraryStatus.New,
-            FoundBookState state = FoundBookState.Pending) =>
+            FoundBookState state = FoundBookState.Pending,
+            string? checks = null,
+            string standing = "confirmed") =>
             await _repository.AddAsync(new FoundBook
             {
                 ClusterKey = Guid.NewGuid().ToString("N"),
@@ -77,12 +97,16 @@ namespace Listenarr.Tests.Features.Application.FoundBooks
                 DetectedAuthor = "Hugh Howey",
                 Completeness = completeness,
                 LibraryStatus = library,
-                State = state
+                State = state,
+                MatchAsin = "B00ABCDEF1",
+                MatchTitle = "Wool",
+                IdentityStanding = standing,
+                IdentityChecksJson = checks ?? Checks()
             });
 
         private void GivenMatch(bool high) =>
-            _matcher.Setup(m => m.MatchAsync(It.IsAny<FoundBook>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new FoundBookCatalogueMatch(new AudibleBookMetadata { Asin = "B00ABCDEF1", Title = "Wool" }, high, high ? "exact" : "nearest"));
+            _matcher.Setup(m => m.FetchAsync("B00ABCDEF1", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(high ? new AudibleBookMetadata { Asin = "B00ABCDEF1", Title = "Wool" } : null);
 
         // The real runner, so these tests cover the whole sequence the automatic add
         // drives, not a stand-in for it.
@@ -133,7 +157,19 @@ namespace Listenarr.Tests.Features.Application.FoundBooks
         }
 
         [Fact]
-        public async Task UncertainMatch_IsLeftForReview()
+        public async Task TheMatchedEdition_IsImported_NotWhateverTheCatalogueAnswersAfresh()
+        {
+            await GivenAutoAdd(true);
+            await GivenRow();
+            GivenMatch(high: true);
+
+            await BuildService().RunAsync();
+
+            _matcher.Verify(m => m.MatchAsync(It.IsAny<FoundBook>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task AnEditionTheCatalogueCannotRead_IsLeftForReview()
         {
             await GivenAutoAdd(true);
             var row = await GivenRow();
@@ -148,18 +184,58 @@ namespace Listenarr.Tests.Features.Application.FoundBooks
         }
 
         [Fact]
-        public async Task OnlyOfferedCompleteNewRows_AreConsidered()
+        public async Task OnlyCompleteRowsWithEveryCheckAgreeing_AreConsidered()
         {
             await GivenAutoAdd(true);
             await GivenRow(completeness: FoundBookCompleteness.Unknown);
             await GivenRow(folder: "/downloads/B", library: FoundBookLibraryStatus.InLibrary);
             await GivenRow(folder: "/downloads/C", state: FoundBookState.Ignored);
+            // Another edition, or not all of this one: left until the edition is found.
+            await GivenRow(folder: "/downloads/D", checks: Checks(length: "disagrees"));
+            // The author heard and not the title.
+            await GivenRow(folder: "/downloads/E", checks: Checks(heard: "partly"));
+            await GivenRow(folder: "/downloads/F", checks: Checks(heard: "unknown"));
+            await GivenRow(folder: "/downloads/G", checks: "[]");
             GivenMatch(high: true);
 
             var summary = await BuildService().RunAsync();
 
             Assert.Equal(0, summary.Considered);
         }
+
+        [Fact]
+        public async Task ABookTheLibraryIsWaitingFor_IsImportedIntoIt()
+        {
+            await GivenAutoAdd(true);
+            await GivenRow(library: FoundBookLibraryStatus.Wanted);
+            GivenMatch(high: true);
+
+            var summary = await BuildService().RunAsync();
+
+            Assert.Equal(1, summary.Added);
+        }
+
+        [Fact]
+        public async Task TheChecksAreConfigurable_ButARecordingThatNamesAnotherBookNeverGoesThrough()
+        {
+            await GivenAutoAdd(true, checks: "names,heard,narrator");
+            await GivenRow(checks: Checks(length: "disagrees"));
+            await GivenRow(folder: "/downloads/B", checks: Checks(length: "disagrees", heard: "disagrees"), standing: "different-book");
+            GivenMatch(high: true);
+
+            var summary = await BuildService().RunAsync();
+
+            Assert.Equal(1, summary.Considered);
+            Assert.Equal(1, summary.Added);
+        }
+
+        [Theory]
+        [InlineData(null, "heard,length,names,narrator")]
+        [InlineData("", "heard,length,names,narrator")]
+        [InlineData("bogus", "heard,length,names,narrator")]
+        [InlineData(" Names, heard ", "heard,names")]
+        public void AnEmptyOrUnreadableSetting_AsksForAllFour(string? setting, string expected) =>
+            Assert.Equal(expected, string.Join(',', FoundBookAutoImportGate.Required(setting).Order(StringComparer.Ordinal)));
 
         [Fact]
         public async Task ImportFailure_AbortsAndLeavesTheRow()

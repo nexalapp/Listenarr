@@ -94,8 +94,8 @@
       </FormRow>
 
       <FormRow
-        label="Add Automatically"
-        help="After each scan, add every found book that is complete, not in the library, and matched to the catalogue beyond doubt: an ASIN in its own tags, or a title and author that agree exactly. Files are moved into the default library folder and the book is monitored. Anything less certain — a book numbered from one with no total, a near match — waits on the Found tab."
+        label="Import Automatically"
+        help="After each scan, import every found book that is complete, not already in the library, and whose checks all agree with its match. Files are moved into the default library folder and the book is monitored. Everything else waits on the Found tab."
       >
         <label class="found-toggle">
           <input
@@ -105,11 +105,23 @@
               (e) => updateField('foundBooksAutoAdd', (e.target as HTMLInputElement).checked)
             "
           />
-          <span>Add certain matches without asking</span>
+          <span>Import books whose checks all agree</span>
         </label>
+        <div class="found-checks" role="group" aria-label="Checks that must agree">
+          <span class="found-checks-label">Checks that must agree:</span>
+          <label v-for="check in autoImportChecks" :key="check.key" class="found-toggle">
+            <input
+              type="checkbox"
+              :checked="requiredChecks.has(check.key)"
+              :disabled="requiredChecks.has(check.key) && requiredChecks.size === 1"
+              @change="toggleCheck(check.key, ($event.target as HTMLInputElement).checked)"
+            />
+            <span :title="check.help">{{ check.label }}</span>
+          </label>
+        </div>
         <p class="found-note">
-          Every automatic add is written to history and marked "auto" on the Found tab's Done list.
-          Nothing is ever deleted automatically.
+          Every automatic import is written to history and marked "auto" on the Found tab's Done
+          list. Nothing is ever deleted automatically.
         </p>
       </FormRow>
     </div>
@@ -127,6 +139,39 @@ const props = defineProps<{ settings: Partial<ApplicationSettings> }>()
 const emit = defineEmits<{
   'update:settings': [value: Partial<ApplicationSettings>]
 }>()
+
+const ALL_CHECKS = 'names,length,heard,narrator'
+const autoImportChecks = [
+  { key: 'names', label: 'Names', help: 'The title and author the files go by are the edition’s.' },
+  {
+    key: 'length',
+    label: 'Length',
+    help: 'The files run to the edition’s length. A gap means another edition as often as a missing part.',
+  },
+  { key: 'heard', label: 'Heard', help: 'The recording says the title aloud.' },
+  { key: 'narrator', label: 'Narrator', help: 'The recording credits the edition’s narrator.' },
+]
+// An empty or unreadable value means all four on the server, so it does here too.
+const requiredChecks = computed(() => {
+  const named = (props.settings.foundBooksAutoAddChecks ?? ALL_CHECKS)
+    .split(',')
+    .map((key) => key.trim().toLowerCase())
+    .filter((key) => autoImportChecks.some((check) => check.key === key))
+  return new Set(named.length > 0 ? named : ALL_CHECKS.split(','))
+})
+function toggleCheck(key: string, on: boolean) {
+  const next = new Set(requiredChecks.value)
+  if (on) next.add(key)
+  else next.delete(key)
+  if (next.size === 0) return
+  updateField(
+    'foundBooksAutoAddChecks',
+    autoImportChecks
+      .map((check) => check.key)
+      .filter((k) => next.has(k))
+      .join(','),
+  )
+}
 
 const updateField = <K extends keyof ApplicationSettings>(
   key: K,
@@ -206,5 +251,18 @@ function removeFolder(index: number) {
   font-size: 0.8125rem;
   color: var(--text-secondary, #adb5bd);
   line-height: 1.5;
+}
+
+.found-checks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 8px;
+}
+
+.found-checks-label {
+  color: #9aa3ad;
+  font-size: 12.5px;
 }
 </style>

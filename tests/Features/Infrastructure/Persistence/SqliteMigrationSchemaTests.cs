@@ -154,6 +154,8 @@ public class SqliteMigrationSchemaTests : BaseTests
         "20261209165544_AddFoundBookIdentity";
     private const string FoundBookMatchRegionMigrationId =
         "20261210223254_AddFoundBookMatchRegion";
+    private const string FoundBooksAutoAddChecksMigrationId =
+        "20261211203234_AddFoundBooksAutoAddChecks";
 
     private static (SqliteConnection Connection, ListenArrDbContext Context)
         CreateMigratedSqliteContext()
@@ -330,7 +332,8 @@ public class SqliteMigrationSchemaTests : BaseTests
                 ReleaseIndexAsksMigrationId,
                 NzbKingSwitchAndLastAskedAtMigrationId,
                 FoundBookIdentityMigrationId,
-                FoundBookMatchRegionMigrationId
+                FoundBookMatchRegionMigrationId,
+                FoundBooksAutoAddChecksMigrationId
             ],
             postCanary);
         Assert.Contains("20251124102000_AddMoveJobSourcePath", applied);

@@ -173,21 +173,6 @@ namespace Listenarr.Domain.Configuration
         // Only imports, for the same reason as chapters.
         public bool AutoRepairAudio { get; set; } = true;
 
-        // Folders scanned for complete books that are not in the library: a pack that
-        // arrived with more than was asked for, a manual download, an import that was
-        // left behind. Empty means every enabled download client's completed path,
-        // translated through its remote path mappings.
-        public List<string> FoundBooksWatchFolders { get; set; } = new();
-
-        // How often the watch folders are scanned. Zero turns the periodic scan off;
-        // the Found tab's own scan button still works.
-        public int FoundBooksScanIntervalMinutes { get; set; } = 60;
-
-        // Whether a found book that is complete, not in the library, and matched to the
-        // catalogue beyond doubt (an ASIN in its tags, or title and author agreeing
-        // exactly) is added without asking. Anything less certain waits for a person.
-        public bool FoundBooksAutoAdd { get; set; } = false;
-
         // Minutes between background fetches of one missing author or series catalog
         // for Suggested. One a minute fills a library of a few hundred in a few hours
         // without ever standing in the way of a search. Zero turns it off, leaving the

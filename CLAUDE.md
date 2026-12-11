@@ -882,6 +882,17 @@ recovery now corrects it within five minutes either way, and falls back on the h
 job itself has been cleared away. Failed conversions (179) and tag jobs (47) are not covered by
 any of this yet.
 
+**A found book is imported without asking only when its checks agree, and which checks is a
+setting.** The operator's rule, 2026-12-11: configurable, starting with all four. `FoundBooksAutoAdd`
+is the switch (off) and `FoundBooksAutoAddChecks` names the checks that must agree (default all
+four; an empty or unreadable value means all four, so the gate never opens to everything).
+`FoundBookAutoImportGate` also always requires the row to read Complete, not already held, and not
+named another book by its recording. The import uses the edition the checks were made against -
+the row's `MatchAsin`, or its library record's - never a fresh catalogue answer, which nothing has
+checked. Length stays required until the matcher finds the edition the files actually are: on that
+day 117 rows disagreed on length alone, most of them confirmed by their recording, and the
+operator chose to fix edition matching rather than loosen the gate.
+
 **A release check asks the own index first, and "automatic search" does not keep an indexer
 out of it.** The check that marks a suggested book Found asks every indexer with
 *interactive* search on (`GetEnabledAsync(isAutomaticSearch: false)`); the automatic switch
