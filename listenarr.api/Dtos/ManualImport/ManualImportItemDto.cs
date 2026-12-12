@@ -43,7 +43,11 @@ namespace Listenarr.Api.Dtos.ManualImport
                     throw new ArgumentException("Path is empty or contains invalid characters.", nameof(value));
                 }
 
-                if (value.Contains("..") || value.Contains("./") || value.Contains(".\\"))
+                // A step up or a step in place is a whole segment: ".." or ".". Two dots
+                // inside a name are not one - "Tess.Gerritsen.-.Rizzoli..Isle" is a folder a
+                // release was posted under, and nor is a name ending in a dot ("Jr./"). Read
+                // as text, those were refused as traversal and the books could not be imported.
+                if (IsTraversal(value))
                 {
                     throw new ArgumentException("Path traversal attempts are not allowed.", nameof(value));
                 }
@@ -51,6 +55,10 @@ namespace Listenarr.Api.Dtos.ManualImport
                 field = Path.GetFullPath(value);
             }
         }
+
+        /// <summary>Whether a path has a segment that is "." or "..".</summary>
+        internal static bool IsTraversal(string path) =>
+            path.Split(['/', '\\'], StringSplitOptions.None).Any(segment => segment is "." or "..");
 
         [JsonPropertyName("matchedAudiobookId")]
         public int MatchedAudiobookId { get; set; }
