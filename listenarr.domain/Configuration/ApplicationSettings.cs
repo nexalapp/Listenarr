@@ -3,7 +3,7 @@ using Listenarr.Domain.Common;
 
 namespace Listenarr.Domain.Configuration
 {
-    public class ApplicationSettings
+    public partial class ApplicationSettings
     {
         public int Version { get; set; }
         public int Id { get; set; } = 1; // Singleton pattern - only one settings record
