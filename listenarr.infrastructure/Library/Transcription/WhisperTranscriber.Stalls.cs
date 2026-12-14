@@ -98,7 +98,15 @@ namespace Listenarr.Infrastructure.Library.Transcription
             try
             {
                 var factory = GetFactory(modelPath);
-                using var processor = factory.CreateBuilder()
+                // Disposed asynchronously, which waits for whisper's own threads to finish.
+                // A cancelled or timed-out run leaves the loop below while those threads are
+                // still decoding; the synchronous Dispose refused ("Cannot dispose while
+                // processing") and the native context was then torn down under them. That is
+                // what killed the app: 34 restarts between 2026-12-11 and 12-13 were a
+                // segfault on a dozen ".NET Long Running" threads at once - whisper's decode
+                // threads, which take the name of the thread that started them - and the log
+                // held 83 of those refusals.
+                await using var processor = factory.CreateBuilder()
                     .WithLanguage("en")
                     .WithThreads(TranscriptionParallelism.ThreadsPerSlot)
                     .Build();

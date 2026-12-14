@@ -389,8 +389,26 @@ namespace Listenarr.Infrastructure.Library.Transcription
             }
         }
 
+        /// <summary>How long shutting down waits for runs in progress before leaving the models to the process's exit.</summary>
+        private static readonly TimeSpan ShutdownWait = TimeSpan.FromSeconds(30);
+
         public void Dispose()
         {
+            // A model freed while a run is still decoding with it is freed under the
+            // run's threads, and the process dies on a segfault rather than exiting. So
+            // every slot is taken first - no run is in progress once they are all held -
+            // and if they cannot all be had in time, the models are left for the process's
+            // exit to reclaim, which is safe where freeing them is not.
+            var held = 0;
+            for (; held < TranscriptionParallelism.Slots; held++)
+            {
+                if (!_gate.Wait(ShutdownWait))
+                {
+                    logger.LogWarning("A transcription was still running at shutdown; its model is left for the process to release");
+                    return;
+                }
+            }
+
             lock (_factories)
             {
                 foreach (var factory in _factories.Values)
