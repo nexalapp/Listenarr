@@ -98,6 +98,11 @@ namespace Listenarr.Application.Common
                     + "imported, to confirm it is the book it was matched to and that it does "
                     + "not stop part-way.",
                     ["cpu"]),
+                ["found-editions"] = new(
+                    "Find the edition found books are",
+                    "Looks through every edition of a found book, in the US and UK catalogues, for the one "
+                    + "read by the narrator heard and running to the files' length, when the one matched is not.",
+                    ["audible"]),
                 ["ImageCacheCleanupService"] = new(
                     "Tidy the cover image cache",
                     "Deletes cached cover art that nothing refers to any more."),

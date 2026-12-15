@@ -107,7 +107,35 @@
           />
           <span>Import books whose checks all agree</span>
         </label>
-        <div class="found-checks" role="group" aria-label="Checks that must agree">
+        <div class="found-checks" role="radiogroup" aria-label="Which rule decides">
+          <label class="found-toggle">
+            <input
+              type="radio"
+              name="found-rule"
+              :checked="rule !== 'length-plus-two'"
+              @change="updateField('foundBooksAutoAddRule', 'checks')"
+            />
+            <span>Every check ticked below agrees</span>
+          </label>
+          <label class="found-toggle">
+            <input
+              type="radio"
+              name="found-rule"
+              :checked="rule === 'length-plus-two'"
+              @change="updateField('foundBooksAutoAddRule', 'length-plus-two')"
+            />
+            <span
+              title="The files run within 2% of the edition's length, at least three checks agree, and neither the title heard nor the narrator heard disagrees."
+              >Length plus any two others, nothing disagreeing</span
+            >
+          </label>
+        </div>
+        <div
+          v-if="rule !== 'length-plus-two'"
+          class="found-checks"
+          role="group"
+          aria-label="Checks that must agree"
+        >
           <span class="found-checks-label">Checks that must agree:</span>
           <label v-for="check in autoImportChecks" :key="check.key" class="found-toggle">
             <input
@@ -141,6 +169,7 @@ const emit = defineEmits<{
 }>()
 
 const ALL_CHECKS = 'names,length,heard,narrator'
+const rule = computed(() => props.settings.foundBooksAutoAddRule ?? 'checks')
 const autoImportChecks = [
   { key: 'names', label: 'Names', help: 'The title and author the files go by are the edition’s.' },
   {

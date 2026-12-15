@@ -220,13 +220,27 @@ namespace Listenarr.Tests.Features.Application.FoundBooks
         {
             await GivenAutoAdd(true, checks: "names,heard,narrator");
             await GivenRow(checks: Checks(length: "disagrees"));
-            await GivenRow(folder: "/downloads/B", checks: Checks(length: "disagrees", heard: "disagrees"), standing: "different-book");
+            var other = await GivenRow(folder: "/downloads/B", checks: Checks(length: "disagrees", heard: "disagrees"), standing: "different-book");
+            await _repository.UpdateAsync(other.Id, r => { r.MatchAsin = "B00OTHER01"; r.MatchTitle = "Shift"; r.DetectedTitle = "Shift"; });
             GivenMatch(high: true);
 
             var summary = await BuildService().RunAsync();
 
             Assert.Equal(1, summary.Considered);
             Assert.Equal(1, summary.Added);
+        }
+
+        [Fact]
+        public async Task TwoRecordingsOfOneBook_AreLeftForAPersonToChoose()
+        {
+            await GivenAutoAdd(true);
+            await GivenRow(folder: "/downloads/Wool (Minnie Goode)");
+            await GivenRow(folder: "/downloads/Wool (another reading)");
+            GivenMatch(high: true);
+
+            var summary = await BuildService().RunAsync();
+
+            Assert.Equal(0, summary.Considered);
         }
 
         [Theory]
@@ -274,7 +288,8 @@ namespace Listenarr.Tests.Features.Application.FoundBooks
         {
             await GivenAutoAdd(true);
             var a = await GivenRow(folder: "/downloads/pack");
-            await GivenRow(folder: "/downloads/pack");
+            var b = await GivenRow(folder: "/downloads/pack");
+            await _repository.UpdateAsync(b.Id, r => { r.MatchAsin = "B00OTHER01"; r.MatchTitle = "Shift"; r.DetectedTitle = "Shift"; });
             GivenMatch(high: true);
 
             await BuildService().RunAsync();

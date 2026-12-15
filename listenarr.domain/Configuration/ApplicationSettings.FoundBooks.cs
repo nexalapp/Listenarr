@@ -42,5 +42,9 @@ namespace Listenarr.Domain.Configuration
         // rather than one that merely shares the title - a length gap today means another
         // edition as often as a missing part.
         public string FoundBooksAutoAddChecks { get; set; } = FoundBookAutoImportGate.AllChecks;
+
+        // Which rule decides: every check named above, or the length plus any two others
+        // with nothing disagreeing (FoundBookAutoImportGate).
+        public string FoundBooksAutoAddRule { get; set; } = FoundBookAutoImportGate.EveryNamedCheck;
     }
 }

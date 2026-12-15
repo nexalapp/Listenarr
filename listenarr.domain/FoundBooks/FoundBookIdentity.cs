@@ -152,6 +152,17 @@ namespace Listenarr.Domain.FoundBooks
         /// <summary>The files run to the edition's published length.</summary>
         public const double LengthStrength = 0.5;
 
+        /// <summary>
+        /// How near the files must run to the edition's length to be that recording, not
+        /// just that book. Measured on this library, 2026-12-15: of rows whose recording
+        /// credits the edition's own narrator, 51 sit within 1% and 54 within 2%; of rows
+        /// read by somebody else, none within 1% and 2 within 2% - against 16 within the 8%
+        /// the audit uses, which was set to tell an abridgement from the full book, a
+        /// different question. Between the two, the length says the book and not which
+        /// reading of it.
+        /// </summary>
+        public const double SameRecordingTolerance = 0.02;
+
         /// <summary>The recording says the edition's title aloud.</summary>
         public const double HeardTitleStrength = 0.7;
 
@@ -303,10 +314,21 @@ namespace Listenarr.Domain.FoundBooks
             var runtime = claim.RuntimeSeconds.Value;
             var files = FoundBookCompletenessAnalyzer.Clock(evidence.TotalDurationSeconds);
             var edition = FoundBookCompletenessAnalyzer.Clock(runtime);
-            if (Math.Abs(evidence.TotalDurationSeconds - runtime) / runtime <= EditionMatch.Tolerance)
+            var gap = Math.Abs(evidence.TotalDurationSeconds - runtime) / runtime;
+            if (gap <= SameRecordingTolerance)
             {
                 doubt *= 1 - LengthStrength;
                 return new(FoundBookCheckKeys.Length, FoundBookCheckOutcome.Agrees, $"{files} of audio; the edition runs {edition}.");
+            }
+
+            if (gap <= EditionMatch.Tolerance)
+            {
+                // Close enough to be the book, not close enough to be this recording.
+                doubt *= 1 - (LengthStrength / 2);
+                return new(
+                    FoundBookCheckKeys.Length,
+                    FoundBookCheckOutcome.Partly,
+                    $"{files} of audio against the edition's {edition}: the book, but perhaps another reading of it.");
             }
 
             return new(

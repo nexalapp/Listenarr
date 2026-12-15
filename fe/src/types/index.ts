@@ -839,6 +839,8 @@ export interface ApplicationSettings {
   foundBooksAutoAdd?: boolean
   /** Which checks must agree before a found book is imported without asking; comma-separated. */
   foundBooksAutoAddChecks?: string
+  /** `checks` (every named check agrees) or `length-plus-two`. */
+  foundBooksAutoAddRule?: string
   suggestionsBackgroundFetchIntervalMinutes?: number
   /** Do everything a download needs except the sending, when a release is found. */
   prepareReleasesEnabled?: boolean

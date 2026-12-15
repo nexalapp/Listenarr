@@ -893,6 +893,20 @@ checked. Length stays required until the matcher finds the edition the files act
 day 117 rows disagreed on length alone, most of them confirmed by their recording, and the
 operator chose to fix edition matching rather than loosen the gate.
 
+**Length agrees at 2%, not 8%, and that is what lets auto-import loosen.** Measured 2026-12-15 on
+rows whose narrator was heard: of the same recording as the edition, 51 sit within 1% and 54 within
+2%; of another recording, none within 1% and 2 within 2%, but 16 within 8%. The 8% (`EditionMatch.
+Tolerance`) was the audit's, set to tell an abridgement from the full book; between 2% and 8% the
+Length check is now `Partly` (amber): the book, perhaps another reading. With that, the operator's
+"length plus any two others, nothing disagreeing" rule (`FoundBooksAutoAddRule = length-plus-two`)
+is safe: a green Length means this recording. A 2% length also proves an Unverified row complete
+in the gate (stored completeness is untouched). A book with more than one recording on offer is
+never imported automatically, under either rule - which reading to keep is the operator's choice.
+The remaining backlog was the wrong *recording* matched (316 rows), not the gate, so
+`found-editions` re-matches New rows the recording confirms as the book to the edition read by
+the narrator heard and running to the files' length, across both regions (`FoundBookEditionFinder`).
+It skips Wanted rows: their record is an edition already, and a new match would import a second.
+
 **A release check asks the own index first, and "automatic search" does not keep an indexer
 out of it.** The check that marks a suggested book Found asks every indexer with
 *interactive* search on (`GetEnabledAsync(isAutomaticSearch: false)`); the automatic switch

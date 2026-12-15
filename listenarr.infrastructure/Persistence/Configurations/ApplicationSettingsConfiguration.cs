@@ -119,6 +119,7 @@ namespace Listenarr.Infrastructure.Persistence.Configurations
             builder.Property(e => e.FoundBooksScanIntervalMinutes).HasDefaultValue(60);
             builder.Property(e => e.FoundBooksAutoAdd).HasDefaultValue(false);
             builder.Property(e => e.FoundBooksAutoAddChecks).HasMaxLength(64).HasDefaultValue(FoundBookAutoImportGate.AllChecks);
+            builder.Property(e => e.FoundBooksAutoAddRule).HasMaxLength(32).HasDefaultValue(FoundBookAutoImportGate.EveryNamedCheck);
             builder.Property(e => e.SuggestionsBackgroundFetchIntervalMinutes).HasDefaultValue(1);
             builder.Property(e => e.SuggestionReleaseCheckIntervalSeconds).HasDefaultValue(30);
             builder.Property(e => e.AbookThanksPerHour).HasDefaultValue(60);

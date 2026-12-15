@@ -46,21 +46,34 @@ namespace Listenarr.Domain.FoundBooks
             return named.Count == 0 ? Known.ToHashSet(StringComparer.Ordinal) : named;
         }
 
+        /// <summary>Every check the setting names must agree.</summary>
+        public const string EveryNamedCheck = "checks";
+
+        /// <summary>
+        /// Length agrees, at least three of the four agree, and neither the recording's
+        /// title nor its narrator disagrees. The operator's rule of 2026-12-15: a transcript
+        /// that misheard something should not hold back a book the rest of the evidence
+        /// settles, and the length - to 2% - is what says it is this recording.
+        /// </summary>
+        public const string LengthPlusTwo = "length-plus-two";
+
         /// <param name="row">The row.</param>
         /// <param name="outcomes">Each check's outcome as stored on the row: key to "agrees", "disagrees", "partly" or "unknown".</param>
-        /// <param name="required">The checks that must agree.</param>
+        /// <param name="required">The checks that must agree, under <see cref="EveryNamedCheck"/>.</param>
+        /// <param name="rule">Which rule: <see cref="EveryNamedCheck"/> or <see cref="LengthPlusTwo"/>.</param>
+        /// <param name="otherRecordingOnOffer">Whether another row on offer is a recording of the same book.</param>
         /// <returns>Null when the row may be imported, otherwise why not.</returns>
-        public static string? WhyNot(FoundBook row, IReadOnlyDictionary<string, string> outcomes, IReadOnlySet<string> required)
+        public static string? WhyNot(
+            FoundBook row,
+            IReadOnlyDictionary<string, string> outcomes,
+            IReadOnlySet<string> required,
+            string? rule = EveryNamedCheck,
+            bool otherRecordingOnOffer = false)
         {
             ArgumentNullException.ThrowIfNull(row);
             if (row.State != FoundBookState.Pending)
             {
                 return "not on offer";
-            }
-
-            if (row.Completeness != FoundBookCompleteness.Complete)
-            {
-                return "not known to be complete";
             }
 
             if (row.LibraryStatus == FoundBookLibraryStatus.InLibrary)
@@ -73,7 +86,41 @@ namespace Listenarr.Domain.FoundBooks
                 return "the recording names another book";
             }
 
-            var missing = required.Where(key => !outcomes.TryGetValue(key, out var outcome) || outcome != "agrees").ToList();
+            string Outcome(string key) => outcomes.TryGetValue(key, out var outcome) ? outcome : "unknown";
+
+            // Files that run to the edition's length within 2% are all there, whatever
+            // their numbering could not say - "numbered 1-37 with no total" is complete
+            // when 37 parts make the whole running time.
+            var complete = row.Completeness == FoundBookCompleteness.Complete
+                || (row.Completeness == FoundBookCompleteness.Unknown && Outcome(FoundBookCheckKeys.Length) == "agrees");
+            if (!complete)
+            {
+                return "not known to be complete";
+            }
+
+            // Which of two readings to keep is the operator's choice, not a guess.
+            if (otherRecordingOnOffer)
+            {
+                return "another recording of this book is on offer";
+            }
+
+            if (string.Equals(rule, LengthPlusTwo, StringComparison.OrdinalIgnoreCase))
+            {
+                if (Outcome(FoundBookCheckKeys.Length) != "agrees")
+                {
+                    return "length not agreeing";
+                }
+
+                if (Outcome(FoundBookCheckKeys.Heard) == "disagrees" || Outcome(FoundBookCheckKeys.Narrator) == "disagrees")
+                {
+                    return "the recording disagrees with the match";
+                }
+
+                var agreeing = Known.Count(key => Outcome(key) == "agrees");
+                return agreeing >= 3 ? null : $"only {agreeing} checks agreeing";
+            }
+
+            var missing = required.Where(key => Outcome(key) != "agrees").ToList();
             return missing.Count == 0 ? null : $"{string.Join(", ", missing)} not agreeing";
         }
     }

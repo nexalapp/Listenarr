@@ -112,6 +112,9 @@ internal static class WorkerRegistrationExtensions
 
         // Hears the rows of the Found tab before anyone imports them, one a minute.
         services.AddHostedService<FoundBookListenBackgroundService>();
+
+        // Moves found books matched to the wrong recording onto the edition the files are.
+        services.AddHostedService<FoundBookEditionBackgroundService>();
         // The imports a person queues from the Found tab; the row is the queue.
         services.AddHostedService<FoundBookImportBackgroundService>();
 

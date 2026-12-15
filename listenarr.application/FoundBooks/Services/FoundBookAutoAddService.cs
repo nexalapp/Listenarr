@@ -17,6 +17,7 @@
  */
 using Listenarr.Application.Common;
 using Listenarr.Application.FoundBooks.Contracts;
+using Listenarr.Domain.Common;
 using Listenarr.Domain.FoundBooks;
 using Microsoft.Extensions.Logging;
 
@@ -67,8 +68,9 @@ namespace Listenarr.Application.FoundBooks.Services
             var rows = await repository.GetAllAsync(cancellationToken);
             var shared = FoundBookFolderSharing.SharedRows(rows);
             var required = FoundBookAutoImportGate.Required(settings.FoundBooksAutoAddChecks);
+            var several = SeveralRecordings(rows);
             var candidates = rows
-                .Where(r => FoundBookAutoImportGate.WhyNot(r, Outcomes(r), required) == null)
+                .Where(r => FoundBookAutoImportGate.WhyNot(r, Outcomes(r), required, settings.FoundBooksAutoAddRule, several.Contains(r.Id)) == null)
                 .ToList();
 
             var added = 0;
@@ -136,6 +138,35 @@ namespace Listenarr.Application.FoundBooks.Services
 
             logger.LogInformation("Automatically added found book {Id} as audiobook {AudiobookId} ({Reason})", row.Id, result.AudiobookId, match.Reason);
             return true;
+        }
+
+        /// <summary>
+        /// Rows that share their book with another row on offer: the same matched edition,
+        /// or the same title by the same author. The Le Guin pack holds five readings of
+        /// some titles, and importing whichever came first would choose for the operator.
+        /// </summary>
+        internal static HashSet<int> SeveralRecordings(IReadOnlyList<FoundBook> rows)
+        {
+            var offered = rows.Where(r => r.State is FoundBookState.Pending or FoundBookState.Blocked && r.LibraryStatus != FoundBookLibraryStatus.InLibrary).ToList();
+            string? Book(FoundBook r)
+            {
+                var title = FoundBookLibraryMatcher.TitleKey(r.MatchTitle ?? r.DetectedTitle);
+                var author = FileUtils.NormalizeComparisonValue((r.MatchAuthor ?? r.DetectedAuthor)?.Split(',')[0]);
+                return title.Length == 0 ? null : $"{title}|{author}";
+            }
+
+            var shared = new HashSet<int>();
+            foreach (var group in offered.Where(r => !string.IsNullOrWhiteSpace(r.MatchAsin)).GroupBy(r => r.MatchAsin!.ToUpperInvariant()).Where(g => g.Count() > 1))
+            {
+                shared.UnionWith(group.Select(r => r.Id));
+            }
+
+            foreach (var group in offered.Select(r => (Row: r, Book: Book(r))).Where(x => x.Book != null).GroupBy(x => x.Book!).Where(g => g.Count() > 1))
+            {
+                shared.UnionWith(group.Select(x => x.Row.Id));
+            }
+
+            return shared;
         }
 
         private static Dictionary<string, string> Outcomes(FoundBook row) =>

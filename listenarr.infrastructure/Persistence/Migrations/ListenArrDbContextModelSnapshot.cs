@@ -2625,6 +2625,13 @@ namespace Listenarr.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT")
                         .HasDefaultValue("names,length,heard,narrator");
 
+                    b.Property<string>("FoundBooksAutoAddRule")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("checks");
+
                     b.Property<int>("FoundBooksScanIntervalMinutes")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
