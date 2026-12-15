@@ -112,6 +112,11 @@ namespace Listenarr.Application.FoundBooks.Services
             // Before the folder is planned: its name carries the narrator, and it should
             // be the one who reads these files.
             var anotherEdition = FoundBookEdition.DescribeTheFiles(row, metadata);
+            var listed = FoundBookOpenLibraryEdition.Read(row.MatchEditionJson);
+            if (listed != null)
+            {
+                FoundBookOpenLibraryEdition.Describe(metadata, listed);
+            }
             if (anotherEdition)
             {
                 logger.LogInformation(
@@ -149,10 +154,10 @@ namespace Listenarr.Application.FoundBooks.Services
                 // otherwise write the catalogue's narrator straight back.
                 audiobook.Narrators = metadata.Narrators;
                 audiobook.Runtime = metadata.Runtime;
-                audiobook.LockedFields =
-                [
-                    .. (audiobook.LockedFields ?? []).Union([LockableFields.Narrators, LockableFields.Runtime], StringComparer.OrdinalIgnoreCase)
-                ];
+                string[] pinned = listed == null
+                    ? [LockableFields.Narrators, LockableFields.Runtime]
+                    : [LockableFields.Narrators, LockableFields.Runtime, LockableFields.Publisher, LockableFields.PublishYear, LockableFields.PublishedDate];
+                audiobook.LockedFields = [.. (audiobook.LockedFields ?? []).Union(pinned, StringComparer.OrdinalIgnoreCase)];
                 await audiobooks.UpdateAsync(audiobook);
             }
             if (add.AlreadyExists && alreadyHasFile && options.AutoAdded)

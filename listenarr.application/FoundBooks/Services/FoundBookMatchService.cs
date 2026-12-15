@@ -34,7 +34,8 @@ namespace Listenarr.Application.FoundBooks.Services
         double? Confidence,
         int? RuntimeSeconds = null,
         IReadOnlyList<string>? Narrators = null,
-        string? Region = null);
+        string? Region = null,
+        string? EditionJson = null);
 
     public sealed record FoundBookListenResult(AudioCredits Credits, string Transcript);
 
@@ -86,7 +87,10 @@ namespace Listenarr.Application.FoundBooks.Services
                 row.MatchSource = Clip(choice?.Source, 64);
                 row.MatchImageUrl = Clip(choice?.ImageUrl, 2000);
                 row.MatchConfidence = choice?.Confidence is { } c ? Math.Clamp(c, 0, 1) : null;
-                row.MatchRuntimeSeconds = choice?.RuntimeSeconds is > 0 ? choice.RuntimeSeconds : null;
+                // Zero is kept: it says the edition's length was asked for and is not known,
+                // which an edition vouched for by Open Library always is.
+                row.MatchRuntimeSeconds = choice?.RuntimeSeconds is >= 0 ? choice.RuntimeSeconds : null;
+                row.MatchEditionJson = choice?.EditionJson;
                 row.MatchNarrators = Clip(FoundBookIdentityService.JoinNames(choice?.Narrators), 500);
                 row.MatchRegion = Clip(choice?.Region?.Trim().ToLowerInvariant(), 8);
             }, cancellationToken);

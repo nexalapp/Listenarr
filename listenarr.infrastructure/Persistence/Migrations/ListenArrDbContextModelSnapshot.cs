@@ -3455,6 +3455,9 @@ namespace Listenarr.Infrastructure.Persistence.Migrations
                     b.Property<double?>("MatchConfidence")
                         .HasColumnType("REAL");
 
+                    b.Property<string>("MatchEditionJson")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("MatchImageUrl")
                         .HasMaxLength(2000)
                         .HasColumnType("TEXT");

@@ -235,6 +235,14 @@ namespace Listenarr.Domain.FoundBooks
         public string? MatchNarrators { get; set; }
 
         /// <summary>
+        /// The recording the match describes, when it came from somewhere other than the
+        /// edition's own catalogue entry - an Open Library listing of the reading on disk,
+        /// which the catalogue no longer sells. JSON: narrators, publisher, date, ISBN.
+        /// The ASIN and title stay the catalogue's: they are what the import looks up.
+        /// </summary>
+        public string? MatchEditionJson { get; set; }
+
+        /// <summary>
         /// How sure the match is once every check has been counted, 0–1; null without a
         /// match. Decided by <see cref="FoundBookIdentityJudge"/> and nowhere else.
         /// <see cref="MatchConfidence"/> is a different thing: how the match was arrived

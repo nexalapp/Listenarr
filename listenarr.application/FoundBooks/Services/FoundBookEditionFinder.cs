@@ -25,7 +25,11 @@ using Microsoft.Extensions.Logging;
 namespace Listenarr.Application.FoundBooks.Services
 {
     /// <summary>An edition that fits the files better than the one matched, and why.</summary>
-    public sealed record FoundBookEditionFound(AudibleBookMetadata Metadata, string Region, string Reason);
+    /// <param name="Metadata">The catalogue edition; null when the recording was found in Open Library instead.</param>
+    /// <param name="Region">Which regional catalogue the edition is in.</param>
+    /// <param name="Reason">Why it fits, for the log.</param>
+    /// <param name="OpenLibrary">The Open Library listing of the recording, when no catalogue sells it.</param>
+    public sealed record FoundBookEditionFound(AudibleBookMetadata? Metadata, string Region, string Reason, OpenLibraryAudioEdition? OpenLibrary = null);
 
     public interface IFoundBookEditionFinder
     {
@@ -59,7 +63,8 @@ namespace Listenarr.Application.FoundBooks.Services
         ISearchService searchService,
         MetadataStrategyCoordinator metadataCoordinator,
         IConfigurationService configurationService,
-        ILogger<FoundBookEditionFinder> logger) : IFoundBookEditionFinder
+        ILogger<FoundBookEditionFinder> logger,
+        IOpenLibraryService? openLibrary = null) : IFoundBookEditionFinder
     {
         /// <summary>Editions read in full per region. Each is a catalogue lookup of several seconds.</summary>
         public const int EditionsRead = 4;
@@ -114,6 +119,11 @@ namespace Listenarr.Application.FoundBooks.Services
             }
 
             var chosen = Choose(read.Select(r => (r.Metadata.Asin ?? string.Empty, r.Gap)).ToList(), heard.Count > 0, CurrentGap(row));
+            if (chosen == null && read.Count == 0 && heard.Count > 0)
+            {
+                return await FromOpenLibraryAsync(row, title, author, heard, cancellationToken);
+            }
+
             if (chosen == null || string.Equals(chosen, row.MatchAsin, StringComparison.OrdinalIgnoreCase))
             {
                 return null;
@@ -125,6 +135,40 @@ namespace Listenarr.Application.FoundBooks.Services
                 : $"the only edition within {FoundBookIdentityJudge.SameRecordingTolerance:P0} of the files' length";
             logger.LogInformation("Found book {Id}: edition {Asin} ({Region}) fits the files - {Reason}", row.Id, chosen, pick.Region, reason);
             return new FoundBookEditionFound(pick.Metadata, pick.Region, reason);
+        }
+
+        /// <summary>
+        /// The recording in Open Library, when no catalogue sells an edition read by the
+        /// narrator heard. Only an unabridged listing: Open Library keeps no running time, so
+        /// nothing else could say which of a narrator's abridged and full readings these
+        /// files are. On 2026-12-15 it held 8 of 20 readings neither Audible region sold -
+        /// the Nigel Planer Discworld books from ISIS among them - and no other open source
+        /// held any.
+        /// </summary>
+        private async Task<FoundBookEditionFound?> FromOpenLibraryAsync(
+            FoundBook row,
+            string title,
+            string author,
+            IReadOnlyList<string> heard,
+            CancellationToken cancellationToken)
+        {
+            if (openLibrary == null)
+            {
+                return null;
+            }
+
+            var editions = await openLibrary.GetAudioEditionsAsync(title, author, cancellationToken);
+            var edition = editions
+                .Where(e => e.Unabridged == true && e.Narrators.Count > 0)
+                .FirstOrDefault(e => heard.Any(name => SpokenNameSimilarity.IsAnyOf(name, e.Narrators)));
+            if (edition == null)
+            {
+                return null;
+            }
+
+            var reason = $"read by {string.Join(" and ", edition.Narrators)}, {edition.Publisher ?? "publisher unknown"} {edition.PublishDate}, unabridged - listed by Open Library";
+            logger.LogInformation("Found book {Id}: Open Library lists the recording - {Reason}", row.Id, reason);
+            return new FoundBookEditionFound(null, row.MatchRegion ?? "us", reason, edition);
         }
 
         /// <summary>

@@ -907,6 +907,22 @@ The remaining backlog was the wrong *recording* matched (316 rows), not the gate
 the narrator heard and running to the files' length, across both regions (`FoundBookEditionFinder`).
 It skips Wanted rows: their record is an edition already, and a new match would import a second.
 
+**Open Library vouches for recordings no catalogue sells, without a length.** Checked on
+2026-12-15: of 20 readings neither Audible region sold, other Audible regions held none, Google
+Books refused without a key, OverDrive gives keys only to partners, and an audiobook shop with
+running times sits behind a bot challenge this app does not get round. Open Library listed 8,
+with narrator, publisher, date, ISBN and abridged/unabridged - and no running time. So the
+existing `IOpenLibraryService` gained `GetAudioEditionsAsync` (one request a second across
+callers, an identifying User-Agent), and `FoundBookEditionFinder` falls back to it when no
+catalogue edition is read by the narrator heard. Only an *unabridged* listing counts: without a
+length nothing else separates a narrator's abridged and full readings. The row keeps the
+catalogue's ASIN and title (the import looks the book up by ASIN) and the listing in
+`MatchEditionJson`, with `MatchRuntimeSeconds = 0` - "asked, no length", which keeps the Length
+check Unknown instead of judging against the catalogue edition. Under `length-plus-two` such a
+row imports when the narrator agrees, the title agrees by name or by ear, nothing heard
+disagrees, and the files are complete by their own numbering; the import files the listing's
+publisher, year and ISBN and locks them. Measured on that day's rows it covers about 11 books.
+
 **A release check asks the own index first, and "automatic search" does not keep an indexer
 out of it.** The check that marks a suggested book Found asks every indexer with
 *interactive* search on (`GetEnabledAsync(isAutomaticSearch: false)`); the automatic switch

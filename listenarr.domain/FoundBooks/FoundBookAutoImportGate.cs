@@ -106,6 +106,23 @@ namespace Listenarr.Domain.FoundBooks
 
             if (string.Equals(rule, LengthPlusTwo, StringComparison.OrdinalIgnoreCase))
             {
+                // A recording no catalogue sells, vouched for by an unabridged Open Library
+                // listing: no length is to be had, so the narrator and the book stand in -
+                // the narrator heard is the listing's, and the title agrees by name or by ear.
+                // The files have to be complete by their own numbering; nothing else can say so.
+                if (!string.IsNullOrWhiteSpace(row.MatchEditionJson) && Outcome(FoundBookCheckKeys.Length) == "unknown")
+                {
+                    if (row.Completeness != FoundBookCompleteness.Complete)
+                    {
+                        return "not known to be complete";
+                    }
+
+                    var corroborated = Outcome(FoundBookCheckKeys.Names) == "agrees" || Outcome(FoundBookCheckKeys.Heard) == "agrees";
+                    return Outcome(FoundBookCheckKeys.Narrator) == "agrees" && corroborated && Outcome(FoundBookCheckKeys.Heard) != "disagrees"
+                        ? null
+                        : "the listed recording is not confirmed by its narrator and its title";
+                }
+
                 if (Outcome(FoundBookCheckKeys.Length) != "agrees")
                 {
                     return "length not agreeing";

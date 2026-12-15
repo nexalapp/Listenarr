@@ -99,7 +99,26 @@ namespace Listenarr.Infrastructure.FoundBooks.Workers
                     return;
                 }
 
-                var metadata = edition.Metadata;
+                if (edition.OpenLibrary is { } listed)
+                {
+                    // The book stays the catalogue's - its ASIN is what the import looks up - and
+                    // the recording becomes Open Library's: its narrator, no known length.
+                    await scope.ServiceProvider.GetRequiredService<IFoundBookMatchService>().SetMatchAsync(row.Id, new FoundBookMatchChoice(
+                        row.MatchAsin,
+                        row.MatchTitle,
+                        row.MatchAuthor,
+                        "Open Library",
+                        row.MatchImageUrl,
+                        FoundBookAutoMatchService.SureConfidence,
+                        0,
+                        listed.Narrators,
+                        row.MatchRegion,
+                        FoundBookOpenLibraryEdition.Serialize(listed)), cancellationToken);
+                    logger.LogInformation("Found book {Id} filed under the Open Library recording: {Reason}", row.Id, edition.Reason);
+                    return;
+                }
+
+                var metadata = edition.Metadata!;
                 await scope.ServiceProvider.GetRequiredService<IFoundBookMatchService>().SetMatchAsync(row.Id, new FoundBookMatchChoice(
                     metadata.Asin,
                     metadata.Title,

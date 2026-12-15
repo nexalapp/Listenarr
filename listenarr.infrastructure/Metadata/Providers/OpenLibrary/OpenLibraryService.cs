@@ -31,6 +31,11 @@ namespace Listenarr.Infrastructure.Metadata.Providers.OpenLibrary
         {
             _httpClient = httpClient;
             _logger = logger;
+            // Open Library asks API users to say who they are.
+            if (!_httpClient.DefaultRequestHeaders.UserAgent.Any())
+            {
+                _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("Listenarr/1.0 (+https://github.com/Listenarrs/Listenarr)");
+            }
         }
 
         public async Task<List<string>> GetIsbnsForTitleAsync(string title, string? author = null)
@@ -125,6 +130,99 @@ namespace Listenarr.Infrastructure.Metadata.Providers.OpenLibrary
                 _logger.LogError(ex, "Error searching OpenLibrary for title: {Title}, author: {Author}", LogRedaction.SanitizeText(title), LogRedaction.SanitizeText(author));
                 return new OpenLibrarySearchResponse();
             }
+        }
+
+        /// <summary>
+        /// The narrated editions of a book. One search for the work and one read of its
+        /// editions, a second apart at least across every caller, because Open Library is a
+        /// volunteer service that asks API users to keep to about one request a second.
+        /// </summary>
+        public async Task<IReadOnlyList<OpenLibraryAudioEdition>> GetAudioEditionsAsync(string title, string author, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                await PaceAsync(cancellationToken);
+                var search = await SearchBooksAsync(title, author, 1);
+                var work = search.Docs.FirstOrDefault()?.Key;
+                if (string.IsNullOrWhiteSpace(work) || !work.StartsWith("/works/", StringComparison.Ordinal))
+                {
+                    return [];
+                }
+
+                await PaceAsync(cancellationToken);
+                using var response = await _httpClient.GetAsync($"{BaseUrl}{work}/editions.json?limit=100", cancellationToken);
+                response.EnsureSuccessStatusCode();
+                using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+                if (!document.RootElement.TryGetProperty("entries", out var entries) || entries.ValueKind != JsonValueKind.Array)
+                {
+                    return [];
+                }
+
+                return [.. entries.EnumerateArray().Select(ReadAudioEdition).Where(edition => edition != null).Select(edition => edition!)];
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
+            {
+                _logger.LogWarning(ex, "Could not read Open Library's editions of {Title}", LogRedaction.SanitizeText(title));
+                return [];
+            }
+        }
+
+        private static readonly SemaphoreSlim Pace = new(1, 1);
+        private static DateTime _lastRequest = DateTime.MinValue;
+
+        private static async Task PaceAsync(CancellationToken cancellationToken)
+        {
+            await Pace.WaitAsync(cancellationToken);
+            try
+            {
+                var wait = _lastRequest.AddSeconds(1) - DateTime.UtcNow;
+                if (wait > TimeSpan.Zero)
+                {
+                    await Task.Delay(wait, cancellationToken);
+                }
+
+                _lastRequest = DateTime.UtcNow;
+            }
+            finally
+            {
+                Pace.Release();
+            }
+        }
+
+        /// <summary>An edition that is a recording - read by someone, or on an audio format - or null.</summary>
+        internal static OpenLibraryAudioEdition? ReadAudioEdition(JsonElement entry)
+        {
+            string? Text(string name) => entry.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+            List<string> Texts(string name) => entry.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array
+                ? [.. value.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()!)]
+                : [];
+
+            var narrators = Texts("contributions")
+                .Select(c => Regex.Match(c, @"^\s*(?<name>.+?)\s*\((?:narrator|reader|read by)\)\s*$", RegexOptions.IgnoreCase))
+                .Where(m => m.Success)
+                .Select(m => m.Groups["name"].Value.Trim())
+                .ToList();
+            var format = Text("physical_format");
+            var audio = narrators.Count > 0
+                || (format != null && Regex.IsMatch(format, @"audio|cassette|\bcd\b|mp3", RegexOptions.IgnoreCase));
+            if (!audio || Text("key") is not { } key)
+            {
+                return null;
+            }
+
+            var described = string.Join(" ", new[] { Text("edition_name"), Text("title"), Text("subtitle") }.Where(t => t != null));
+            bool? unabridged = Regex.IsMatch(described, @"\bunabridged\b", RegexOptions.IgnoreCase) ? true
+                : Regex.IsMatch(described, @"\babridged\b", RegexOptions.IgnoreCase) ? false
+                : null;
+            return new OpenLibraryAudioEdition(
+                key,
+                Text("title"),
+                narrators,
+                Texts("publishers").FirstOrDefault(),
+                Text("publish_date"),
+                Texts("isbn_13").FirstOrDefault() ?? Texts("isbn_10").FirstOrDefault(),
+                format,
+                unabridged);
         }
 
         // Normalize a title/author for OpenLibrary 'q' parameter by extracting tokens that

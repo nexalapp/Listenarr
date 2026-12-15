@@ -127,6 +127,9 @@ namespace Listenarr.Tests.Features.Api.Features.Search
         {
             return Task.FromResult(new OpenLibrarySearchResponse { Docs = new List<OpenLibraryBook>() });
         }
+
+        public Task<IReadOnlyList<OpenLibraryAudioEdition>> GetAudioEditionsAsync(string title, string author, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<OpenLibraryAudioEdition>>([]);
     }
 
     internal class TestEmptyAudibleService : AudibleService

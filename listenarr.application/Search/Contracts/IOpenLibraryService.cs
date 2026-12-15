@@ -22,5 +22,11 @@ namespace Listenarr.Application.Search.Contracts
         /// <param name="limit">Maximum number of results</param>
         /// <returns>Search response with book results</returns>
         Task<OpenLibrarySearchResponse> SearchBooksAsync(string title, string? author = null, int limit = 10);
+
+        /// <summary>
+        /// The audio editions Open Library lists for a book: the narrated ones, with their
+        /// narrators, publisher, date and ISBN. Empty when it lists none or did not answer.
+        /// </summary>
+        Task<IReadOnlyList<OpenLibraryAudioEdition>> GetAudioEditionsAsync(string title, string author, CancellationToken cancellationToken = default);
     }
 }
