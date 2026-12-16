@@ -254,6 +254,11 @@ namespace Listenarr.Infrastructure.Library.Conversion
 
             await queue.ReportProgressAsync(job.Id, ConversionJobPhase.RetiringSources, 98, cancellationToken);
 
+            var disposition = ConversionSourceRetention.Resolve(
+                settings.ConversionSourceDisposition,
+                plan.TotalDuration,
+                audiobook.Runtime);
+
             var warning = await RetireSourcesAsync(
                 audiobook,
                 sources.Select(s => new SourceFileReference(s.File.Id, s.FullPath)).ToList(),
@@ -261,7 +266,21 @@ namespace Listenarr.Infrastructure.Library.Conversion
                 await services.GetRequiredService<IRootFolderService>().GetAllAsync(),
                 services.GetRequiredService<IAudiobookFileRepository>(),
                 services.GetRequiredService<IFileSystem>(),
-                cancellationToken);
+                cancellationToken,
+                disposition);
+
+            if (disposition != settings.ConversionSourceDisposition)
+            {
+                logger.LogWarning(
+                    "Kept the source files of audiobook {AudiobookId}: it converted to {Converted} against a listed runtime of {Runtime} minute(s)",
+                    audiobook.Id,
+                    plan.TotalDuration,
+                    audiobook.Runtime);
+
+                // A warning already here says the files could not be archived either, which
+                // is the more pressing of the two.
+                warning ??= DescribeKeptSources(plan.TotalDuration, audiobook.Runtime);
+            }
 
             return ExecutionOutcome.Succeeded(
                 publication.OutputPath!,

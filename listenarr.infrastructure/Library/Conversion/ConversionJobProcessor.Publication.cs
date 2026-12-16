@@ -413,6 +413,14 @@ namespace Listenarr.Infrastructure.Library.Conversion
                     : $"audiobook-{audiobook.Id}");
         }
 
+        internal static string DescribeKeptSources(TimeSpan converted, int? runtimeMinutes)
+        {
+            var listed = runtimeMinutes is > 0
+                ? $"but is listed as {runtimeMinutes.Value / 60.0:0.0}"
+                : "and has no listed runtime to check that against";
+            return $"Converted, but it runs {converted.TotalHours:0.0} hours {listed}, so it may hold more than one book. The source files were archived instead of deleted.";
+        }
+
         private string? DeleteSources(
             Audiobook audiobook,
             IReadOnlyList<SourceFileReference> sources,

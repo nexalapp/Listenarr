@@ -168,11 +168,16 @@ describe('FileManagementSection - conversion settings', () => {
     expect(wrapper.find('#conversion-archive-path').exists()).toBe(true)
   })
 
-  it('hides the archive path for dispositions that never archive', async () => {
-    for (const disposition of ['Keep', 'Delete']) {
-      const wrapper = await mountWith({ conversionSourceDisposition: disposition })
-      expect(wrapper.find('#conversion-archive-path').exists()).toBe(false)
-    }
+  it('keeps the archive path when deleting, since a doubtful book is still archived', async () => {
+    const wrapper = await mountWith({ conversionSourceDisposition: 'Delete' })
+
+    expect(wrapper.find('#conversion-archive-path').exists()).toBe(true)
+  })
+
+  it('hides the archive path when the MP3s are left on disk', async () => {
+    const wrapper = await mountWith({ conversionSourceDisposition: 'Keep' })
+
+    expect(wrapper.find('#conversion-archive-path').exists()).toBe(false)
   })
 
   it('offers exactly the values the API accepts', async () => {

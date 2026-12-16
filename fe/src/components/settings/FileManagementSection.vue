@@ -278,7 +278,7 @@
       <FormRow
         v-if="showConversion"
         label="After Conversion"
-        help="What happens to the source MP3s once the M4B has been read back and its chapters verified. Nothing here runs if the conversion fails."
+        help="What happens to the source MP3s once the M4B has been read back and its chapters verified. Nothing here runs if the conversion fails. Delete still archives the MP3s of a book that runs well past its listed runtime, because it may be several books in one."
       >
         <select
           :value="settings.conversionSourceDisposition ?? 'Archive'"
@@ -293,7 +293,7 @@
       </FormRow>
 
       <FormRow
-        v-if="showConversion && (settings.conversionSourceDisposition ?? 'Archive') === 'Archive'"
+        v-if="showConversion && (settings.conversionSourceDisposition ?? 'Archive') !== 'Keep'"
         label="Conversion Archive Path"
         help="Where source MP3s are moved after a verified conversion. Each book gets its own folder. Leave this empty and the MP3s stay where they are."
       >
