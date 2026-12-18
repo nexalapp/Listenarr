@@ -2654,3 +2654,11 @@ export interface FoundBookImportResponse {
   error: string | null
   book: FoundBook | null
 }
+
+/** What adopting the recording on disk would write to a book's record, or why it is not offered. */
+export interface RecordingAdoptionPlan {
+  offered: boolean
+  reason: string
+  narrators: string[] | null
+  runtimeMinutes: number | null
+}

@@ -49,6 +49,21 @@
       <span>{{ filesystemInitializationMessage }}</span>
     </div>
 
+    <div
+      v-if="showTranscriptionOffBanner"
+      class="transcription-off-banner"
+      role="status"
+      aria-live="polite"
+    >
+      <span>
+        Transcription is off, so books are imported without anyone checking that the recording is
+        the book, edition and narrator on record.
+      </span>
+      <RouterLink :to="{ name: 'settings-processing' }" class="transcription-off-link">
+        Turn it on
+      </RouterLink>
+    </div>
+
     <!-- Top Navigation Bar -->
     <header
       v-if="!hideLayout"
@@ -636,6 +651,7 @@ import { useTagJobsStore } from '@/stores/tagJobs'
 import { useLibraryDeleteOperationsStore } from '@/stores/libraryDeleteOperations'
 import { useScanNotificationsStore } from '@/stores/scanNotifications'
 import { useFilesystemReadinessStore } from '@/stores/filesystemReadiness'
+import { useConfigurationStore } from '@/stores/configuration'
 import { useAuthStore } from '@/stores/auth'
 import { apiService } from '@/services/api'
 import { getStartupConfigCached } from '@/services/startupConfigCache'
@@ -672,6 +688,7 @@ const tagJobsStore = useTagJobsStore()
 const deleteOperationsStore = useLibraryDeleteOperationsStore()
 const scanNotificationsStore = useScanNotificationsStore()
 const filesystemReadinessStore = useFilesystemReadinessStore()
+const configurationStore = useConfigurationStore()
 const auth = useAuthStore()
 const authEnabled = ref(false)
 const startupConfigLoaded = ref(false)
@@ -1488,6 +1505,8 @@ onMounted(async () => {
     moveJobsStore.start()
     conversionJobsStore.start()
     tagJobsStore.start()
+    // For the transcription-off banner; every page reads the same store after a save.
+    void configurationStore.loadApplicationSettings()
 
     // Hydrate the app once, then keep it current from SignalR updates.
     await Promise.all([downloadsStore.loadDownloads(), syncLibrarySnapshot()])
@@ -1652,6 +1671,7 @@ onMounted(async () => {
     conversionJobsStore.start()
     tagJobsStore.start()
     void moveJobsStore.loadActiveJobs()
+    void configurationStore.loadApplicationSettings()
   }
 
   // If the initial health check did not provide a version, fall back to one
@@ -1786,6 +1806,16 @@ const showFilesystemInitializationBanner = computed(
     (filesystemReadinessStore.filesystemInitializing || filesystemReadinessStore.filesystemFailed),
 )
 
+/**
+ * Transcription was switched off once to take load off the server and stayed off for six
+ * weeks, during which 10,000 books arrived that nothing listened to. Saying so on every
+ * page is what stops that happening quietly again. Only on a definite "off": settings not
+ * yet loaded are not a reason to warn.
+ */
+const showTranscriptionOffBanner = computed(
+  () => !hideLayout.value && configurationStore.applicationSettings?.transcriptionEnabled === false,
+)
+
 const filesystemInitializationMessage = computed(() => {
   if (filesystemReadinessStore.filesystemFailed) {
     return (
@@ -1801,13 +1831,16 @@ const appShellCssVars = computed(() => {
   const topNavHeightPx = 60
   const securityBannerHeightPx = showSecurityWarningBanner.value ? 44 : 0
   const filesystemBannerHeightPx = showFilesystemInitializationBanner.value ? 38 : 0
-  const bannerHeightPx = securityBannerHeightPx + filesystemBannerHeightPx
+  const transcriptionBannerHeightPx = showTranscriptionOffBanner.value ? 38 : 0
+  const bannerHeightPx =
+    securityBannerHeightPx + filesystemBannerHeightPx + transcriptionBannerHeightPx
   const topOffsetPx = hideLayout.value ? 0 : topNavHeightPx + bannerHeightPx
 
   return {
     '--top-nav-height': `${topNavHeightPx}px`,
     '--security-banner-height': `${securityBannerHeightPx}px`,
     '--filesystem-banner-height': `${filesystemBannerHeightPx}px`,
+    '--transcription-banner-height': `${transcriptionBannerHeightPx}px`,
     '--app-banner-height': `${bannerHeightPx}px`,
     '--app-top-offset': `${topOffsetPx}px`,
   } as Record<string, string>
@@ -1838,6 +1871,7 @@ these are not present, the Google Fonts import in `fe/index.html` will be used a
   --content-gutter: 20px;
   --security-banner-height: 0px;
   --filesystem-banner-height: 0px;
+  --transcription-banner-height: 0px;
   --app-banner-height: 0px;
   --app-top-offset: var(--top-nav-height);
   font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
@@ -1939,6 +1973,30 @@ these are not present, the Google Fonts import in `fe/index.html` will be used a
   color: #d7ebff;
   font-size: 0.875rem;
   line-height: 1.3;
+}
+
+.transcription-off-banner {
+  position: fixed;
+  top: calc(var(--security-banner-height) + var(--filesystem-banner-height));
+  left: 0;
+  right: 0;
+  z-index: 1001;
+  height: var(--transcription-banner-height);
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0 1rem;
+  background: #4a2116;
+  border-bottom: 1px solid rgba(255, 183, 77, 0.28);
+  color: #ffd8a8;
+  font-size: 0.875rem;
+  line-height: 1.3;
+}
+
+.transcription-off-link {
+  color: inherit;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .filesystem-initialization-banner.failed {

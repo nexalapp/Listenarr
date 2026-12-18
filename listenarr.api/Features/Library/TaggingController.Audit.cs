@@ -17,6 +17,7 @@
  */
 using Listenarr.Application.Audiobooks.Audit;
 using Listenarr.Application.Audiobooks.Transcription;
+using Listenarr.Domain.Audiobooks.Audit;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Listenarr.Api.Features.Library
@@ -48,6 +49,76 @@ namespace Listenarr.Api.Features.Library
                 listenFurther);
             return ToResponse(result);
         }
+
+        /// <summary>
+        /// Whether this book's record can be made to describe the recording on disk, and
+        /// what it would say. Stores nothing.
+        /// </summary>
+        /// <response code="200">The plan: offered or not, and why.</response>
+        /// <response code="404">No such audiobook.</response>
+        [HttpGet("audiobooks/{audiobookId:int}/recording")]
+        public async Task<IActionResult> GetRecordingAdoption(
+            int audiobookId,
+            [FromServices] IAudiobookRepository audiobooks)
+        {
+            var book = await audiobooks.GetByIdAsync(audiobookId);
+            return book == null ? NotFound(new { message = "No such audiobook." }) : Ok(PlanAdoption(book));
+        }
+
+        /// <summary>
+        /// Make the record describe the recording on disk: the narrator heard and the length
+        /// measured, both locked so a metadata refresh does not put the catalogue's back.
+        /// The book's own facts are kept.
+        /// </summary>
+        /// <response code="200">Adopted; the plan that was applied.</response>
+        /// <response code="404">No such audiobook.</response>
+        /// <response code="409">Not offered for this book, with the reason.</response>
+        [HttpPost("audiobooks/{audiobookId:int}/recording")]
+        public async Task<IActionResult> AdoptRecording(
+            int audiobookId,
+            [FromServices] IAudiobookRepository audiobooks)
+        {
+            var book = await audiobooks.GetByIdAsync(audiobookId);
+            if (book == null)
+            {
+                return NotFound(new { message = "No such audiobook." });
+            }
+
+            var plan = PlanAdoption(book);
+            if (!plan.Offered)
+            {
+                return Conflict(new { message = plan.Reason });
+            }
+
+            var locks = new List<string>();
+            if (plan.Narrators != null)
+            {
+                book.Narrators = [.. plan.Narrators];
+                locks.Add(LockableFields.Narrators);
+            }
+
+            if (plan.RuntimeMinutes != null)
+            {
+                book.Runtime = plan.RuntimeMinutes;
+                locks.Add(LockableFields.Runtime);
+            }
+
+            book.LockedFields = [.. (book.LockedFields ?? []).Union(locks, StringComparer.OrdinalIgnoreCase)];
+            await audiobooks.UpdateAsync(book);
+            logger.LogInformation(
+                "Audiobook {AudiobookId} adopted its recording: narrators {Narrators}, runtime {Runtime} min",
+                audiobookId,
+                plan.Narrators == null ? "(kept)" : string.Join(", ", plan.Narrators),
+                plan.RuntimeMinutes?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "(kept)");
+            return Ok(plan);
+        }
+
+        private static RecordingAdoptionPlan PlanAdoption(Audiobook book) => RecordingAdoption.Plan(
+            book.AudioAuditVerdict,
+            book.AudioAuditHeardNarrator,
+            book.AudioAuditHeard,
+            (book.Files ?? []).Sum(file => file.DurationSeconds ?? 0),
+            book.Runtime);
 
         /// <summary>
         /// Overrule the audit for one book: someone listened and the record is right.

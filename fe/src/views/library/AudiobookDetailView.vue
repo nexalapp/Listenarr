@@ -1162,7 +1162,12 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch, computed, type Component } from 'vue'
 import { useToast } from '@/services/toastService'
-import type { Audiobook as AudiobookType, ChapterHealth, EditionCheck } from '@/types'
+import type {
+  Audiobook as AudiobookType,
+  ChapterHealth,
+  EditionCheck,
+  RecordingAdoptionPlan,
+} from '@/types'
 import { useRoute, useRouter } from 'vue-router'
 import { useLibraryStore } from '@/stores/library'
 import { useConfigurationStore } from '@/stores/configuration'
@@ -2530,6 +2535,43 @@ async function adoptHeardNarrator() {
 const acceptingAudio = ref(false)
 
 /**
+ * Whether the record can take the recording's own narrator and length. The server decides
+ * - the transcript must name the book, end on its credits and not run to two books - so
+ * the page only asks and shows the answer.
+ */
+const recordingAdoption = ref<RecordingAdoptionPlan | null>(null)
+const adoptingRecording = ref(false)
+
+watch(
+  () => [audiobook.value?.id, audiobook.value?.audioAudit, audiobook.value?.runtime] as const,
+  async ([id, verdict]) => {
+    recordingAdoption.value = null
+    if (!id || (verdict !== 'match' && verdict !== 'narrator-mismatch')) return
+    try {
+      recordingAdoption.value = await apiService.getRecordingAdoption(id)
+    } catch {
+      // No offer is shown; nothing else on the page depends on it.
+    }
+  },
+  { immediate: true },
+)
+
+async function adoptRecording() {
+  if (!audiobook.value) return
+  adoptingRecording.value = true
+  const toast = useToast()
+  try {
+    const plan = await apiService.adoptRecording(audiobook.value.id)
+    toast.success('Recording adopted', plan.reason)
+    await loadAudiobook()
+  } catch (err) {
+    toast.error('Not adopted', err instanceof Error ? err.message : String(err))
+  } finally {
+    adoptingRecording.value = false
+  }
+}
+
+/**
  * Say the record is right in spite of the verdict, or take that back.
  *
  * The verdict is kept and still shown; the book simply stops being counted as a
@@ -2576,6 +2618,14 @@ const creditRecommendations = computed(() => {
       })
       break
     case 'narrator-mismatch':
+      if (recordingAdoption.value?.offered) {
+        recs.push({
+          text: `${recordingAdoption.value.reason} Use this when the files are another recording of this book that the catalogue does not list.`,
+          label: 'Adopt this recording',
+          action: adoptRecording,
+          busy: adoptingRecording.value,
+        })
+      }
       recs.push({
         text: `The audio names ${book.audioAuditHeardNarrator} as narrator, not ${(book.narrators || []).join(' / ')}. If the audio is right, put that narrator on the record.`,
         label: `Set narrator to ${book.audioAuditHeardNarrator}`,
@@ -2587,6 +2637,16 @@ const creditRecommendations = computed(() => {
         label: 'Fix match…',
         action: openFixMatchFromAudit,
       })
+      break
+    case 'match':
+      if (recordingAdoption.value?.offered) {
+        recs.push({
+          text: `${recordingAdoption.value.reason} The record's runtime belongs to another edition.`,
+          label: 'Adopt this recording',
+          action: adoptRecording,
+          busy: adoptingRecording.value,
+        })
+      }
       break
     case 'incomplete':
       recs.push({

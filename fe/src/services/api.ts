@@ -17,6 +17,7 @@
  */
 import type {
   SearchResult,
+  RecordingAdoptionPlan,
   ConversionJobUpdate,
   EnhancerStatusView,
   RepairPreviewView,
@@ -2201,6 +2202,18 @@ class ApiService {
    * Overrule the audit for one book, or withdraw that. Pinned to the files as they are
    * now: a recording swapped in later is judged on its own.
    */
+  /** Whether the record can take the recording's narrator and length, and what it would say. */
+  async getRecordingAdoption(audiobookId: number): Promise<RecordingAdoptionPlan> {
+    return this.request<RecordingAdoptionPlan>(`/tagging/audiobooks/${audiobookId}/recording`)
+  }
+
+  /** Make the record describe the recording on disk. Refused with the reason when not offered. */
+  async adoptRecording(audiobookId: number): Promise<RecordingAdoptionPlan> {
+    return this.request<RecordingAdoptionPlan>(`/tagging/audiobooks/${audiobookId}/recording`, {
+      method: 'POST',
+    })
+  }
+
   async setAudioAuditAccepted(
     audiobookId: number,
     accepted: boolean,
