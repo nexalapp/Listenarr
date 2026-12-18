@@ -96,6 +96,21 @@ namespace Listenarr.Tests.Features.Domain.Audiobooks.Audit
         }
 
         [Fact]
+        public void ANarratorTheCreditsSpellOtherwise_IsLeftAlone()
+        {
+            // Girl, Taken: the opening heard "Valarie Falken", the credits say "Valerie Falcon".
+            const string transcript =
+                "Girl Taken, an Ella Dark Mystery Book 2.\n\n[closing]\nThis has been Girl Taken, an Ella Dark Mystery book two. Written by Blake Pierce, narrated by Valerie Falcon.";
+
+            var plan = RecordingAdoption.Plan(AudioAuditVerdict.NarratorMismatch, "Valarie Falken", transcript, 9.7 * 3600, 456);
+
+            Assert.True(plan.Offered);
+            Assert.Null(plan.Narrators);
+            Assert.Equal(582, plan.RuntimeMinutes);
+            Assert.Contains("set the narrator by hand", plan.Reason);
+        }
+
+        [Fact]
         public void HeardNames_SplitsEveryWayReadersArrive()
             => Assert.Equal(
                 ["Alex Perone", "Marissa Parness", "Ray Porter"],

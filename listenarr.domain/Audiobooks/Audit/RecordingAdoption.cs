@@ -48,7 +48,7 @@ namespace Listenarr.Domain.Audiobooks.Audit
     /// and the audio must not run so long it is more than one book or the same one twice.
     /// </para>
     /// </summary>
-    public static class RecordingAdoption
+    public static partial class RecordingAdoption
     {
         /// <summary>
         /// The same line Found on disk draws: no single book measured here ran past 1.03x
@@ -91,13 +91,23 @@ namespace Listenarr.Domain.Audiobooks.Audit
             }
 
             var heard = verdict == AudioAuditVerdict.NarratorMismatch ? HeardNames(heardNarrator) : [];
+            var spelling = "";
+            if (heard.Count > 0 && !ClosingAgrees(AudioEndings.ClosingOf(transcript), heard))
+            {
+                // Whisper spells a name differently at each end of the book - "Valarie
+                // Falken" in the opening, "Valerie Falcon" in the credits - and writing the
+                // wrong one in as fact is worse than leaving the record's.
+                heard = [];
+                spelling = " The closing credits spell the narrator differently, so set the narrator by hand.";
+            }
+
             var newRuntime = runtimeMinutes is not > 0
                 || Math.Abs(measured - runtimeMinutes.Value) > runtimeMinutes.Value * SameLength
                 ? (int?)Math.Round(measured)
                 : null;
             if (heard.Count == 0 && newRuntime == null)
             {
-                return Refuse("The record already describes this recording.");
+                return Refuse("The record already describes this recording." + spelling);
             }
 
             var changes = new List<string>();
@@ -113,7 +123,7 @@ namespace Listenarr.Domain.Audiobooks.Audit
 
             return new(
                 true,
-                $"The recording names this book and ends on its credits. The record will say it is {string.Join(", ", changes)}, and keep that through metadata refreshes.",
+                $"The recording names this book and ends on its credits. The record will say it is {string.Join(", ", changes)}, and keep that through metadata refreshes.{spelling}",
                 heard.Count > 0 ? heard : null,
                 newRuntime);
         }
@@ -125,6 +135,23 @@ namespace Listenarr.Domain.Audiobooks.Audit
                 : [.. heardNarrator
                     .Split([",", "&", " and "], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     .Where(name => name.Length > 2)];
+
+        /// <summary>
+        /// Whether the closing credits, where they name a reader at all, name the one heard.
+        /// Credits that name nobody leave the opening's word standing.
+        /// </summary>
+        private static bool ClosingAgrees(string? closing, IReadOnlyList<string> heard)
+        {
+            if (string.IsNullOrWhiteSpace(closing) || !ReaderCue().IsMatch(closing))
+            {
+                return true;
+            }
+
+            return heard.All(name => closing.Contains(name, StringComparison.OrdinalIgnoreCase));
+        }
+
+        [System.Text.RegularExpressions.GeneratedRegex(@"\b(read|narrated|performed)\s+by\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+        private static partial System.Text.RegularExpressions.Regex ReaderCue();
 
         private static RecordingAdoptionPlan Refuse(string reason) => new(false, reason, null, null);
 
