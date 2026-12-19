@@ -7,6 +7,7 @@
  * by the Free Software Foundation, either version 3 of the License, or
  * (at your option) any later version.
  */
+using Listenarr.Application.Audiobooks.Covers;
 using Listenarr.Application.Audiobooks.Audit;
 using Listenarr.Application.Audiobooks.Authors;
 using Listenarr.Application.Audiobooks.Repair;
@@ -136,6 +137,7 @@ internal static class LibraryRegistrationExtensions
         services.AddScoped<ITagJobRepository, EfTagJobRepository>();
         services.AddScoped<ITagQueueService, TagQueueService>();
         services.AddScoped<IRetagOnEdit, RetagOnEdit>();
+        services.AddScoped<IAbookCoverService, AbookCoverService>();
         services.AddScoped<FfprobeTagReader>();
         services.AddScoped<IAudiobookTagWriter, M4bTagWriter>();
         // The tag table's cache is a singleton because it outlives a request by design:

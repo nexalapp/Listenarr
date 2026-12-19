@@ -163,7 +163,8 @@ namespace Listenarr.Infrastructure.Library.Tagging
                     $"The file is missing: {LogRedaction.SanitizeFilePath(request.SourcePath)}");
             }
 
-            if (request.Tags.Count == 0)
+            var addsCover = !string.IsNullOrWhiteSpace(request.CoverArtPath) && !request.Existing.HasCoverArt;
+            if (request.Tags.Count == 0 && !addsCover)
             {
                 // Nothing to set. Copying a book-sized file to change nothing is pure
                 // cost, and publishing the result would replace a file for no reason.
@@ -423,6 +424,15 @@ namespace Listenarr.Infrastructure.Library.Tagging
                 return TagWriteResult.Fail(
                     TagWriteFailureKind.OutputRejected,
                     "The tagged copy lost its cover art. The original file has been left alone.");
+            }
+
+            if (request.Tags.Count == 0 && !written.HasCoverArt)
+            {
+                // A cover was all this write was for. Without it the copy differs from
+                // the original in nothing worth publishing.
+                return TagWriteResult.Fail(
+                    TagWriteFailureKind.OutputRejected,
+                    "The rewritten copy does not carry the cover it was given. The original file has been left alone.");
             }
 
             if (request.Existing.Duration > TimeSpan.Zero)

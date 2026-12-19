@@ -91,6 +91,27 @@ namespace Listenarr.Infrastructure.Images.Cache
             };
         }
 
+        /// <summary>
+        /// The pictures image hosts redirect to once an upload is gone: imgbox sends a dead
+        /// address to "no_image.jpg" and imgur to "removed.png". Each is an ordinary image at
+        /// an ordinary size, so nothing about the bytes gives it away - only that the
+        /// address asked for is not the one that answered.
+        /// </summary>
+        private static readonly HashSet<string> HostPlaceholderNames = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "no_image.jpg",
+            "removed.png",
+        };
+
+        /// <summary>Whether a download was redirected to a host's "this image is gone" picture.</summary>
+        public static bool IsHostPlaceholder(string requestedUrl, Uri finalUri)
+        {
+            var name = Path.GetFileName(finalUri.AbsolutePath);
+            return HostPlaceholderNames.Contains(name)
+                && !(Uri.TryCreate(requestedUrl, UriKind.Absolute, out var requested)
+                    && string.Equals(Path.GetFileName(requested.AbsolutePath), name, StringComparison.OrdinalIgnoreCase));
+        }
+
         public static bool IsPlaceholderImage(byte[] data, string? mediaType, ILogger logger)
         {
             if (data == null || data.Length == 0) return true;

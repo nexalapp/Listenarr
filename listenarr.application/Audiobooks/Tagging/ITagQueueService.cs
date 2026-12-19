@@ -89,6 +89,16 @@ namespace Listenarr.Application.Audiobooks.Tagging
             CancellationToken cancellationToken = default);
 
         /// <summary>
+        /// Queue putting the book's cover into those of its M4B files that carry none.
+        /// No tag is changed and a file that already has art is not touched. The same
+        /// one-write-per-book rule as a tag write, through the same publication path.
+        /// </summary>
+        Task<TagEnqueueResult> EnqueueCoverAsync(
+            int audiobookId,
+            TagTrigger trigger,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
         /// Queue an audio audit for a book. Its own deduplication key, because it writes
         /// nothing and may wait beside a tag write for the same book.
         /// </summary>

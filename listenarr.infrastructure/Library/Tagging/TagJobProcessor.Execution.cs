@@ -140,9 +140,21 @@ namespace Listenarr.Infrastructure.Library.Tagging
                 .ResolveFromConfig("tagging");
             Directory.CreateDirectory(scratchDirectory);
 
-            var coverArtPath = settings.EmbedCoverArtInTags
+            // A cover write is asked for by name, so it does not wait on the setting that
+            // governs covers riding along with tag changes.
+            var coverOnly = job.Kind == TagJobKind.Cover;
+            var coverArtPath = settings.EmbedCoverArtInTags || coverOnly
                 ? await ResolveCoverArtAsync(audiobook, services)
                 : null;
+
+            if (coverOnly && coverArtPath == null)
+            {
+                return filesWritten > 0
+                    ? ExecutionOutcome.Succeeded(tagsWritten, filesWritten, audiobook.Title)
+                    : ExecutionOutcome.Failed(
+                        TagWriteFailureKind.SourceUnreadable,
+                        "This book has no cached JPEG or PNG cover to put into its files.");
+            }
 
             for (var index = 0; index < files.Count; index++)
             {
@@ -180,19 +192,31 @@ namespace Listenarr.Infrastructure.Library.Tagging
                     return ExecutionOutcome.Failed(TagWriteFailureKind.SourceUnreadable, ex.Message);
                 }
 
+                if (coverOnly && existing.HasCoverArt)
+                {
+                    // The file's own art may be the better one, and nothing here can tell.
+                    logger.LogInformation(
+                        "Cover write {JobId}: {Path} already carries cover art",
+                        job.Id,
+                        LogRedaction.SanitizeFilePath(fullPath));
+                    continue;
+                }
+
                 var metadata = AudiobookTagMetadata.Create(
                     audiobook,
                     existing.Tags,
                     seriesPositionStyles);
-                var plan = planner.Plan(
-                    metadata,
-                    mappings,
-                    existing.Tags,
-                    selection,
-                    overrides,
-                    TagLocks.Of(file));
+                var plan = coverOnly
+                    ? TagPlan.Empty
+                    : planner.Plan(
+                        metadata,
+                        mappings,
+                        existing.Tags,
+                        selection,
+                        overrides,
+                        TagLocks.Of(file));
 
-                if (!plan.HasChanges)
+                if (!coverOnly && !plan.HasChanges)
                 {
                     // Nothing to write, so nothing is rewritten and nothing is touched.
                     // This is the ordinary outcome of a second run, and it is what makes

@@ -95,6 +95,74 @@ namespace Listenarr.Application.Audiobooks.Tagging
             await BroadcastAsync(stored, cancellationToken);
             return new TagEnqueueResult(TagEnqueueOutcome.Queued, stored.Id);
         }
+        public async Task<TagEnqueueResult> EnqueueCoverAsync(
+            int audiobookId,
+            TagTrigger trigger,
+            CancellationToken cancellationToken = default)
+        {
+            var audiobook = await audiobookRepository.GetByIdAsync(audiobookId);
+            if (audiobook == null)
+            {
+                return new TagEnqueueResult(TagEnqueueOutcome.NotFound, Reason: "That audiobook no longer exists.");
+            }
+
+            if (string.IsNullOrWhiteSpace(audiobook.ImageUrl) && string.IsNullOrWhiteSpace(audiobook.Asin))
+            {
+                return new TagEnqueueResult(
+                    TagEnqueueOutcome.NothingToTag,
+                    Reason: "This book has no cover to put into its files.");
+            }
+
+            var files = (audiobook.Files ?? []).Where(file => TaggableFile.IsTaggable(file.Path)).Select(file => file.Id).ToList();
+            if (files.Count == 0)
+            {
+                return new TagEnqueueResult(
+                    TagEnqueueOutcome.NothingToTag,
+                    Reason: "This book has no M4B files to put a cover into.");
+            }
+
+            if (!await tagWriter.IsAvailableAsync(cancellationToken))
+            {
+                return new TagEnqueueResult(
+                    TagEnqueueOutcome.WriterUnavailable,
+                    Reason: "No ffmpeg is installed, so a written file could not be checked.");
+            }
+
+            var existing = await repository.GetActiveForAudiobookAsync(audiobookId, cancellationToken);
+            if (existing != null)
+            {
+                return new TagEnqueueResult(
+                    TagEnqueueOutcome.AlreadyQueued,
+                    existing.Id,
+                    "This book already has a write queued.");
+            }
+
+            var job = new TagJob
+            {
+                AudiobookId = audiobookId,
+                Trigger = trigger,
+                Kind = TagJobKind.Cover,
+                FileCount = files.Count,
+                ActiveDeduplicationKey = TagJob.BuildDeduplicationKey(audiobookId),
+                EnqueuedAt = timeProvider.GetUtcNow().UtcDateTime
+            };
+
+            var stored = await repository.AddAsync(job, cancellationToken);
+            if (stored == null)
+            {
+                return new TagEnqueueResult(TagEnqueueOutcome.AlreadyQueued, Reason: "This book already has a write queued.");
+            }
+
+            logger.LogInformation(
+                "Queued cover write {JobId} for audiobook {AudiobookId} ({FileCount} file(s))",
+                stored.Id,
+                audiobookId,
+                files.Count);
+
+            await BroadcastAsync(stored, cancellationToken);
+            return new TagEnqueueResult(TagEnqueueOutcome.Queued, stored.Id);
+        }
+
         public async Task<TagEnqueueResult> EnqueueAudioAuditAsync(
             int audiobookId,
             TagTrigger trigger,
