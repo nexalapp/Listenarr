@@ -69,6 +69,12 @@ namespace Listenarr.Application.Search.AbookLink
         /// <summary>Audible ASIN, when the post links one. The strongest match key available.</summary>
         public string? Asin { get; set; }
 
+        /// <summary>
+        /// The cover the poster put at the head of the post, as they linked it, or null when
+        /// the post shows none. The only cover there is for a book no catalogue carries.
+        /// </summary>
+        public string? CoverUrl { get; set; }
+
         // --- quality ---
         public string? Format { get; set; }
         public int? FileCount { get; set; }

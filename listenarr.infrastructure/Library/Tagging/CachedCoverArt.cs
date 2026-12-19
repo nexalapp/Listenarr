@@ -31,7 +31,9 @@ namespace Listenarr.Infrastructure.Library.Tagging
         /// </summary>
         public static async Task<string?> ResolveAsync(Audiobook audiobook, IServiceProvider services)
         {
-            var identifier = audiobook.Asin;
+            var identifier = string.IsNullOrWhiteSpace(audiobook.Asin)
+                ? LibraryImageKey(audiobook.ImageUrl)
+                : audiobook.Asin;
             if (string.IsNullOrWhiteSpace(identifier))
             {
                 return null;
@@ -49,6 +51,26 @@ namespace Listenarr.Infrastructure.Library.Tagging
 
             // An SVG placeholder is not cover art, and the mov muxer cannot carry it.
             return IsEmbeddableImage(absolute) && File.Exists(absolute) ? absolute : null;
+        }
+
+        /// <summary>
+        /// The cache key of a book without an ASIN, whose record points at its stored cover
+        /// ("/config/cache/images/library/img-abook-42309.jpg") rather than naming it by a
+        /// key. Null for anything that is not a picture in the library store - an address
+        /// on the web is not something to embed unfetched.
+        /// </summary>
+        internal static string? LibraryImageKey(string? imageUrl)
+        {
+            if (string.IsNullOrWhiteSpace(imageUrl)
+                || Uri.TryCreate(imageUrl, UriKind.Absolute, out var absolute) && absolute.Scheme != Uri.UriSchemeFile)
+            {
+                return null;
+            }
+
+            var normalized = imageUrl.Replace('\\', '/');
+            return normalized.Contains("/cache/images/library/", StringComparison.OrdinalIgnoreCase)
+                ? Path.GetFileNameWithoutExtension(normalized)
+                : null;
         }
 
         /// <summary>The image types the mov muxer can carry as an attached picture.</summary>

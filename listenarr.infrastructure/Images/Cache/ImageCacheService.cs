@@ -228,6 +228,15 @@ namespace Listenarr.Infrastructure.Images.Cache
                 var finalUri = download.FinalUri;
                 response.EnsureSuccessStatusCode();
 
+                if (ImageCacheContentValidator.IsHostPlaceholder(imageUrl, finalUri))
+                {
+                    _logger.LogInformation(
+                        "Skipping {Url} for {Identifier}: the host no longer has the image",
+                        LogRedaction.SanitizeText(imageUrl),
+                        LogRedaction.SanitizeText(identifier));
+                    return null;
+                }
+
                 var mediaType = response.Content.Headers.ContentType?.MediaType;
                 if (!ImageCacheContentValidator.IsAllowedDownloadedImageContent(mediaType, finalUri))
                 {

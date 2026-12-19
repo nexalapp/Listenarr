@@ -505,6 +505,51 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Tagging
             Assert.False(await BuildWriter(ffprobePath: null, useDefaultProbe: false).IsAvailableAsync());
         }
 
+        private async Task<string> WriteCoverAsync()
+        {
+            Directory.CreateDirectory(_workingDirectory);
+            var path = Path.Combine(_workingDirectory, "cover.jpg");
+            await RunFfmpegAsync("-f", "lavfi", "-i", "color=c=blue:s=64x64:d=1", "-frames:v", "1", path);
+            return path;
+        }
+
+        [EncoderFact]
+        public async Task WriteAsync_ACoverAlone_IsAddedAndNothingElseChanges()
+        {
+            // A book whose files carry no art and whose tags are already right: the
+            // cover is the whole of the write, and the chapters and tags must come
+            // through it byte for byte.
+            var source = await WriteBookAsync(chapters: 3, seconds: 6, extraMetadataDocument: "title=Drive\n");
+            var cover = await WriteCoverAsync();
+            var writer = BuildWriter();
+            var existing = await writer.ReadAsync(source);
+            Assert.False(existing.HasCoverArt);
+
+            var result = await writer.WriteAsync(new TagWriteRequest(source, OutputPath, Tags(), existing, cover));
+
+            Assert.True(result.Success, result.Message);
+            var written = await writer.ReadAsync(OutputPath);
+            Assert.True(written.HasCoverArt);
+            Assert.Equal("Drive", written.Tags["title"]);
+            Assert.Equal(ChplAtom(await File.ReadAllBytesAsync(source)), ChplAtom(await File.ReadAllBytesAsync(OutputPath)));
+            Assert.Equal(["Chapter 1", "Chapter 2", "Chapter 3"], await ChapterTitlesAsync(OutputPath));
+        }
+
+        [EncoderFact]
+        public async Task WriteAsync_ACoverAlone_LeavesAFileThatHasArtUntouched()
+        {
+            // The file's own art may be the better one, and nothing here can tell.
+            var source = await WriteBookAsync(coverArt: true);
+            var cover = await WriteCoverAsync();
+            var writer = BuildWriter();
+
+            var result = await writer.WriteAsync(
+                new TagWriteRequest(source, OutputPath, Tags(), await writer.ReadAsync(source), cover));
+
+            Assert.True(result.Success, result.Message);
+            Assert.False(File.Exists(OutputPath));
+        }
+
         [EncoderFact]
         public async Task WriteAsync_WithNothingToSet_TouchesNothing()
         {

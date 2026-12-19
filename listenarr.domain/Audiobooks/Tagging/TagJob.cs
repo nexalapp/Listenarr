@@ -63,7 +63,14 @@ namespace Listenarr.Domain.Audiobooks.Tagging
         /// Decode a couple of minutes of the book and judge what the recording sounds
         /// like — hiss, muffle, codec damage. Writes nothing to the file.
         /// </summary>
-        Probe
+        Probe,
+
+        /// <summary>
+        /// Put the book's cover into each of its files that carries none, and change
+        /// nothing else. A file that already has art keeps it. Stored by name in a
+        /// 16-character column, so it is appended, never renamed.
+        /// </summary>
+        Cover
     }
 
     public enum TagTrigger

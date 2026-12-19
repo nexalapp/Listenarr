@@ -838,6 +838,17 @@ const TAG_KIND_LABELS: Record<
     client: 'Transcript',
     phases: { None: 'Waiting', Reading: 'Hunting for the credits, out to five minutes' },
   },
+  Cover: {
+    action: 'Embed cover',
+    client: 'Cover art',
+    phases: {
+      None: 'Waiting',
+      Reading: 'Reading the file',
+      Writing: 'Adding the cover',
+      Verifying: 'Verifying',
+      Publishing: 'Publishing',
+    },
+  },
   Probe: {
     action: 'Probe audio quality',
     client: 'Audio quality',

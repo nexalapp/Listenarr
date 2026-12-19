@@ -109,7 +109,7 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
                         && (job.NextAttemptAt == null || job.NextAttemptAt <= now)
                         && (job.LeaseExpiresAt == null || job.LeaseExpiresAt <= now))
                     .OrderBy(job =>
-                        job.Kind == TagJobKind.Tags || job.Kind == TagJobKind.Chapters ? 0
+                        job.Kind == TagJobKind.Tags || job.Kind == TagJobKind.Chapters || job.Kind == TagJobKind.Cover ? 0
                         : job.Trigger == TagTrigger.Manual ? 1
                         : 2)
                     .ThenBy(job => job.EnqueuedAt)

@@ -222,8 +222,12 @@ namespace Listenarr.Infrastructure.Search.AbookLink
         internal static string DiscussionPath(int topicId) =>
             $"api/discussions/{topicId.ToString(CultureInfo.InvariantCulture)}?include=firstPost";
 
-        internal static AbookPost Parse(FlarumDiscussion discussion) =>
-            AbookPostParser.Parse(FlarumPostHtml.ToText(discussion.ContentHtml), discussion.Title);
+        internal static AbookPost Parse(FlarumDiscussion discussion)
+        {
+            var post = AbookPostParser.Parse(FlarumPostHtml.ToText(discussion.ContentHtml), discussion.Title);
+            post.CoverUrl = AbookPostCover.Find(discussion.ContentHtml);
+            return post;
+        }
 
         /// <summary>
         /// When the release was last put up: the later of the post and its last edit.
@@ -408,10 +412,13 @@ namespace Listenarr.Infrastructure.Search.AbookLink
             return postedAt;
         }
 
-        private static AbookPost Parse(string? html) =>
-            AbookPostParser.Parse(
-                AbookPostHtml.ToText(AbookPostHtml.FirstPost(html)),
-                TopicTitleOf(html));
+        private static AbookPost Parse(string? html)
+        {
+            var firstPost = AbookPostHtml.FirstPost(html);
+            var post = AbookPostParser.Parse(AbookPostHtml.ToText(firstPost), TopicTitleOf(html));
+            post.CoverUrl = AbookPostCover.Find(firstPost);
+            return post;
+        }
 
         private static string? TopicTitleOf(string? body)
         {
