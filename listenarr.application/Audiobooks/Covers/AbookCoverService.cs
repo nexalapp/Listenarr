@@ -196,7 +196,23 @@ namespace Listenarr.Application.Audiobooks.Covers
             string? stored = null;
             foreach (var source in AbookPostCover.Sources(coverUrl))
             {
-                stored = await images.MoveToLibraryStorageAsync(key, source);
+                try
+                {
+                    stored = await images.MoveToLibraryStorageAsync(key, source);
+                }
+                catch (Exception ex) when (
+                    ex is HttpRequestException
+                    || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+                {
+                    // A host that does not answer is this book's problem, not the run's.
+                    logger.LogInformation(
+                        "Cover for audiobook {AudiobookId} could not be fetched from {Url}: {Reason}",
+                        book.Id,
+                        source,
+                        ex.Message);
+                    stored = null;
+                }
+
                 if (!string.IsNullOrWhiteSpace(stored))
                 {
                     break;

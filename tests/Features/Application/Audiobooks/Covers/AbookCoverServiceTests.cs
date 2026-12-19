@@ -149,6 +149,21 @@ public sealed class AbookCoverServiceTests : BaseTests
     }
 
     [Fact]
+    public async Task AHostThatTimesOutCostsOnlyThatBook()
+    {
+        // Measured 2026-12-19: one host held the request for the HttpClient's full sixty
+        // seconds and the timeout ended the whole run.
+        Library(Book());
+        Posts(Post());
+        _images.Setup(i => i.MoveToLibraryStorageAsync(It.IsAny<string>(), It.IsAny<string?>()))
+            .ThrowsAsync(new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout"));
+
+        var result = Assert.Single(await Service().FillAsync(null, apply: true, limit: 10));
+
+        Assert.Equal(AbookCoverOutcome.Unreachable, result.Outcome);
+    }
+
+    [Fact]
     public async Task APreviewStoresNothing()
     {
         Library(Book());
