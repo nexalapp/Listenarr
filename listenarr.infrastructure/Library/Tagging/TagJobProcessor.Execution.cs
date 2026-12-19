@@ -216,7 +216,15 @@ namespace Listenarr.Infrastructure.Library.Tagging
                         overrides,
                         TagLocks.Of(file));
 
-                if (!coverOnly && !plan.HasChanges)
+                // The one exception to "a picture alone does not cause a rewrite": a file
+                // that has only just arrived. Bringing it in is when its cover belongs in
+                // it, the rewrite is of a file nobody has listened to yet, and a book
+                // imported with correct tags would otherwise never get one.
+                var arriving = job.Trigger != TagTrigger.Manual
+                    && (services.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow().UtcDateTime - file.CreatedAt < ArrivingFileWindow;
+                var coverForArrival = arriving && !existing.HasCoverArt && coverArtPath != null;
+
+                if (!coverOnly && !plan.HasChanges && !coverForArrival)
                 {
                     // Nothing to write, so nothing is rewritten and nothing is touched.
                     // This is the ordinary outcome of a second run, and it is what makes
@@ -232,9 +240,9 @@ namespace Listenarr.Infrastructure.Library.Tagging
                 // Only fill an empty cover; replacing existing art is never automatic,
                 // because the file's own art may be the better one and nothing here can
                 // tell. It rides along with a tag change rather than causing one: a file
-                // whose tags are already correct is not rewritten at all, cover or no
-                // cover, because rewriting several hundred megabytes for a picture
-                // nothing asked about is not a decision to make on a book's behalf.
+                // already in the library whose tags are correct is not rewritten for a
+                // picture nothing asked about. A file just arriving is the exception above;
+                // a cover write (TagJobKind.Cover) is how one is asked for.
                 var cover = existing.HasCoverArt ? null : coverArtPath;
 
                 var scratchPath = Path.Combine(
@@ -433,6 +441,9 @@ namespace Listenarr.Infrastructure.Library.Tagging
                 logger.LogDebug(ex, "Could not record progress for tag write {JobId}", jobId);
             }
         }
+
+        /// <summary>How recently a file must have been registered to count as arriving.</summary>
+        private static readonly TimeSpan ArrivingFileWindow = TimeSpan.FromDays(1);
 
         /// <summary>
         /// A local copy of the book's cover, if one is cached, for embedding into a file
