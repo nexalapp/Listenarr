@@ -115,6 +115,27 @@ public sealed class AbookCoverServiceTests : BaseTests
         _images.Verify(i => i.MoveToLibraryStorageAsync(It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
     }
 
+    [Theory]
+    [InlineData("00", "11", AbookCoverOutcome.NotFound)]
+    [InlineData("03", "3", AbookCoverOutcome.Found)]
+    [InlineData(null, "11", AbookCoverOutcome.Found)]
+    [InlineData("01", null, AbookCoverOutcome.Found)]
+    public async Task APostFromElsewhereInTheSeriesIsNotThisBook(string? postPosition, string? bookPosition, AbookCoverOutcome expected)
+    {
+        // Measured 2026-12-19: Goodkind's "Confessor" (Sword of Truth 11) matched a post
+        // whose own text said "Title: Confessor" and which was Sword of Truth 00.
+        var book = Book();
+        book.SeriesNumber = bookPosition;
+        Library(book);
+        var post = Post();
+        post.Post.SeriesPosition = postPosition;
+        Posts(post);
+
+        var result = Assert.Single(await Service().FillAsync(null, apply: false, limit: 10));
+
+        Assert.Equal(expected, result.Outcome);
+    }
+
     [Fact]
     public async Task APostWithoutACoverIsPassedOverForOneWithIt()
     {

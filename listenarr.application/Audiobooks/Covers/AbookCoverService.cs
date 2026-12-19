@@ -246,6 +246,14 @@ namespace Listenarr.Application.Audiobooks.Covers
                 return false;
             }
 
+            // A title can be shared across a series: "Confessor" is Sword of Truth 11, and
+            // a post whose own text says "Title: Confessor" was Sword of Truth 00, The First
+            // Confessor. Where both say where in the series they stand, they must agree.
+            if (PositionsDisagree(post.SeriesPosition, book.SeriesNumber))
+            {
+                return false;
+            }
+
             return SuggestionReleaseMatch.AbookPostMatches(
                 string.IsNullOrWhiteSpace(book.Asin) ? null : post.Asin,
                 post.Title,
@@ -257,5 +265,10 @@ namespace Listenarr.Application.Audiobooks.Covers
                 post.SeriesPosition,
                 book.SeriesNumber);
         }
+
+        private static bool PositionsDisagree(string? postPosition, string? bookPosition) =>
+            decimal.TryParse(postPosition, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var post)
+            && decimal.TryParse(bookPosition, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var book)
+            && post != book;
     }
 }
