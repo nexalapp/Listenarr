@@ -148,7 +148,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Conversion
         {
             Directory.CreateDirectory(Book);
             File.WriteAllBytes(Path.Combine(Book, "back.jpg"), Jpeg(5000));
-            File.WriteAllBytes(Path.Combine(Book, "folder.jpg"), Jpeg(10));
+            File.WriteAllBytes(Path.Combine(Book, "folder.jpg"), Jpeg(2000));
             File.WriteAllText(Path.Combine(Book, "notes.txt"), "not an image");
             var audiobook = new AudiobookBuilder().WithBasePath(Book).Build();
 
@@ -162,7 +162,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Conversion
             // whole encode with "Invalid argument".
             Directory.CreateDirectory(Book);
             File.WriteAllBytes(Path.Combine(Book, "cover.jpg"), WebP(5000));
-            File.WriteAllBytes(Path.Combine(Book, "scan.jpg"), Jpeg(100));
+            File.WriteAllBytes(Path.Combine(Book, "scan.jpg"), Jpeg(2000));
             var audiobook = new AudiobookBuilder().WithBasePath(Book).Build();
 
             Assert.Equal(Path.Combine(Book, "scan.jpg"), ConversionJobProcessor.FindFolderCover(audiobook, []));
@@ -173,6 +173,16 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Conversion
         {
             Directory.CreateDirectory(Book);
             File.WriteAllBytes(Path.Combine(Book, "cover.jpg"), WebP(5000));
+            var audiobook = new AudiobookBuilder().WithBasePath(Book).Build();
+
+            Assert.Null(ConversionJobProcessor.FindFolderCover(audiobook, []));
+        }
+
+        [Fact]
+        public void TheFolderCover_SkipsAStubThatOnlyStartsLikeAJpeg()
+        {
+            Directory.CreateDirectory(Book);
+            File.WriteAllBytes(Path.Combine(Book, "bd9loverun.jpg"), Jpeg(39));
             var audiobook = new AudiobookBuilder().WithBasePath(Book).Build();
 
             Assert.Null(ConversionJobProcessor.FindFolderCover(audiobook, []));

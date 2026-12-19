@@ -79,7 +79,26 @@ namespace Listenarr.Infrastructure.Library.Tagging
         /// one in, fails the whole encode with "Invalid argument" - which is how ten books,
         /// nine of them one series, could never be converted.
         /// </summary>
-        public static bool HasEmbeddableBytes(string path) => SniffImageExtension(path) != null;
+        public static bool HasEmbeddableBytes(string path)
+        {
+            try
+            {
+                // A 39-byte "cover" that starts like a JPEG (Lover Unleashed) is a stub, not
+                // a picture, and fails the encode just the same.
+                return new FileInfo(path).Length >= MinimumCoverBytes && SniffImageExtension(path) != null;
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Anything smaller cannot hold a cover worth showing.</summary>
+        public const int MinimumCoverBytes = 64;
 
         /// <summary>".jpg" or ".png" for a file that starts like one, otherwise null.</summary>
         public static string? SniffImageExtension(string path)

@@ -168,6 +168,32 @@ namespace Listenarr.Infrastructure.Ffmpeg.Conversion
                         cancellationToken);
                 }
 
+                if (run.ExitCode != 0 && !string.IsNullOrWhiteSpace(request.CoverArtPath))
+                {
+                    // A picture the mov muxer will not take fails the whole encode with
+                    // "Invalid argument", and a book is worth more than its cover. Once
+                    // without it; the tag write can still embed a good one later.
+                    logger.LogWarning(
+                        "The encode failed with a cover ({Exit}); trying once more without it",
+                        DescribeExit(run.ExitCode));
+
+                    var sources = normalisedPaths.Count == request.Plan.OrderedSources.Count
+                        ? request.Plan with
+                        {
+                            OrderedSources = request.Plan.OrderedSources
+                                .Select((source, index) => source with { FullPath = normalisedPaths[index] })
+                                .ToList()
+                        }
+                        : request.Plan;
+
+                    run = await RunEncoderAsync(
+                        ffmpegPath,
+                        FfmpegCommandBuilder.BuildArguments(sources, metadataPath, request.ScratchOutputPath, coverArtPath: null),
+                        request.Plan.TotalDuration,
+                        progress,
+                        cancellationToken);
+                }
+
                 if (run.ExitCode != 0)
                 {
                     return ConversionResult.Fail(

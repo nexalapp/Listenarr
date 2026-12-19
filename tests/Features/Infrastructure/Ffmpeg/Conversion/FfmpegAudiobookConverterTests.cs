@@ -182,6 +182,20 @@ namespace Listenarr.Tests.Features.Infrastructure.Ffmpeg.Conversion
             Assert.Empty(Directory.EnumerateFiles(_workingDirectory, "*.flac"));
         }
 
+        [EncoderFact]
+        public async Task ConvertAsync_ACoverTheMuxerRefuses_IsDroppedRatherThanFailingTheBook()
+        {
+            var source = await WriteSourceMp3Async("Chapter 1.mp3", 2);
+            var stub = Path.Combine(_workingDirectory, "stub.jpg");
+            await File.WriteAllBytesAsync(stub, [0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 0, 0]);
+            var plan = ConversionPlanner.BuildPlan([Source(source, 2)], StringComparer.Ordinal);
+
+            var result = await BuildConverter().ConvertAsync(
+                new ConversionRequest(plan, OutputPath, Tags(("title", "Test Book")), CoverArtPath: stub));
+
+            Assert.True(result.Success, result.Message);
+        }
+
         [Fact]
         public void DurationTolerance_GrowsWithTheBook_ButNeverBelowTwoSeconds()
         {
