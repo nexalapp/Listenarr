@@ -33,6 +33,7 @@ namespace Listenarr.Application.Audiobooks.Renaming
         private readonly IFilesystemMutationCoordinator _filesystemMutationCoordinator;
         private readonly IFileSystem _fileSystem;
         private readonly ILogger<RenameService> _logger;
+        private readonly IMediaServerRefreshQueue? _mediaServerRefresh;
         private readonly IRootFolderService? _rootFolderService;
         private readonly IFileSystemSemanticsResolver _semanticsResolver;
         private readonly IHistoryRepository? _historyRepository;
@@ -57,8 +58,10 @@ namespace Listenarr.Application.Audiobooks.Renaming
             ILibraryDirectoryOwnershipStore directoryOwnershipStore,
             IFileRenameCommitStore fileRenameCommitStore,
             IRootFolderService? rootFolderService = null,
-            IHistoryRepository? historyRepository = null)
+            IHistoryRepository? historyRepository = null,
+            IMediaServerRefreshQueue? mediaServerRefresh = null)
         {
+            _mediaServerRefresh = mediaServerRefresh;
             _configService = configService;
             _fileNamingService = fileNamingService;
             _fileMover = fileMover;
@@ -392,6 +395,14 @@ namespace Listenarr.Application.Audiobooks.Renaming
                     }
 
                     await AddHistoryAsync(audiobook, result);
+
+                    // Plex keeps an album under its old folder until it scans there.
+                    _mediaServerRefresh?.Request(
+                        audiobook.Id,
+                        result.RenamedFiles
+                            .Select(renamed => Path.GetDirectoryName(renamed.PreviousPath))
+                            .Where(folder => !string.IsNullOrWhiteSpace(folder))
+                            .Select(folder => folder!));
                 }
 
                 return result;

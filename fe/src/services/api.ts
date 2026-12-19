@@ -20,6 +20,7 @@ import type {
   RecordingAdoptionPlan,
   ConversionJobUpdate,
   EnhancerStatusView,
+  MediaServerConnectionResult,
   RepairPreviewView,
   BulkConversionResponse,
   LibraryTagTable,
@@ -2157,6 +2158,14 @@ class ApiService {
   }
 
   /** Download and install the enhancement model (~4 GB, once). Poll the status after. */
+  /** Try a Plex address and token. An empty or redacted token tests the saved one. */
+  async testMediaServer(serverUrl: string, token: string): Promise<MediaServerConnectionResult> {
+    return this.request('/media-server/test', {
+      method: 'POST',
+      body: JSON.stringify({ serverUrl, token }),
+    })
+  }
+
   async provisionEnhancer(): Promise<EnhancerStatusView> {
     return this.request('/repair/enhancer/provision', { method: 'POST' })
   }

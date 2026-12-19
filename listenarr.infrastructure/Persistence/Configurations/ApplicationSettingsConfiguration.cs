@@ -138,6 +138,8 @@ namespace Listenarr.Infrastructure.Persistence.Configurations
             builder.Property(e => e.PrepareReleasesEnabled).HasDefaultValue(true);
             builder.Property(e => e.PrepareReleasesMayUseMeteredIndexes).HasDefaultValue(false);
             builder.Property(e => e.NzbKingEnabled).HasDefaultValue(true);
+            builder.Property(e => e.PlexServerUrl).HasMaxLength(512).HasDefaultValue(string.Empty);
+            builder.Property(e => e.PlexToken).HasMaxLength(256).HasDefaultValue(string.Empty);
 
             // Tag mappings stored as JSON. Null is meaningful and is preserved: a row
             // written before this feature existed has no mapping, and that has to read

@@ -102,6 +102,10 @@ namespace Listenarr.Infrastructure.Library.Conversion
 
                     await NotifyAsync(services, outcome, job);
                     await QueuePostConversionWorkAsync(job, services);
+
+                    // The MP3s Plex knew are gone and an M4B with the record's tags is in
+                    // their place: Plex has to scan the folder and re-read the album.
+                    services.GetService<IMediaServerRefreshQueue>()?.Request(job.AudiobookId);
                 }
                 else
                 {

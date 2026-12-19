@@ -15,6 +15,12 @@ public partial class ScanJobProcessor
     {
         await NotifyAvailableAsync(audiobook, created);
         await QueuePostImportWorkAsync(audiobook, cancellationToken);
+        if (created > 0)
+        {
+            // New files: an import, or a move's files registered at their destination.
+            using var refreshScope = _scopeFactory.CreateScope();
+            refreshScope.ServiceProvider.GetService<IMediaServerRefreshQueue>()?.Request(audiobook.Id);
+        }
         try
         {
             if (_audiobookUpdatePublisher != null)

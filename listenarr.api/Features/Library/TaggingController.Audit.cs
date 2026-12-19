@@ -76,7 +76,8 @@ namespace Listenarr.Api.Features.Library
         [HttpPost("audiobooks/{audiobookId:int}/recording")]
         public async Task<IActionResult> AdoptRecording(
             int audiobookId,
-            [FromServices] IAudiobookRepository audiobooks)
+            [FromServices] IAudiobookRepository audiobooks,
+            [FromServices] IRetagOnEdit? retag = null)
         {
             var book = await audiobooks.GetByIdAsync(audiobookId);
             if (book == null)
@@ -90,6 +91,7 @@ namespace Listenarr.Api.Features.Library
                 return Conflict(new { message = plan.Reason });
             }
 
+            var taggedBefore = TaggedFields.Fingerprint(book);
             var locks = new List<string>();
             if (plan.Narrators != null)
             {
@@ -105,6 +107,17 @@ namespace Listenarr.Api.Features.Library
 
             book.LockedFields = [.. (book.LockedFields ?? []).Union(locks, StringComparer.OrdinalIgnoreCase)];
             await audiobooks.UpdateAsync(book);
+            if (retag != null)
+            {
+                // The narrator is written into the composer tag, so the file has to follow.
+                await retag.QueueIfChangedAsync(
+                    audiobookId,
+                    taggedBefore,
+                    TaggedFields.Fingerprint(book),
+                    "recording adopted",
+                    CancellationToken.None);
+            }
+
             logger.LogInformation(
                 "Audiobook {AudiobookId} adopted its recording: narrators {Narrators}, runtime {Runtime} min",
                 audiobookId,

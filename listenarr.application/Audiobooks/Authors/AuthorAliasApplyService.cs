@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Application.Audiobooks.Tagging;
 using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Application.Audiobooks.Authors
@@ -30,7 +31,8 @@ namespace Listenarr.Application.Audiobooks.Authors
     public sealed class AuthorAliasApplyService(
         IAudiobookRepository audiobookRepository,
         IConfigurationService configurationService,
-        ILogger<AuthorAliasApplyService> logger)
+        ILogger<AuthorAliasApplyService> logger,
+        IRetagOnEdit? retag = null)
     {
         public async Task<AuthorAliasApplyResult> ApplyAsync(CancellationToken cancellationToken = default)
         {
@@ -49,9 +51,20 @@ namespace Listenarr.Application.Audiobooks.Authors
                     continue;
                 }
 
+                var taggedBefore = TaggedFields.Fingerprint(audiobook);
                 audiobook.Authors = authors;
                 audiobook.Narrators = narrators;
                 await audiobookRepository.UpdateAsync(audiobook);
+                if (retag != null)
+                {
+                    await retag.QueueIfChangedAsync(
+                        audiobook.Id,
+                        taggedBefore,
+                        TaggedFields.Fingerprint(audiobook),
+                        "author alias applied",
+                        cancellationToken);
+                }
+
                 changed++;
             }
 

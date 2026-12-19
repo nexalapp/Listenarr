@@ -31,6 +31,7 @@
         @update:settings="onUpdate"
       />
       <MetadataTagsSection :settings="form.settings.value" @update:settings="onUpdate" />
+      <MediaServerSection :settings="form.settings.value" @update:settings="onUpdate" />
     </div>
   </SettingsPageShell>
 </template>
@@ -41,6 +42,7 @@ import { PhWaveform } from '@phosphor-icons/vue'
 import SettingsPageShell from '@/views/settings/SettingsPageShell.vue'
 import FileManagementSection from '@/components/settings/FileManagementSection.vue'
 import MetadataTagsSection from '@/components/settings/MetadataTagsSection.vue'
+import MediaServerSection from '@/components/settings/MediaServerSection.vue'
 import { useApplicationSettingsForm } from '@/composables/useApplicationSettingsForm'
 import type { ApplicationSettings } from '@/types'
 

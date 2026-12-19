@@ -135,6 +135,7 @@ internal static class LibraryRegistrationExtensions
         services.AddScoped<IAudiobookConverter, FfmpegAudiobookConverter>();
         services.AddScoped<ITagJobRepository, EfTagJobRepository>();
         services.AddScoped<ITagQueueService, TagQueueService>();
+        services.AddScoped<IRetagOnEdit, RetagOnEdit>();
         services.AddScoped<FfprobeTagReader>();
         services.AddScoped<IAudiobookTagWriter, M4bTagWriter>();
         // The tag table's cache is a singleton because it outlives a request by design:

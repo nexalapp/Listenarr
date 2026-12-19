@@ -8,7 +8,9 @@
  * (at your option) any later version.
  */
 
+using Listenarr.Infrastructure.Notifications.MediaServers;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Listenarr.Infrastructure.DependencyInjection.Notifications;
 
@@ -27,6 +29,14 @@ internal static class NotificationRegistrationExtensions
         services.AddSingleton<IHubBroadcaster, SignalRHubBroadcaster>();
         services.AddSingleton<IRealtimeClientRegistry, SignalRClientRegistry>();
         services.AddHttpContextAccessor();
+
+        // Plex is told when a book's files change. The queue is always present, so the
+        // jobs that ask need no switch; the worker that sends is a hosted service.
+        services.AddHttpClient<PlexClient>(client => client.Timeout = TimeSpan.FromSeconds(30));
+        services.TryAddSingleton<MediaServerRefreshQueue>();
+        services.TryAddSingleton<IMediaServerRefreshQueue>(provider => provider.GetRequiredService<MediaServerRefreshQueue>());
+        services.AddScoped<PlexBookRefresher>();
+        services.AddScoped<IMediaServerConnectionTester, PlexConnectionTester>();
         return services;
     }
 }

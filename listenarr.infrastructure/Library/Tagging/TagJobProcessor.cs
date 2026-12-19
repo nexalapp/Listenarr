@@ -133,6 +133,11 @@ namespace Listenarr.Infrastructure.Library.Tagging
                 {
                     await queue.CompleteAsync(job.Id, outcome.TagsWritten, CancellationToken.None);
                     await NotifyAsync(services, outcome);
+                    if (outcome.FilesWritten > 0)
+                    {
+                        // Plex re-reads an album's tags only when asked.
+                        services.GetService<IMediaServerRefreshQueue>()?.Request(job.AudiobookId);
+                    }
                 }
                 else
                 {

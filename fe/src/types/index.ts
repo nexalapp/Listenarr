@@ -814,6 +814,10 @@ export interface ApplicationSettings {
   conversionArchivePath?: string
   // Write the library's metadata into a book's M4B files once it lands
   writeMetadataTags?: boolean
+  /** Plex's address as the server reaches it. Empty means no media server is told anything. */
+  plexServerUrl?: string
+  /** X-Plex-Token. Comes back as REDACTED to callers that may not see secrets. */
+  plexToken?: string
   /** Whether a chapter repair may listen to the audio (whisper). */
   transcriptionEnabled?: boolean
   /** Which whisper model: `tiny.en`, `base.en` or `small.en`. */
@@ -2661,4 +2665,11 @@ export interface RecordingAdoptionPlan {
   reason: string
   narrators: string[] | null
   runtimeMinutes: number | null
+}
+
+/** What a test of the media server connection found. */
+export interface MediaServerConnectionResult {
+  success: boolean
+  message: string
+  libraries: string[]
 }

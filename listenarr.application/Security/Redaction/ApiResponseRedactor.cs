@@ -76,6 +76,11 @@ public static class ApiResponseRedactor
             clone.ProwlarrApiKeyEncrypted = RedactedValue;
         }
 
+        if (!string.IsNullOrWhiteSpace(clone.PlexToken))
+        {
+            clone.PlexToken = RedactedValue;
+        }
+
         if (clone.Webhooks != null)
         {
             foreach (var webhook in clone.Webhooks.Where(w => !string.IsNullOrWhiteSpace(w.Url)))

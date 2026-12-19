@@ -163,6 +163,14 @@ namespace Listenarr.Application.Configuration.Core
                     {
                         settings.ProwlarrApiKeyEncrypted = existing.ProwlarrApiKeyEncrypted;
                     }
+                    // A redacted token comes back as the placeholder: keep the stored one.
+                    // An empty one is a deliberate clear and is saved as such.
+                    if (settings.PlexToken == null
+                        || string.Equals(settings.PlexToken, ApiResponseRedactor.RedactedValue, StringComparison.Ordinal))
+                    {
+                        settings.PlexToken = existing.PlexToken;
+                    }
+                    settings.PlexServerUrl ??= existing.PlexServerUrl;
                     if (settings.EnabledNotificationTriggers == null)
                         settings.EnabledNotificationTriggers = existing.EnabledNotificationTriggers;
                     if (settings.Webhooks == null)

@@ -28,6 +28,7 @@ public sealed partial class LibraryMetadataRescanWorkflow
             return new MetadataRescanApplyResult(MetadataRescanApplyStatus.Conflict);
         }
 
+        var taggedBefore = TaggedFields.Fingerprint(audiobook);
         var legacyIdentifierFieldsTouched = ApplyMetadataRescanPatch(audiobook, metadata);
 
         // The cover is set here rather than in the patch, because publishing it into library
@@ -52,6 +53,17 @@ public sealed partial class LibraryMetadataRescanWorkflow
         {
             return new MetadataRescanApplyResult(
                 MetadataRescanApplyStatus.NotFound);
+        }
+
+        var retag = scope.ServiceProvider.GetService<IRetagOnEdit>();
+        if (retag != null)
+        {
+            await retag.QueueIfChangedAsync(
+                audiobookId,
+                taggedBefore,
+                TaggedFields.Fingerprint(audiobook),
+                "metadata rescan",
+                CancellationToken.None);
         }
 
         if (!coverLocked && !string.IsNullOrWhiteSpace(metadata.ImageUrl))

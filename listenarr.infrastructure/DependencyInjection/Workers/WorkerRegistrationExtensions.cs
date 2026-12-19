@@ -44,6 +44,7 @@ internal static class WorkerRegistrationExtensions
         AddProcessor<ScanJobProcessor, IScanJobProcessor>(services);
         services.AddHostedService<ScanBackgroundService>();
         services.AddHostedService<SeriesAuthorRefreshService>();
+        services.AddHostedService<Listenarr.Infrastructure.Notifications.MediaServers.MediaServerRefreshWorker>();
 
         services.AddSingleton<AudiobookContentMoveService>();
         AddProcessor<MoveJobProcessor, IMoveJobProcessor>(services);

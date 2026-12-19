@@ -96,6 +96,7 @@ internal partial class MoveJobProcessor
 
         await TryDispatchMoveScanHandoffAsync(context, cancellationToken);
         await TryBroadcastAudiobookUpdateAsync(context, cancellationToken);
+        RequestMediaServerRefresh(context);
 
         if (!context.MoveHistoryCreated)
         {
@@ -273,6 +274,25 @@ internal partial class MoveJobProcessor
                 exception,
                 "Failed to broadcast AudiobookUpdate after move job {JobId}",
                 context.JobId);
+        }
+    }
+
+    /// <summary>
+    /// Ask Plex to look at the book's new folder and drop what it holds at the old one.
+    /// The scan the move hands off registers the files but cannot change Plex's titles.
+    /// </summary>
+    private void RequestMediaServerRefresh(MovePostCommitContext context)
+    {
+        try
+        {
+            using var scope = scopeFactory.CreateScope();
+            scope.ServiceProvider.GetService<IMediaServerRefreshQueue>()?.Request(
+                context.AudiobookId,
+                string.IsNullOrWhiteSpace(context.Source) ? null : [context.Source]);
+        }
+        catch (Exception exception) when (WorkerExceptionClassifier.IsNonFatal(exception))
+        {
+            logger.LogDebug(exception, "Could not request a media server refresh after move job {JobId}", context.JobId);
         }
     }
 }

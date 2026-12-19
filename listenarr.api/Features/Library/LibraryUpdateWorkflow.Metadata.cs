@@ -22,6 +22,8 @@ public sealed partial class LibraryUpdateWorkflow
             return new NotFoundObjectResult(new { message = "Audiobook not found" });
         }
 
+        var taggedBefore = TaggedFields.Fingerprint(existingAudiobook);
+
         // Resolved before anything is assigned: an auto-lock is decided by comparing the
         // request against what is still stored, and one field of the comparison disappears
         // the moment the assignments below run.
@@ -106,6 +108,17 @@ public sealed partial class LibraryUpdateWorkflow
         if (metadataUpdateRequested)
         {
             RefreshHealthFactsInBackground(id);
+
+            var retag = scope.ServiceProvider.GetService<IRetagOnEdit>();
+            if (retag != null)
+            {
+                await retag.QueueIfChangedAsync(
+                    id,
+                    taggedBefore,
+                    TaggedFields.Fingerprint(existingAudiobook),
+                    "edited",
+                    CancellationToken.None);
+            }
         }
 
         return new OkObjectResult(new

@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Application.Audiobooks.Tagging;
 using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Application.Metadata.Core
@@ -26,13 +27,16 @@ namespace Listenarr.Application.Metadata.Core
         private readonly MetadataConverters _metadataConverters;
         private readonly IAudiobookRepository _audiobookRepository;
         private readonly ILogger<AudiobookMetadataRefreshService> _logger;
+        private readonly IRetagOnEdit? _retag;
 
         public AudiobookMetadataRefreshService(
             IAudiobookMetadataService metadataService,
             MetadataConverters metadataConverters,
             IAudiobookRepository audiobookRepository,
-            ILogger<AudiobookMetadataRefreshService> logger)
+            ILogger<AudiobookMetadataRefreshService> logger,
+            IRetagOnEdit? retag = null)
         {
+            _retag = retag;
             _metadataService = metadataService;
             _metadataConverters = metadataConverters;
             _audiobookRepository = audiobookRepository;
@@ -66,6 +70,7 @@ namespace Listenarr.Application.Metadata.Core
             }
 
             var converted = _metadataConverters.ConvertAudibleToMetadata(response, audiobook.Asin, "Audible");
+            var taggedBefore = TaggedFields.Fingerprint(audiobook);
             if (!FillMissingFields(audiobook, converted))
             {
                 return false;
@@ -82,6 +87,16 @@ namespace Listenarr.Application.Metadata.Core
             }
 
             _logger.LogInformation("Auto-populated missing metadata for audiobook {AudiobookId} ({Title}) from ASIN {Asin}", audiobook.Id, audiobook.Title, audiobook.Asin);
+            if (_retag != null)
+            {
+                await _retag.QueueIfChangedAsync(
+                    audiobook.Id,
+                    taggedBefore,
+                    TaggedFields.Fingerprint(audiobook),
+                    "missing metadata filled",
+                    cancellationToken);
+            }
+
             return true;
         }
 

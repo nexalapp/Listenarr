@@ -54,3 +54,4 @@ global using Listenarr.Domain.Identity;
 global using Listenarr.Domain.Search;
 global using Listenarr.Domain.SystemDiagnostics;
 global using Listenarr.Domain.SystemDiagnostics.Exceptions;
+global using Listenarr.Application.Notifications.MediaServers;
