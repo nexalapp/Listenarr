@@ -130,22 +130,7 @@ namespace Listenarr.Infrastructure.Library.Conversion
             return typed;
         }
 
-        internal static string? SniffImageExtension(string path)
-        {
-            Span<byte> head = stackalloc byte[4];
-            using var stream = File.OpenRead(path);
-            if (stream.Read(head) < 4)
-            {
-                return null;
-            }
-
-            if (head[0] == 0xFF && head[1] == 0xD8 && head[2] == 0xFF)
-            {
-                return ".jpg";
-            }
-
-            return head[0] == 0x89 && head[1] == 0x50 && head[2] == 0x4E && head[3] == 0x47 ? ".png" : null;
-        }
+        internal static string? SniffImageExtension(string path) => CachedCoverArt.SniffImageExtension(path);
 
         /// <summary>
         /// An image beside the sources: one named cover or folder if there is one, else the
@@ -159,8 +144,11 @@ namespace Listenarr.Infrastructure.Library.Conversion
                 return null;
             }
 
+            // Named like a picture and starting like one: a WebP saved as cover.jpg would
+            // otherwise be copied into the M4B and fail the encode.
             var images = Directory.EnumerateFiles(folder)
                 .Where(CachedCoverArt.IsEmbeddableImage)
+                .Where(CachedCoverArt.HasEmbeddableBytes)
                 .ToList();
 
             return images.FirstOrDefault(image => PreferredFolderCoverNames.Contains(

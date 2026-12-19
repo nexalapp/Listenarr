@@ -147,12 +147,53 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Conversion
         public void TheFolderCover_PrefersACoverNamedSo_OverTheLargestImage()
         {
             Directory.CreateDirectory(Book);
-            File.WriteAllBytes(Path.Combine(Book, "back.jpg"), new byte[5000]);
-            File.WriteAllBytes(Path.Combine(Book, "folder.jpg"), new byte[10]);
+            File.WriteAllBytes(Path.Combine(Book, "back.jpg"), Jpeg(5000));
+            File.WriteAllBytes(Path.Combine(Book, "folder.jpg"), Jpeg(10));
             File.WriteAllText(Path.Combine(Book, "notes.txt"), "not an image");
             var audiobook = new AudiobookBuilder().WithBasePath(Book).Build();
 
             Assert.Equal(Path.Combine(Book, "folder.jpg"), ConversionJobProcessor.FindFolderCover(audiobook, []));
+        }
+
+        [Fact]
+        public void TheFolderCover_SkipsAWebPSavedAsJpg()
+        {
+            // Spirit Animals ships its art this way. Copied into an M4B, a WebP fails the
+            // whole encode with "Invalid argument".
+            Directory.CreateDirectory(Book);
+            File.WriteAllBytes(Path.Combine(Book, "cover.jpg"), WebP(5000));
+            File.WriteAllBytes(Path.Combine(Book, "scan.jpg"), Jpeg(100));
+            var audiobook = new AudiobookBuilder().WithBasePath(Book).Build();
+
+            Assert.Equal(Path.Combine(Book, "scan.jpg"), ConversionJobProcessor.FindFolderCover(audiobook, []));
+        }
+
+        [Fact]
+        public void TheFolderCover_IsNone_WhenEveryImageIsAWebPInDisguise()
+        {
+            Directory.CreateDirectory(Book);
+            File.WriteAllBytes(Path.Combine(Book, "cover.jpg"), WebP(5000));
+            var audiobook = new AudiobookBuilder().WithBasePath(Book).Build();
+
+            Assert.Null(ConversionJobProcessor.FindFolderCover(audiobook, []));
+        }
+
+        private static byte[] Jpeg(int length)
+        {
+            var bytes = new byte[Math.Max(length, 4)];
+            bytes[0] = 0xFF;
+            bytes[1] = 0xD8;
+            bytes[2] = 0xFF;
+            bytes[3] = 0xE0;
+            return bytes;
+        }
+
+        private static byte[] WebP(int length)
+        {
+            var bytes = new byte[Math.Max(length, 12)];
+            "RIFF"u8.CopyTo(bytes);
+            "WEBP"u8.CopyTo(bytes.AsSpan(8));
+            return bytes;
         }
 
         public override async Task DisposeAsync()

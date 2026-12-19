@@ -156,6 +156,44 @@ namespace Listenarr.Tests.Features.Infrastructure.Ffmpeg.Conversion
         }
 
         [EncoderFact]
+        public async Task ConvertAsync_ASourceThatChangesSampleRatePartWay_StillComesOutWhole()
+        {
+            // The Last 10 Seconds: a few 48kHz frames inside 24kHz files. ffmpeg rebuilt
+            // the filter graph at the switch, the concat filter restarted at zero, and a
+            // ten-hour book was written as 80 minutes. MP3 frames stand alone, so two
+            // encodes joined byte for byte make a file that switches rate in the middle.
+            var low = await WriteSourceMp3Async("low.mp3", 6, sampleRate: 24_000);
+            var high = await WriteSourceMp3Async("high.mp3", 2, sampleRate: 48_000);
+            var switching = Path.Combine(_workingDirectory, "01 switching.mp3");
+            await File.WriteAllBytesAsync(
+                switching,
+                [.. await File.ReadAllBytesAsync(low), .. await File.ReadAllBytesAsync(high), .. await File.ReadAllBytesAsync(low)]);
+            var after = await WriteSourceMp3Async("02 after.mp3", 6, sampleRate: 24_000);
+
+            var plan = ConversionPlanner.BuildPlan(
+                [Source(switching, 14, sampleRate: 24_000), Source(after, 6, sampleRate: 24_000)],
+                StringComparer.Ordinal);
+
+            var result = await BuildConverter().ConvertAsync(
+                new ConversionRequest(plan, OutputPath, Tags(("title", "Test Book"))));
+
+            Assert.True(result.Success, result.Message);
+            Assert.InRange(result.OutputDuration.TotalSeconds, 19, 21);
+            Assert.Empty(Directory.EnumerateFiles(_workingDirectory, "*.flac"));
+        }
+
+        [Fact]
+        public void DurationTolerance_GrowsWithTheBook_ButNeverBelowTwoSeconds()
+        {
+            Assert.Equal(TimeSpan.FromSeconds(2), FfmpegAudiobookConverter.DurationToleranceFor(TimeSpan.FromMinutes(10)));
+
+            // Oryx and Crake: 10.5 hours, rejected for 2.4 seconds of header estimate.
+            var tolerance = FfmpegAudiobookConverter.DurationToleranceFor(TimeSpan.FromHours(10.5));
+            Assert.True(tolerance > TimeSpan.FromSeconds(2.4));
+            Assert.True(tolerance < TimeSpan.FromMinutes(2));
+        }
+
+        [EncoderFact]
         public async Task ConvertAsync_EmbedsTheCoverItIsGiven_AsACovrAtom()
         {
             var source = await WriteSourceMp3Async("Chapter 1.mp3", 1);

@@ -36,12 +36,29 @@ namespace Listenarr.Infrastructure.Ffmpeg.Conversion
         ILogger<FfmpegAudiobookConverter> logger) : IAudiobookConverter
     {
         /// <summary>
-        /// How far the output duration may sit from the sum of the source durations
-        /// before the result is rejected. AAC frames are 1024 samples, and priming plus
-        /// the final partial frame accounts for a fraction of a second; anything beyond
-        /// this means inputs were dropped rather than merely padded.
+        /// The least drift the output duration is allowed from the sum of the source
+        /// durations. AAC frames are 1024 samples, and priming plus the final partial frame
+        /// accounts for a fraction of a second.
         /// </summary>
-        private static readonly TimeSpan DurationTolerance = TimeSpan.FromSeconds(2);
+        private static readonly TimeSpan MinimumDurationTolerance = TimeSpan.FromSeconds(2);
+
+        /// <summary>
+        /// The share of the book's length the output may drift by, when that is more than
+        /// <see cref="MinimumDurationTolerance"/>. The source durations are an MP3's own
+        /// header estimate ("Estimating duration from bitrate"), a few seconds off per
+        /// part, so the error grows with the number of parts: Oryx and Crake lost a sound
+        /// 10.5-hour encode to 2.4 seconds of it. A dropped input costs minutes, which 0.2%
+        /// of even a long book does not reach.
+        /// </summary>
+        private const double ProportionalDurationTolerance = 0.002;
+
+        /// <summary>The limit on normalising one source file.</summary>
+        private const int NormaliseTimeoutMs = 30 * 60 * 1000;
+
+        internal static TimeSpan DurationToleranceFor(TimeSpan expected) =>
+            TimeSpan.FromTicks(Math.Max(
+                MinimumDurationTolerance.Ticks,
+                (long)(expected.Ticks * ProportionalDurationTolerance)));
 
         public async Task<bool> IsAvailableAsync(CancellationToken cancellationToken = default)
         {
@@ -86,6 +103,7 @@ namespace Listenarr.Infrastructure.Ffmpeg.Conversion
             }
 
             string? metadataPath = null;
+            IReadOnlyList<string> normalisedPaths = [];
             try
             {
                 metadataPath = Path.Combine(
@@ -110,6 +128,45 @@ namespace Listenarr.Infrastructure.Ffmpeg.Conversion
                     request.Plan.TotalDuration,
                     progress,
                     cancellationToken);
+
+                if (run.ExitCode == 0 && run.BackwardTimestamps > 0)
+                {
+                    // A source changed its sample rate part way through - a few 48kHz
+                    // frames inside a 24kHz file. ffmpeg rebuilds the whole filter graph
+                    // when that happens, the concat filter restarts at zero, and every
+                    // later frame is written over earlier audio: a ten-hour book came out
+                    // as 80 minutes, with nothing worse than warnings. Decoded one file at
+                    // a time the same change is resampled away, so re-encode from copies
+                    // that were.
+                    logger.LogWarning(
+                        "The encode met {Count} backward timestamp(s), so a source changes its audio format part way through; re-encoding from normalised copies",
+                        run.BackwardTimestamps);
+
+                    var normalised = await NormaliseSourcesAsync(ffmpegPath, request, cancellationToken);
+                    if (normalised.Error != null)
+                    {
+                        return ConversionResult.Fail(ConversionFailureKind.EncodeFailed, normalised.Error);
+                    }
+
+                    normalisedPaths = normalised.Paths;
+                    var normalisedPlan = request.Plan with
+                    {
+                        OrderedSources = request.Plan.OrderedSources
+                            .Select((source, index) => source with { FullPath = normalised.Paths[index] })
+                            .ToList()
+                    };
+
+                    run = await RunEncoderAsync(
+                        ffmpegPath,
+                        FfmpegCommandBuilder.BuildArguments(
+                            normalisedPlan,
+                            metadataPath,
+                            request.ScratchOutputPath,
+                            request.CoverArtPath),
+                        request.Plan.TotalDuration,
+                        progress,
+                        cancellationToken);
+                }
 
                 if (run.ExitCode != 0)
                 {
@@ -138,6 +195,11 @@ namespace Listenarr.Infrastructure.Ffmpeg.Conversion
             }
             finally
             {
+                foreach (var normalisedPath in normalisedPaths)
+                {
+                    TryDeleteScratch(normalisedPath);
+                }
+
                 if (metadataPath != null)
                 {
                     try
@@ -155,7 +217,82 @@ namespace Listenarr.Infrastructure.Ffmpeg.Conversion
             }
         }
 
-        private async Task<(int ExitCode, string Stderr)> RunEncoderAsync(
+        /// <summary>
+        /// Decode each source on its own into a FLAC copy at the plan's target rate and
+        /// channels, beside the scratch output. Lossless, so the encode that follows loses
+        /// nothing it would not have lost from the original.
+        /// </summary>
+        private async Task<(IReadOnlyList<string> Paths, string? Error)> NormaliseSourcesAsync(
+            string ffmpegPath,
+            ConversionRequest request,
+            CancellationToken cancellationToken)
+        {
+            var directory = Path.GetDirectoryName(request.ScratchOutputPath) ?? Path.GetTempPath();
+            var stem = Path.GetFileNameWithoutExtension(request.ScratchOutputPath);
+            var paths = new List<string>();
+            var rate = request.Plan.TargetSampleRate.ToString(CultureInfo.InvariantCulture);
+            var channels = request.Plan.TargetChannels.ToString(CultureInfo.InvariantCulture);
+
+            foreach (var source in request.Plan.OrderedSources)
+            {
+                var output = Path.Combine(directory, $"{stem}.norm{paths.Count:D4}.flac");
+                paths.Add(output);
+
+                var startInfo = new ProcessStartInfo
+                {
+                    FileName = ffmpegPath,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                foreach (var argument in new[]
+                         {
+                             "-hide_banner", "-nostdin", "-y", "-v", "error",
+                             "-i", source.FullPath,
+                             "-map", "0:a:0",
+                             "-af", $"aresample={rate}",
+                             "-ar", rate,
+                             "-ac", channels,
+                             "-sample_fmt", "s16",
+                             "-c:a", "flac",
+                             output
+                         })
+                {
+                    startInfo.ArgumentList.Add(argument);
+                }
+
+                var result = await processRunner.RunAsync(startInfo, NormaliseTimeoutMs, cancellationToken);
+                if (result.TimedOut || result.ExitCode != 0 || !File.Exists(output))
+                {
+                    foreach (var written in paths)
+                    {
+                        TryDeleteScratch(written);
+                    }
+
+                    return ([], $"Could not normalise {Path.GetFileName(source.FullPath)} before re-encoding: {FfmpegService.SummariseFfprobeFailure(result.Stderr)}");
+                }
+            }
+
+            return (paths, null);
+        }
+
+        private void TryDeleteScratch(string path)
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogDebug(ex, "Could not remove a normalised source copy");
+            }
+        }
+
+        private async Task<(int ExitCode, string Stderr, int BackwardTimestamps)> RunEncoderAsync(
             string ffmpegPath,
             IReadOnlyList<string> arguments,
             TimeSpan total,
@@ -186,11 +323,17 @@ namespace Listenarr.Infrastructure.Ffmpeg.Conversion
             // says why an encode died is the last one, not the first. Keeping the head
             // reported hours of "estimating duration" and never the failure.
             var stderr = new Queue<string>();
+            var backwardTimestamps = 0;
             var stderrPump = Task.Run(async () =>
             {
                 string? line;
                 while ((line = await process.StandardError.ReadLineAsync(cancellationToken)) != null)
                 {
+                    if (line.Contains("Non-monotonic DTS", StringComparison.Ordinal))
+                    {
+                        backwardTimestamps++;
+                    }
+
                     stderr.Enqueue(line);
                     if (stderr.Count > StderrTailLines)
                     {
@@ -214,7 +357,7 @@ namespace Listenarr.Infrastructure.Ffmpeg.Conversion
             }
 
             await Task.WhenAll(stderrPump, stdoutPump);
-            return (process.ExitCode, string.Join('\n', stderr));
+            return (process.ExitCode, string.Join('\n', stderr), backwardTimestamps);
         }
 
         private const int StderrTailLines = 200;
@@ -398,7 +541,7 @@ namespace Listenarr.Infrastructure.Ffmpeg.Conversion
             if (expectedDuration > TimeSpan.Zero)
             {
                 var drift = (duration - expectedDuration).Duration();
-                if (drift > DurationTolerance)
+                if (drift > DurationToleranceFor(expectedDuration))
                 {
                     return ConversionResult.Fail(
                         ConversionFailureKind.OutputRejected,

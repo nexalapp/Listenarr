@@ -50,7 +50,7 @@ namespace Listenarr.Infrastructure.Library.Tagging
             var absolute = Path.GetFullPath(Path.Combine(contentRoot, relative));
 
             // An SVG placeholder is not cover art, and the mov muxer cannot carry it.
-            return IsEmbeddableImage(absolute) && File.Exists(absolute) ? absolute : null;
+            return IsEmbeddableImage(absolute) && File.Exists(absolute) && HasEmbeddableBytes(absolute) ? absolute : null;
         }
 
         /// <summary>
@@ -71,6 +71,43 @@ namespace Listenarr.Infrastructure.Library.Tagging
             return normalized.Contains("/cache/images/library/", StringComparison.OrdinalIgnoreCase)
                 ? Path.GetFileNameWithoutExtension(normalized)
                 : null;
+        }
+
+        /// <summary>
+        /// Whether the file really is a JPEG or a PNG, by its first bytes. A name is not
+        /// enough: releases ship WebP saved as cover.jpg, and the mov muxer, asked to copy
+        /// one in, fails the whole encode with "Invalid argument" - which is how ten books,
+        /// nine of them one series, could never be converted.
+        /// </summary>
+        public static bool HasEmbeddableBytes(string path) => SniffImageExtension(path) != null;
+
+        /// <summary>".jpg" or ".png" for a file that starts like one, otherwise null.</summary>
+        public static string? SniffImageExtension(string path)
+        {
+            try
+            {
+                Span<byte> head = stackalloc byte[4];
+                using var stream = File.OpenRead(path);
+                if (stream.Read(head) < 4)
+                {
+                    return null;
+                }
+
+                if (head[0] == 0xFF && head[1] == 0xD8 && head[2] == 0xFF)
+                {
+                    return ".jpg";
+                }
+
+                return head[0] == 0x89 && head[1] == 0x50 && head[2] == 0x4E && head[3] == 0x47 ? ".png" : null;
+            }
+            catch (IOException)
+            {
+                return null;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return null;
+            }
         }
 
         /// <summary>The image types the mov muxer can carry as an attached picture.</summary>
