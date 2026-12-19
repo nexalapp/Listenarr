@@ -1,4 +1,5 @@
 using Listenarr.Application.Audiobooks.Audit;
+using Listenarr.Application.Audiobooks.Covers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -14,6 +15,13 @@ public partial class ScanJobProcessor
         CancellationToken cancellationToken)
     {
         await NotifyAvailableAsync(audiobook, created);
+        if (created > 0)
+        {
+            // Before the work below, so a conversion or tag write it queues has a cover
+            // to put into the file.
+            await FindCoverIfMissingAsync(audiobook, cancellationToken);
+        }
+
         await QueuePostImportWorkAsync(audiobook, cancellationToken);
         if (created > 0)
         {
@@ -111,6 +119,36 @@ public partial class ScanJobProcessor
             await JudgeChaptersAsync(audiobook, cancellationToken);
             await QueueAudioAuditIfWantedAsync(audiobook, cancellationToken);
             await QueueAudioQualityProbeIfWantedAsync(audiobook, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// A book that arrives with no cover - no catalogue has a picture of it - takes the
+    /// one its abook.link post shows. A book with a cover is not searched for at all.
+    /// </summary>
+    private async Task FindCoverIfMissingAsync(Audiobook audiobook, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var covers = scope.ServiceProvider.GetService<IAbookCoverService>();
+            if (covers == null)
+            {
+                return;
+            }
+
+            var result = (await covers.FillAsync([audiobook.Id], apply: true, limit: 1, cancellationToken)).FirstOrDefault();
+            if (result?.Outcome == AbookCoverOutcome.Filled)
+            {
+                _logger.LogInformation(
+                    "Took the cover for audiobook {AudiobookId} from abook.link discussion {TopicId} after its scan",
+                    audiobook.Id,
+                    result.TopicId);
+            }
+        }
+        catch (Exception exception) when (WorkerExceptionClassifier.IsNonFatal(exception))
+        {
+            _logger.LogDebug(exception, "Could not look for a cover for audiobook {AudiobookId} after its scan", audiobook.Id);
         }
     }
 
