@@ -129,46 +129,63 @@ namespace Listenarr.Infrastructure.Ffmpeg.Conversion
                     progress,
                     cancellationToken);
 
+                var cover = request.CoverArtPath;
+                var normalised = false;
+
+                // Normalising decodes each source on its own into a FLAC copy at the
+                // target rate, and the encode then reads those. Two failures need it:
+                //
+                // - A source that changes sample rate part way through - a few 48kHz
+                //   frames inside a 24kHz file. ffmpeg rebuilds the whole filter graph at
+                //   the switch, the concat filter restarts at zero, and every later frame
+                //   is written over earlier audio: a ten-hour book came out as 80 minutes,
+                //   with nothing worse than warnings.
+                // - A damaged part ("Header missing"). Decoded alone, ffmpeg skips the bad
+                //   frames; inside the concat graph the same error ends the encode.
+                async Task<string?> NormaliseAsync()
+                {
+                    var result = await NormaliseSourcesAsync(ffmpegPath, request, cancellationToken);
+                    if (result.Error != null)
+                    {
+                        return result.Error;
+                    }
+
+                    normalisedPaths = result.Paths;
+                    normalised = true;
+                    return null;
+                }
+
+                ConversionPlan CurrentPlan() => normalised
+                    ? request.Plan with
+                    {
+                        OrderedSources = request.Plan.OrderedSources
+                            .Select((source, index) => source with { FullPath = normalisedPaths[index] })
+                            .ToList()
+                    }
+                    : request.Plan;
+
+                Task<(int ExitCode, string Stderr, int BackwardTimestamps)> EncodeAsync() => RunEncoderAsync(
+                    ffmpegPath,
+                    FfmpegCommandBuilder.BuildArguments(CurrentPlan(), metadataPath, request.ScratchOutputPath, cover),
+                    request.Plan.TotalDuration,
+                    progress,
+                    cancellationToken);
+
                 if (run.ExitCode == 0 && run.BackwardTimestamps > 0)
                 {
-                    // A source changed its sample rate part way through - a few 48kHz
-                    // frames inside a 24kHz file. ffmpeg rebuilds the whole filter graph
-                    // when that happens, the concat filter restarts at zero, and every
-                    // later frame is written over earlier audio: a ten-hour book came out
-                    // as 80 minutes, with nothing worse than warnings. Decoded one file at
-                    // a time the same change is resampled away, so re-encode from copies
-                    // that were.
                     logger.LogWarning(
                         "The encode met {Count} backward timestamp(s), so a source changes its audio format part way through; re-encoding from normalised copies",
                         run.BackwardTimestamps);
-
-                    var normalised = await NormaliseSourcesAsync(ffmpegPath, request, cancellationToken);
-                    if (normalised.Error != null)
+                    var error = await NormaliseAsync();
+                    if (error != null)
                     {
-                        return ConversionResult.Fail(ConversionFailureKind.EncodeFailed, normalised.Error);
+                        return ConversionResult.Fail(ConversionFailureKind.EncodeFailed, error);
                     }
 
-                    normalisedPaths = normalised.Paths;
-                    var normalisedPlan = request.Plan with
-                    {
-                        OrderedSources = request.Plan.OrderedSources
-                            .Select((source, index) => source with { FullPath = normalised.Paths[index] })
-                            .ToList()
-                    };
-
-                    run = await RunEncoderAsync(
-                        ffmpegPath,
-                        FfmpegCommandBuilder.BuildArguments(
-                            normalisedPlan,
-                            metadataPath,
-                            request.ScratchOutputPath,
-                            request.CoverArtPath),
-                        request.Plan.TotalDuration,
-                        progress,
-                        cancellationToken);
+                    run = await EncodeAsync();
                 }
 
-                if (run.ExitCode != 0 && !string.IsNullOrWhiteSpace(request.CoverArtPath))
+                if (run.ExitCode != 0 && !string.IsNullOrWhiteSpace(cover))
                 {
                     // A picture the mov muxer will not take fails the whole encode with
                     // "Invalid argument", and a book is worth more than its cover. Once
@@ -176,22 +193,23 @@ namespace Listenarr.Infrastructure.Ffmpeg.Conversion
                     logger.LogWarning(
                         "The encode failed with a cover ({Exit}); trying once more without it",
                         DescribeExit(run.ExitCode));
+                    cover = null;
+                    run = await EncodeAsync();
+                }
 
-                    var sources = normalisedPaths.Count == request.Plan.OrderedSources.Count
-                        ? request.Plan with
-                        {
-                            OrderedSources = request.Plan.OrderedSources
-                                .Select((source, index) => source with { FullPath = normalisedPaths[index] })
-                                .ToList()
-                        }
-                        : request.Plan;
+                if (run.ExitCode != 0 && !normalised)
+                {
+                    logger.LogWarning(
+                        "The encode failed ({Exit}: {Reason}); re-encoding from normalised copies of the sources",
+                        DescribeExit(run.ExitCode),
+                        FfmpegService.SummariseFfprobeFailure(run.Stderr));
+                    var error = await NormaliseAsync();
+                    if (error != null)
+                    {
+                        return ConversionResult.Fail(ConversionFailureKind.EncodeFailed, error);
+                    }
 
-                    run = await RunEncoderAsync(
-                        ffmpegPath,
-                        FfmpegCommandBuilder.BuildArguments(sources, metadataPath, request.ScratchOutputPath, coverArtPath: null),
-                        request.Plan.TotalDuration,
-                        progress,
-                        cancellationToken);
+                    run = await EncodeAsync();
                 }
 
                 if (run.ExitCode != 0)
