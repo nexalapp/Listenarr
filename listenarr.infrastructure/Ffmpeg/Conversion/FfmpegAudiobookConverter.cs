@@ -52,6 +52,8 @@ namespace Listenarr.Infrastructure.Ffmpeg.Conversion
         /// </summary>
         private const double ProportionalDurationTolerance = 0.002;
 
+        private const string SourceTotalMismatch = "but the source files total";
+
         /// <summary>The limit on normalising one source file.</summary>
         private const int NormaliseTimeoutMs = 30 * 60 * 1000;
 
@@ -219,7 +221,41 @@ namespace Listenarr.Infrastructure.Ffmpeg.Conversion
                         $"ffmpeg {DescribeExit(run.ExitCode)}: {FfmpegService.SummariseFfprobeFailure(run.Stderr)}");
                 }
 
-                return await VerifyOutputAsync(request, cancellationToken);
+                var measured = normalised
+                    ? await MeasureDurationAsync(normalisedPaths, cancellationToken)
+                    : null;
+                var verified = await VerifyOutputAsync(request, cancellationToken, measured);
+
+                if (!verified.Success && !normalised && verified.Message?.Contains(SourceTotalMismatch, StringComparison.Ordinal) == true)
+                {
+                    // The sources' own lengths may be the thing that is wrong: a raw ADTS
+                    // .aac or an MP3 without a Xing header states none, and ffmpeg guesses
+                    // from the bitrate (The Ten Loves of Nishino: 89 hours "of" a 5-hour
+                    // book). Decoded to FLAC their lengths are exact, so encode once more
+                    // from those and judge against what was actually there.
+                    logger.LogWarning(
+                        "The output's length disagrees with the sources' stated lengths; re-encoding from normalised copies to measure them exactly");
+                    var error = await NormaliseAsync();
+                    if (error != null)
+                    {
+                        return verified;
+                    }
+
+                    run = await EncodeAsync();
+                    if (run.ExitCode != 0)
+                    {
+                        return ConversionResult.Fail(
+                            ConversionFailureKind.EncodeFailed,
+                            $"ffmpeg {DescribeExit(run.ExitCode)}: {FfmpegService.SummariseFfprobeFailure(run.Stderr)}");
+                    }
+
+                    verified = await VerifyOutputAsync(
+                        request,
+                        cancellationToken,
+                        await MeasureDurationAsync(normalisedPaths, cancellationToken));
+                }
+
+                return verified;
             }
             catch (OperationCanceledException)
             {
@@ -319,6 +355,45 @@ namespace Listenarr.Infrastructure.Ffmpeg.Conversion
             }
 
             return (paths, null);
+        }
+
+        /// <summary>The summed length of files whose containers state it exactly, or null if any cannot be read.</summary>
+        private async Task<TimeSpan?> MeasureDurationAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken)
+        {
+            var ffprobePath = await ffmpegService.GetFfprobePathAsync();
+            if (string.IsNullOrEmpty(ffprobePath))
+            {
+                return null;
+            }
+
+            var total = TimeSpan.Zero;
+            foreach (var path in paths)
+            {
+                var startInfo = new ProcessStartInfo
+                {
+                    FileName = ffprobePath,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                foreach (var argument in new[] { "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path })
+                {
+                    startInfo.ArgumentList.Add(argument);
+                }
+
+                var result = await processRunner.RunAsync(startInfo, 60_000, cancellationToken);
+                if (result.TimedOut
+                    || result.ExitCode != 0
+                    || !double.TryParse(result.Stdout.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds))
+                {
+                    return null;
+                }
+
+                total += TimeSpan.FromSeconds(seconds);
+            }
+
+            return total;
         }
 
         private void TryDeleteScratch(string path)
@@ -494,7 +569,8 @@ namespace Listenarr.Infrastructure.Ffmpeg.Conversion
         /// </summary>
         private async Task<ConversionResult> VerifyOutputAsync(
             ConversionRequest request,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            TimeSpan? measuredSourceDuration = null)
         {
             var output = request.ScratchOutputPath;
             if (!File.Exists(output))
@@ -581,7 +657,11 @@ namespace Listenarr.Infrastructure.Ffmpeg.Conversion
                     $"The converted file has {chapterCount} chapter(s) but {expectedChapters} were expected. The original files have been left alone.");
             }
 
-            var expectedDuration = request.Plan.TotalDuration;
+            // The plan's total is the sum of the sources' own durations, which for an MP3
+            // without a Xing header is ffmpeg's estimate from the bitrate - minutes off
+            // over a long book (Cyclops: 3 of 15 hours). After a normalised re-encode the
+            // FLAC copies' lengths are exact, and they are what the output must match.
+            var expectedDuration = measuredSourceDuration ?? request.Plan.TotalDuration;
             if (expectedDuration > TimeSpan.Zero)
             {
                 var drift = (duration - expectedDuration).Duration();
@@ -589,7 +669,7 @@ namespace Listenarr.Infrastructure.Ffmpeg.Conversion
                 {
                     return ConversionResult.Fail(
                         ConversionFailureKind.OutputRejected,
-                        $"The converted file runs {duration:hh\\:mm\\:ss} but the source files total {expectedDuration:hh\\:mm\\:ss}. The original files have been left alone.");
+                        $"The converted file runs {duration:hh\\:mm\\:ss} {SourceTotalMismatch} {expectedDuration:hh\\:mm\\:ss}. The original files have been left alone.");
                 }
             }
 
